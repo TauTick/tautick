@@ -247,20 +247,16 @@ still imports one recording.
 
 ### Delivery order
 
-1. **Reconstruct and verify one ESZ6 book.** Use a command-line tool on one complete
-   local weekday file with a valid starting snapshot. Decode and apply updates in
-   source order, preserving timestamp precision, instrument identity, resets,
-   and event boundaries. Check the best bid and ask and resting size at selected
-   prices against an independent reference after representative adds, changes,
-   and cancels. Use a small synthetic fixture with known expected states and
-   report runtime, throughput, and peak memory on the real file. Keep the book
-   calculation usable from both a recorded source and a future live adapter.
-2. **Put replay on the existing chart.** Open a short research interval, show the
-   reconstructed book, and add Play, Pause, and Step. Verify that the same replay
-   position shows the same state at different playback speeds. Then exercise a
-   running indicator addition and two linked charts using a single stream. Use the
-   full month to measure sequential processing, seek times with and without
-   cached files, peak memory, and chart responsiveness in a busy interval.
+1. **Reconstruct and verify one ESZ6 book.** TAU-15 delivered the sequential CLI
+   and source-independent book. The [reference-day verification](#private-reference-day-verification)
+   records the independent checks, throughput and memory measurements.
+2. **Build the headless engine and exercise it in a standalone Replay Inspector.**
+   Start with a reusable session, normalized trades and trade-derived bars.
+   The [engine delivery plan](market-data-engine.md#delivery-order-and-acceptance)
+   specifies the first inspector, month browsing, repeatable strategy runs, seeks
+   and live parity. Use the same session in the existing workspace and exercise
+   a running indicator addition and two linked charts using a single stream.
+   Retain the [ES acceptance scenarios](#es-replay-acceptance-scenarios) for that integration.
 3. **Compare TPO with volume profile.** Start with one question about an observable
    reaction around the prior session's point of control. TPO uses time brackets
    at a price. Volume profile uses traded quantity. Use the same session

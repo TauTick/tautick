@@ -1,0 +1,116 @@
+# Market Data Engine
+
+**Design proposal for the milestones after TAU-15.** The Market Data Engine is the headless .NET code that turns a market feed into usable trades, bars and resting depth at a known position. Replay is how the engine follows a recording. Live is how it follows an incoming feed. The **Replay Inspector** is a small, separately launchable native app for examining either session. The production workspace and headless strategy runner are other consumers of the same engine.
+
+The first milestone is concrete. Open a recording in the inspector, step one complete market event, and see the same cursor, trades and resting quantities as the command-line reference. Then feed the same inputs through a simulated live connection and compare the display. This gives the next few tasks an end-to-end test without first wiring replay into workspace layout, chart linking or settings persistence.
+
+## Starting point
+
+| Delivered today | What to build on it |
+| --- | --- |
+| The daily Databento reader translates MBO records, resolves the selected contract and preserves the source position and both timestamps. | Keep DBN, compression and CME flag interpretation in the adapter. Add fixtures for the trade prints used by bar builders. [Reader](../src/TauTick.Adapters.Databento/DatabentoMboReader.cs) |
+| The source-independent book has one writer. It knows when depth is valid and exposes quotes and quantities at completed events. | Extract orchestration from the CLI so several consumers can observe that same calculation. Keep the CLI as a reference entry point with its existing output. [Book](../src/TauTick.MarketData/RestingOrderBook.cs) · [CLI loop](../src/TauTick.Replay/ReplayCommand.cs) |
+| The chart, CSV importer and current bar-based studies use fixed-duration bars. A `BarDataset` requires unique, increasing UTC starts and a common positive interval. | Reuse this representation for compatible historical time bars. A tick bar can share a timestamp with the next bar, so it needs source-position identity. Keep the existing CSV and study contracts usable. [Bar dataset](../src/TauTick.MarketData/BarDataset.cs) · [Study contract](../src/TauTick.Studies/StudyContracts.cs) |
+
+The [architecture reference](architecture.md) inventories shipped code. The [replay workflow](replay-workflow.md) contains the command, reference-day measurements and the trader-facing scenarios. The interfaces below describe behavior to implement and test. Project names and method signatures can follow the first working slice.
+
+## Who owns what
+
+```mermaid
+flowchart LR
+    File["Recording adapter"] --> Session["Market data session"]
+    Live["Live adapter"] --> Session
+    Session --> Ordered["Every completed event"]
+    Ordered --> Runner["Headless studies and strategy tests"]
+    Session --> Frames["Prepared display updates"]
+    Frames --> Inspector["Replay Inspector"]
+    Frames --> Desktop["TauTick workspace"]
+    Session --> Catalog["History writer and local catalog"]
+    Catalog --> History["Historical range reader"]
+    History -->|Warmup| Session
+    History --> Inspector
+    History --> Desktop
+    History --> Runner
+```
+
+The host selects a source and opens a **market data session** for a contract. The session owns the cursor, processing clock, active book and requested calculations. The historical adapter reads files. A live adapter owns connection, subscription, initialization and recovery. Both provide ordered updates and source status. A live feed can supply only trades or quotes, and a recording can have depth for only part of the range. Expose availability per input, contract and range.
+
+Consumers need three operations. These are use cases for the interface, independent of its eventual .NET spelling.
+
+| Operation | Contract |
+| --- | --- |
+| Open and observe a session | Report source, contract, capabilities, current position and readiness. Once an event completes, an exact consumer sees its ordered trades, requested bar updates and book state at that cursor. Slow exact consumers apply backpressure in replay. Display consumers receive owned updates safe to retain until the next paint. |
+| Read a series over a range | Request a contract, bar definition, range and source revision. Return bars in order plus coverage, including preparation, known quiet intervals and missing inputs. A chart can browse a whole month without allocating a month's orders. A replay or strategy query also supplies an **as-of cursor** that limits what it can see. |
+| Control the active source | A recording offers step, paced play, pause and unrestricted run. Seek becomes available once correct restoration exists. A live source offers connect, follow, disconnect and recovery status. The UI enables the commands the session supports. Freezing the display can hold a frame while live ingestion continues. |
+
+One session applies each update once. Two linked views at the same replay position share the session and its book. An independently seekable view owns another cursor and mutable state. Both can reuse immutable history. The engine can run on a background worker in the inspector or entirely headless. A paint callback, a JSON serializer and a slow display subscriber must never own or mutate the book.
+
+The headless runner advances a market clock directly to the next input or eligible timer. Recorded-pace or 100× playback adds a wall-clock wait at the host when it is ahead of schedule. Running unrestricted omits the wait. A paused market clock cannot expire a strategy timer. Specify how timers at an event's timestamp are ordered against that event and verify the same rule in step, replay and simulated live.
+
+## Ordering, clocks and recovery
+
+- **Cursor and publication.** Preserve the concrete instrument, source identity, ordered position, exchange and receive nanoseconds, and quality flags. The daily CLI's one-based record number stays meaningful within its file. A multi-file cursor also needs a recording and segment identity. A live adapter supplies a position within a connection or capture generation. Equal timestamps, no-action event closures and events spanning input buffers are normal. Emit only complete events for that instrument. An event can complete several bars and the consumer receives them in order.
+- **Market time and playback speed.** Use source order for applying updates. Specify the timestamp basis for each series. The proposed first trade bars use exchange time with UTC half-open intervals `[start, end)`. A trade exactly at the right edge opens the next bar. A boundary or end of coverage must be established before publishing a bar as final. A buffer ending or the UI pausing establishes neither. If a late print would revise a finalized interval, mark the affected series for correction and retain the input. Make the revision visible to readers. Test this policy before persisting a format.
+- **Availability.** A completed initialization makes depth readable. A valid level can contain zero. Missing initialization, a reported gap or a truncated event carries an explicit unavailable state. Losing depth and losing trade coverage are separate conditions. A reconnect starts a new source generation. Resume valid depth after verified continuity or a fresh initialization and ordered catch-up. Prevent delivery of frames from a superseded session after a seek, switch or close.
+- **Resource ownership.** An exact observer may inspect an in-process book synchronously at the completed cursor. A renderer gets an immutable frame or owned bounded slice. Bound queues and cancel outstanding reads on close. In live mode, if input loss is unavoidable, report the discontinuity and recover according to the affected input. A slow UI can coalesce frames. A resting-liquidity heatmap needs all relevant depth changes over time, including a level that appears and disappears between two paints. Calculate those changes before display updates are coalesced.
+
+## Bars and the month catalog
+
+Persist the ordered trade history and a one-minute overview for the selected contract. Keep the original recording as the reference for order-book replay. A later request builds just the missing series and ranges. Choose the durable encoding after measuring our .NET reader on the month workload. The engine's public contract is the bar definition, provenance and coverage.
+
+| Request | Suggested first implementation |
+| --- | --- |
+| A month of candles | Read saved one-minute bars by contract and range, then have the chart draw its visible range. Show finer detail as it becomes available. |
+| Five- or 15-minute candles | Roll up aligned minute bars whose clock, session, source revision, empty-interval policy and coverage match. Use the first traded open, highest traded price, lowest traded price, last traded close and summed volume. A known empty minute contributes zero volume. A missing minute makes the result incomplete. |
+| 15-second candles | Build from ordered trades and save the requested range if useful. A compatible finer time series can also supply an exact rollup. One-minute OHLCV has already lost the four subintervals. |
+| 500-tick candles | Count 500 executed trade prints in source order. One 20-contract print advances the count by one and adds 20 to volume. Keep fill attribution separate from counted trades. Identify bars by their first and last contributing positions, including an ordinal within the event when necessary. |
+| Footprints, profiles and resting liquidity | Use trades at price for footprints and volume profiles. Preserve unknown aggressor side. Use ordered book changes and valid starting depth for the resting-liquidity heatmap. Switching a candle to a footprint keeps its original bar membership. |
+
+For the first ES tick series, the proposed anchor is the named exchange session open. A UTC file boundary can fall inside that session. Preserve a short final group as partial. Opening mid-session requires earlier trades from the anchor or a verified checkpoint containing the partial bar and its exact cursor. If that history is missing, expose the missing coverage. Record the calendar and its version, including holidays and daylight-saving transitions.
+
+Key a stored series by input revision, contract, calculation version and bar definition, including price basis, clock, alignment, session and empty-interval rules. Persist exact range coverage and completion status. Build in bounded chunks and publish completed chunks atomically so a canceled import can resume. Record dependencies so replacing one input segment invalidates affected bars, through the next reset when trade counts carry forward. An in-memory cache can evict recent pages independently of the durable catalog.
+
+Browsing may show a completed candle for the whole interval. During replay the current candle includes only trades observed through the cursor, even if its final OHLCV is already on disk. A strategy subscribing to closed bars gets that bar only when its closing condition is known. A later correction becomes observable at its own source position. Replaying an earlier decision must reproduce what was known then. The choice of bars, trades, quotes or full depth belongs to the strategy's declared inputs.
+
+## Inspector and live handoff
+
+Build the inspector as a separate Avalonia executable with its own launch target. Reuse shared controls and the chart where their existing interfaces fit. It can open directly on a deterministic synthetic recording. The first screen needs only the source and contract, event position, both timestamps and quality, availability, best bid and offer with sizes, and quantity at a selected price. Add Play, Pause and Step. Show a candle and the trade that changed it as soon as the first trade bars are available. The [UI gallery](../samples/TauTick.UI.Gallery/README.md) remains the place to exercise reusable controls.
+
+For a live source, the inspector binds those same fields and display updates. It adds connection status and uses the source's supported commands. Keep the previous replay view available while a replacement session initializes. Switch the view and its source label together at a completed position. Display the coverage each study needs before calling it ready. A recorded live fixture must reproduce the same book, trades and bars as its original normalized stream. A real provider connection and optional recording can then be added behind the proven interface. The production workspace can adopt the same session binding.
+
+## Delivery order and acceptance
+
+Each row is a proposed implementation task with a user-observable result. Start with the session. The first three tasks give a developer a running engine and a native place to inspect it.
+
+| Order | Deliverable | Acceptance check |
+| --- | --- | --- |
+| 1 | **Extract a headless market data session.** Move sequential orchestration behind a reusable interface. Give it an in-memory source and the current recording adapter. Let the CLI call the session to run to EOF, and let an inspector caller advance by one complete event. | Run the same synthetic recording through both sources. Two observers get identical complete positions and quantities, with one book application per input. Repeated stepping and running to EOF agree with the CLI. A gap, an equal timestamp and truncation remain distinguishable. |
+| 2 | **Publish normalized trades and build time bars.** Implement 15-second and one-minute trade bars, their partial state and aligned five- and 15-minute rollups. | Test trade-with-fills, exact interval edges, empty minutes, missing coverage and a partially formed candle. Direct aggregation and compatible rollups agree. Moving a read-buffer boundary between tied timestamps leaves the results identical. |
+| 3 | **Ship the Replay Inspector.** Open a local recording, select a price, step, play and pause on a worker. Give the inspector a simulated live source that pushes the fixture in batches and advertises follow capability. Bind both sources to one display. | At a chosen event the native inspector and CLI report the same book. See a deeper level shrink while the best quote stays unchanged. The displayed candle stops at the cursor. Switch to the simulated live session and verify identical display values at matching positions. Exercise open, step, pause, switch and close on Windows and Linux. |
+| 4 | **Prepare and browse a month.** Persist normalized trades and the minute overview, build a requested 15-second range, and serve historical bar ranges to the inspector. | Reopen the month from saved bars without decoding MBO again. Compare first import, cold reopen and warm range reads. Interrupt and resume a build. Gaps remain visible and completed ranges match direct calculation. |
+| 5 | **Add trade-count bars and repeatable headless tests.** Implement session anchoring, partial-bar restoration and a strategy runner that can consume closed bars or ordered events. | Compare 500-tick results from session open and a mid-session restart. A sample strategy reports the same signals and source positions at 1×, 100× requested speed and unrestricted replay. Measure actual throughput independently of rendering. |
+| 6 | **Inspect resting liquidity through time and seek.** Publish changes for selected prices, then restore the book, unfinished bars and required study history to a cursor. | A transient level and a depth gap survive display throttling. A first visit, revisit and uninterrupted replay agree at the same event. Measure seek and memory before choosing checkpoint spacing and independently readable chunks. |
+| 7 | **Connect the first read-only live feed.** Extend the inspector's simulated-live fixture with disconnect, recovery and stale queued frames. Implement the chosen provider's initialization and continuity rules in its adapter. | Both transports produce the same completed state for equivalent normalized inputs. A disconnect invalidates affected coverage and recovery establishes a valid book. Replaying a captured test interval reproduces the observed state at selected positions. |
+| 8 | **Adopt sessions in the production workspace.** Bind an existing chart group to the inspector-tested session outputs. This can start with the recording and simulated-live sources once task 3 is ready. | Switch the group between replay and live, preserve its settings, reject stale frames and leave another group's cursor independent. Two linked charts and a newly attached study agree with the uninterrupted reference at the same cursor. |
+
+### First fixture and performance record
+
+Extend the existing [synthetic MBO fixture](../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs). Include a complete snapshot, a deeper cancellation, two complete events sharing a timestamp, a trade with several fills, a no-action close, a gap and reinitialization. In the bar fixture, place trades immediately before and exactly on a 15-second boundary, leave one known quiet minute and one uncovered minute, and end a session with fewer than the tick threshold. Keep expected positions, quantities, bar membership and availability hand-checkable. Compare every consumer against those expected values independently of which source supplied them.
+
+For example, use these invented trades at three successive completed cursors. Each row is a separate event. Let the second event also contain two fills attributed to its single three-contract trade.
+
+| Cursor | UTC time | Print | Expected result through that cursor |
+| --- | --- | --- | --- |
+| A | 12:00:14.999999999 | 2 at 100 | The first 15-second bar has volume 2. A two-tick bar has one print so far. |
+| B | 12:00:15.000000000 | 3 at 101 | The next 15-second bar opens at 101 with volume 3. The two-tick bar closes at 101 with volume 5. |
+| C | 12:00:15.000000000 | 1 at 99 | The same 15-second bar now has low 99 and volume 4. The next two-tick bar has one print. |
+
+A replay stopped at B must show the state in row B even if a cached candle already includes C. Split the recording between B and C, deliver them together from simulated live, and repeat with both delivered before a single UI paint.
+
+Record **achieved replay speed** as covered market duration divided by elapsed processing time, alongside records/events per second, peak process memory, I/O and strategy workload. State the clock coverage used in that ratio so a weekend cannot inflate the result. Benchmark bar-only and event/depth strategies separately. For the month chart, time import, range loading, first usable frame and interaction independently. Record machine, build, input coverage and cold/warm cache state. The TAU-15 measurements establish sequential book throughput on one day. The 100× strategy run, month cache and inspector each need their own measurements.
+
+### Decisions to settle with fixtures
+
+Confirm the ES session calendar and late-print policy before publishing reusable bar files. Pick the cache encoding and checkpoint spacing from measured read, write, seek and storage costs. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
+
+NautilusTrader supplies useful comparison cases. Its tick builder counts accepted updates, its historical request can retain a partial aggregation for a later subscription, and it can build time bars from smaller bars. The fixture above tests the behavior TauTick needs to preserve across those paths. [Tick builder](https://github.com/nautechsystems/nautilus_trader/blob/27a8e54e7ac3c57d6cbf8891f0283dfbaee97317/nautilus_trader/data/aggregation.pyx#L463-L508) · [Historical handoff](https://github.com/nautechsystems/nautilus_trader/blob/27a8e54e7ac3c57d6cbf8891f0283dfbaee97317/nautilus_trader/common/actor.pyx#L3976-L3987) · [Time-bar rollup](https://github.com/nautechsystems/nautilus_trader/blob/27a8e54e7ac3c57d6cbf8891f0283dfbaee97317/docs/concepts/data/index.md#L371-L395)
