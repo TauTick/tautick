@@ -97,6 +97,10 @@ and bar-based studies retain their contracts.
 
 ## Scope and verification
 
+The [October 28 ESZ6 candle verification](esz6-candle-verification.md) compares every
+15-second interval from a complete Windows replay against an independent DBN decode.
+It includes the command for another local recording and a portable synthetic regression.
+
 This implementation retains completed-event metadata, normalized trades and coverage
 in memory and calculates requested bars from the visible history. Query work grows
 with that history; this is not the month catalog or a measured performance result.

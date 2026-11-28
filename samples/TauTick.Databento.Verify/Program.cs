@@ -5,6 +5,9 @@ using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 // Explicit local verification only: this program never downloads data or runs as a test.
+if (args is ["candles", _, _, _, ..])
+    return CandleVerification.Run(args[1..]);
+
 if (args.Length != 2 || !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year is < 1 or > 9999)
 {
     Console.Error.WriteLine("Usage: TauTick.Databento.Verify <local CSV path> <full contract year>");
