@@ -13,4 +13,4 @@ public readonly record struct ReplayPosition(long Record, ulong EventNanoseconds
 /// when a source-level discontinuity is reported outside its own event stream.</summary>
 public readonly record struct OrderBookUpdate(uint InstrumentId, ReplayPosition Position,
     OrderAction Action, OrderSide Side, ulong OrderId, long PriceNanos, uint Quantity,
-    bool EndsEvent, bool HasGap);
+    bool EndsEvent, bool HasGap, TradePrint? Trade = null, TradeCoverageRange? TradeCoverage = null);
