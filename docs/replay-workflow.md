@@ -54,6 +54,43 @@ quantities are JSON null. If the file ends inside an event, the final line repor
 `IncompleteEvent` and the previous complete position. Unavailable terminal depth or
 damaged input returns exit code 1. [Snapshot format](https://databento.com/docs/conventions/mbo-snapshot)
 
+### Headless session
+
+`MarketDataSession` in `TauTick.MarketData` owns one source cursor and one resting
+book for the selected contract. The CLI uses the same session as a caller stepping
+through individual events. For a recording, keep the input stream open for the
+lifetime of the session. For an in-memory replay, pass an
+`InMemoryOrderBookSource(symbol, instrumentId, updates)` with normalized updates
+in their original record order.
+
+```csharp
+using var file = File.OpenRead(path);
+using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));
+session.EventCompleted += position =>
+    Console.WriteLine($"{position.Record} {session.Status} {session.BestBid} {session.BestAsk}");
+
+if (session.Step()) // Stops at the first complete event, after notifying all observers.
+{
+    long? bidSize = session.QuantityAt(OrderSide.Bid, priceNanos);
+    Console.WriteLine(bidSize);
+}
+session.RunToEnd(); // Continues from the current position.
+```
+
+Drive and query the session from one thread. Each subscriber runs synchronously
+at the same completed position and can query any price before replay advances.
+Copy the position, quotes and desired quantities into an owned value before
+handing data to another thread or retaining it for display. Advance or dispose
+the session between callbacks. A read, book-application or observer exception
+ends replay and releases the source.
+
+`Step()` returns `false` at EOF, including on repeated calls. Read `Status`
+after EOF to detect a trailing gap or unfinished event. `LastComplete` stays
+at the last published position and is null if no event completed. `RecordsRead`
+includes skipped file records, while `AppliedUpdates` counts normalized inputs
+applied to this contract's book. EOF and early disposal release the source.
+The caller owns the stream passed to `DatabentoMboReader`.
+
 ### Portable checks
 
 The adapter tests generate compressed DBN from invented records. They exercise the

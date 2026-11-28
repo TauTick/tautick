@@ -107,6 +107,62 @@ public sealed class MboReplayTests
     }
 
     [Fact]
+    public void CompressedAndInMemorySessionsAgreeAcrossAReadBufferBoundary()
+    {
+        using var file = new SyntheticMboFile();
+        file.Row('R', flags: Snapshot);
+        file.Row('A', 'B', 1, 99, 5, Snapshot);
+        for (int record = 3; record <= 1024; record++)
+            file.Row('N', instrument: 8); // F_LAST on another instrument cannot close this snapshot.
+        file.Row('A', 'A', 2, 101, 6, Snapshot);
+        file.Row('N', flags: Last | Snapshot);
+        file.Row('A', 'A', 3, 102, 7);
+        file.Row('N', flags: Gap | Last, instrument: 8);
+        file.Row('N');
+        file.Row('R');
+        file.Row('N', instrument: 8);
+
+        OrderBookUpdate[] updates =
+        [
+            Update(1, OrderAction.Clear, snapshot: true, endsEvent: false),
+            Update(2, OrderAction.Add, OrderSide.Bid, 1, 99, 5, snapshot: true, endsEvent: false),
+            Update(1025, OrderAction.Add, OrderSide.Ask, 2, 101, 6, snapshot: true, endsEvent: false),
+            Update(1026, OrderAction.None, snapshot: true),
+            Update(1027, OrderAction.Add, OrderSide.Ask, 3, 102, 7),
+            Update(1028, OrderAction.GapNotice, endsEvent: false) with { HasGap = true },
+            Update(1029, OrderAction.None),
+            Update(1030, OrderAction.Clear)
+        ];
+        using var input = new MemoryStream(file.Compress());
+        using var recording = new MarketDataSession(new DatabentoMboReader(input, "SYN"));
+        using var memory = new MarketDataSession(new InMemoryOrderBookSource("SYN", 7, updates));
+        Assert.Equal(memory.Symbol, recording.Symbol);
+        Assert.Equal(memory.InstrumentId, recording.InstrumentId);
+        foreach (int record in new[] { 1026, 1027, 1029, 1030 })
+        {
+            Assert.True(recording.Step());
+            Assert.True(memory.Step());
+            Assert.Equal(record, recording.RecordsRead);
+            Assert.Equal(memory.RecordsRead, recording.RecordsRead);
+            Assert.Equal(memory.LastComplete, recording.LastComplete);
+            Assert.Equal(memory.Status, recording.Status);
+            Assert.Equal(memory.BestBid, recording.BestBid);
+            Assert.Equal(memory.BestAsk, recording.BestAsk);
+            Assert.Equal(memory.QuantityAt(OrderSide.Ask, 102_000_000_000), recording.QuantityAt(OrderSide.Ask, 102_000_000_000));
+        }
+        Assert.False(recording.Step());
+        Assert.False(memory.Step());
+        Assert.Equal(1031, recording.RecordsRead); // The physical file also contains a trailing filtered record.
+        Assert.Equal(updates.Length, recording.AppliedUpdates);
+        Assert.Equal(memory.AppliedUpdates, recording.AppliedUpdates);
+
+        static OrderBookUpdate Update(uint record, OrderAction action, OrderSide side = OrderSide.None,
+            ulong order = 0, int price = 0, uint quantity = 0, bool snapshot = false, bool endsEvent = true) =>
+            new(7, new ReplayPosition(record, Time - 200, Time, record * 23, snapshot, snapshot),
+                action, side, order, price * 1_000_000_000L, quantity, endsEvent, HasGap: false);
+    }
+
+    [Fact]
     public void OtherInstrumentsCanSignalChannelLossButCannotCloseTheSelectedEvent()
     {
         using var file = new SyntheticMboFile();
