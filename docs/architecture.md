@@ -1,7 +1,7 @@
 # Architecture reference
 
 This is a living map of the implementation, checked against the production source
-and project references on **2026-11-20**. Update it alongside changes to component
+and project references on **2026-11-28**. Update it alongside changes to component
 ownership, dependencies or delivered capabilities. The earlier
 [chart viewer plan](charting-mvp.md) records milestone proposals; it is not a current
 feature inventory.
@@ -16,7 +16,7 @@ can also be used for editing. Keep repository copies current when editing online
 
 ## Reading the diagram
 
-The left panel shows the **.NET 10 runtime** enclosing all six production projects.
+The left panel shows the **.NET 10 runtime** enclosing all seven production projects.
 The nested **Avalonia 12.1.5 / Skia** boundary contains Desktop, UI and Charting;
 Windows and Linux are the native platform targets. The separate **source-adapter**
 and **domain/calculation** boundaries contain plain .NET code without Avalonia.
@@ -24,9 +24,9 @@ These versions come from [Directory.Build.props](../Directory.Build.props) and
 [Directory.Packages.props](../Directory.Packages.props).
 
 **Databento is an external provider**, shown outside the application. Its orange
-arrow represents a local OHLCV-1m CSV entering the implemented Databento adapter.
-The application currently reads that file without a provider SDK, credentials or
-network connection. Other providers and live feeds remain dimmed future work.
+arrow represents the local minute CSV and daily MBO inputs. The adapter uses
+DatabentoDotNet.Dbn and ZstdSharp.Port to decode the compressed order stream.
+Both input paths work offline. Other providers and live feeds remain dimmed future work.
 
 Black arrows point from a consumer to a **direct `ProjectReference` dependency**,
 not in the direction of runtime data flow. Purple components use Avalonia; blue and
@@ -47,9 +47,10 @@ same bar boundaries and timeframe.
 | [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV loading, study lifecycle, cancellation, UI publication and local layout persistence. |
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
-| [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Validates and imports local Databento minute CSVs through `IHistoricalBarReader`. |
+| [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs and decodes compressed MBO records, instrument mappings and CME flags. |
+| [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and depth queries at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
-| [TauTick.MarketData](../src/TauTick.MarketData) | Immutable bars and datasets, instrument/source identity, timestamps, coverage, reader results and import errors. |
+| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, ordered book updates and per-instrument resting depth. |
 
 At runtime, Desktop opens a local CSV and runs snapshot verification and parsing on
 a worker. The adapter returns an accepted immutable `BarDataset`; Desktop publishes
@@ -66,8 +67,8 @@ Workspace JSON stores layouts, settings and verified CSV references, not market
 data or experiments. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
-Event ingestion, footprint calculations/rendering, order-book reconstruction,
-historical replay, warmup and saved experiments remain future work. Entry Trigger
+The [offline replay command](replay-workflow.md#offline-replay-command) applies ordered
+updates to a shared book. Chart playback, footprints, warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or

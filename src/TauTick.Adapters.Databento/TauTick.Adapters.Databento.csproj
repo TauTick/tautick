@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="DatabentoDotNet.Dbn" />
+    <PackageReference Include="ZstdSharp.Port" />
     <ProjectReference Include="../TauTick.MarketData/TauTick.MarketData.csproj" />
   </ItemGroup>
 </Project>

@@ -176,6 +176,11 @@
         "resolved": "0.11.6",
         "contentHash": "NdNWGDiZ6eS/Mf/9+QHR91cj1K7Hy+PX9yrHI/zM7xFYuj9IWT2uxtB6sCHjrnxAeLV9fut1R6zHDUGKX6f9lQ=="
       },
+      "NodaTime": {
+        "type": "Transitive",
+        "resolved": "3.3.3",
+        "contentHash": "EwouHZv99j5hraq34yQqvCQGDR59dynxPHlxFm2vY/sw2N2aR8cFel29ZxPqohjBWp9Qsnld7QCY+7uZ2PESGg=="
+      },
       "SkiaSharp": {
         "type": "Transitive",
         "resolved": "3.119.4",
@@ -213,7 +218,9 @@
       "tautick.adapters.databento": {
         "type": "Project",
         "dependencies": {
-          "TauTick.MarketData": "[1.0.0, )"
+          "DatabentoDotNet.Dbn": "[0.10.0, )",
+          "TauTick.MarketData": "[1.0.0, )",
+          "ZstdSharp.Port": "[0.8.8, )"
         }
       },
       "tautick.charting": {
@@ -235,7 +242,8 @@
           "Dock.Model.Avalonia": "[12.1.5, )",
           "TauTick.Adapters.Databento": "[1.0.0, )",
           "TauTick.Charting": "[1.0.0, )",
-          "TauTick.MarketData": "[1.0.0, )"
+          "TauTick.MarketData": "[1.0.0, )",
+          "TauTick.UI": "[1.0.0, )"
         }
       },
       "tautick.marketdata": {
@@ -251,6 +259,12 @@
         "type": "Project",
         "dependencies": {
           "TauTick.MarketData": "[1.0.0, )"
+        }
+      },
+      "tautick.ui": {
+        "type": "Project",
+        "dependencies": {
+          "Avalonia": "[12.1.5, )"
         }
       },
       "Avalonia": {
@@ -296,6 +310,16 @@
           "Avalonia": "12.1.5"
         }
       },
+      "DatabentoDotNet.Dbn": {
+        "type": "CentralTransitive",
+        "requested": "[0.10.0, )",
+        "resolved": "0.10.0",
+        "contentHash": "6+bFgh2CJzs8HP+d003Xw+Y1j+jHGKwRb4X+CG4RLvxxXhKoY6lxuDid6YS5XINWMtbxTMWQJ8lpWcyTdZYdnQ==",
+        "dependencies": {
+          "NodaTime": "3.3.3",
+          "ZstdSharp.Port": "0.8.8"
+        }
+      },
       "Dock.Avalonia": {
         "type": "CentralTransitive",
         "requested": "[12.1.5, )",
@@ -332,6 +356,12 @@
           "Dock.Model": "12.1.5",
           "Dock.Settings": "12.1.5"
         }
+      },
+      "ZstdSharp.Port": {
+        "type": "CentralTransitive",
+        "requested": "[0.8.8, )",
+        "resolved": "0.8.8",
+        "contentHash": "UIDFkA5DC3en3tOJ3Mof11yBx9kUQLsaeo/oFdvN6Bbkr9E9+VCqfIadHci8cu+I51K2Sl7XYWVl2R/mA75NBQ=="
       }
     }
   }

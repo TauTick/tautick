@@ -1,9 +1,16 @@
-# Databento minute CSV adapter
+# Databento file adapters
+
+`DatabentoMboReader` streams one local Zstandard-compressed GLBX.MDP3 MBO daily
+file through the managed DBN codec. It resolves the contract from dated symbol
+mappings and translates CME records into ordered updates for the shared resting
+order book. See the [offline command and event contract](../../docs/replay-workflow.md#offline-replay-command).
+
+## Minute CSV
 
 `DatabentoMinuteCsvReader` implements the shared `IHistoricalBarReader` contract.
 It reads one outright futures contract from a local Databento **GLBX.MDP3
-OHLCV-1m CSV** into a complete immutable `BarDataset`. Its only dependency is
-`TauTick.MarketData`; there is no Avalonia, provider SDK, credential or network use.
+OHLCV-1m CSV** into a complete immutable `BarDataset`. CSV parsing uses the
+base class library and the shared `TauTick.MarketData` contracts.
 See the [shared contract guide](../../docs/development.md) for the model boundary.
 
 ## Call the reader
