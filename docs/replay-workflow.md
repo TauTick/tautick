@@ -56,6 +56,9 @@ damaged input returns exit code 1. [Snapshot format](https://databento.com/docs/
 
 ### Headless session
 
+See [trades and time bars](time-bars.md) for completed-cursor print publication,
+in-memory OHLCV queries, coverage, quiet intervals and late corrections.
+
 `MarketDataSession` in `TauTick.MarketData` owns one source cursor and one resting
 book for the selected contract. The CLI uses the same session as a caller stepping
 through individual events. For a recording, keep the input stream open for the

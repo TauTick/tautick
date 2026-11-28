@@ -15,24 +15,32 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private readonly byte[] buffer;
     private readonly int recordSize;
     private readonly bool tsOut;
+    private readonly Dictionary<byte, ReplayPosition> initialChannelGaps = [];
     private byte? selectedChannel;
     private int offset;
     private int length;
+    private ulong coverageThrough;
+    private ulong eventTime;
+    private bool coverageGapPending;
+    private ulong coverageRecoveryAfter;
 
     public string Symbol { get; }
     public uint InstrumentId { get; }
     public long RecordsRead { get; private set; }
 
-    public DatabentoMboReader(Stream compressed, string? symbol = null)
+    public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024)
     {
+        if (bufferRecords <= 0 || bufferRecords > 1_048_576)
+            throw new ArgumentOutOfRangeException(nameof(bufferRecords));
         input = new DecompressionStream(compressed, checkEndOfStream: true, leaveOpen: true);
         try
         {
             var metadata = MetadataDecoder.Decode(input);
             (Symbol, InstrumentId) = ResolveInstrument(metadata, symbol);
+            coverageThrough = metadata.Start;
             tsOut = metadata.TsOut;
             recordSize = MboMsg.WireSize + (tsOut ? sizeof(ulong) : 0);
-            buffer = new byte[recordSize * 1024];
+            buffer = new byte[recordSize * bufferRecords];
         }
         catch
         {
@@ -69,8 +77,16 @@ public sealed class DatabentoMboReader : IOrderBookSource
             {
                 // A channel gap also affects this book when another instrument carries the flag.
                 // Its F_LAST still belongs exclusively to the instrument on the wire.
+                if (selectedChannel is null && mbo.Flags.HasFlag(FlagSet.MaybeBadBook))
+                {
+                    var gap = Position(mbo, RecordsRead);
+                    if (!initialChannelGaps.TryGetValue(mbo.ChannelId, out var previous)
+                        || CoverageTime(gap) >= CoverageTime(previous))
+                        initialChannelGaps[mbo.ChannelId] = gap;
+                }
                 if (mbo.ChannelId == selectedChannel && mbo.Flags.HasFlag(FlagSet.MaybeBadBook))
                 {
+                    MarkCoverageGap(Position(mbo, RecordsRead));
                     update = new OrderBookUpdate(InstrumentId, Position(mbo, RecordsRead), OrderAction.GapNotice,
                         OrderSide.None, 0, 0, 0, EndsEvent: false, HasGap: true);
                     return true;
@@ -78,13 +94,54 @@ public sealed class DatabentoMboReader : IOrderBookSource
                 continue;
             }
 
+            if (selectedChannel is null)
+            {
+                if (initialChannelGaps.TryGetValue(mbo.ChannelId, out var gap))
+                    MarkCoverageGap(gap);
+                initialChannelGaps.Clear();
+            }
             selectedChannel = mbo.ChannelId;
             update = Normalize(mbo, RecordsRead);
+            update = WithTradeCoverage(update);
             return true;
         }
     }
 
     public void Dispose() => input.Dispose();
+
+    private OrderBookUpdate WithTradeCoverage(OrderBookUpdate update)
+    {
+        if (update.HasGap)
+            MarkCoverageGap(update.Position);
+        if (!update.Position.IsSnapshot && update.Position.EventNanoseconds != ulong.MaxValue)
+            eventTime = Math.Max(eventTime, update.Position.EventNanoseconds);
+        if (!update.EndsEvent)
+            return update;
+
+        // A gap conservatively leaves the entire span since the preceding boundary uncovered.
+        // A subsequent continuous event can certify new coverage; depth initialization is separate.
+        TradeCoverageRange? coverage = !coverageGapPending && eventTime > coverageThrough
+            ? new TradeCoverageRange(coverageThrough, eventTime) : null;
+        if (eventTime > coverageThrough && (!coverageGapPending || eventTime >= coverageRecoveryAfter))
+        {
+            coverageThrough = eventTime;
+            coverageGapPending = false;
+        }
+        // Snapshots and older timestamps cannot establish the post-gap boundary.
+        eventTime = 0;
+        return update with { TradeCoverage = coverage };
+    }
+
+    private void MarkCoverageGap(ReplayPosition position)
+    {
+        coverageGapPending = true;
+        coverageRecoveryAfter = Math.Max(coverageRecoveryAfter, Math.Max(coverageThrough, eventTime));
+        coverageRecoveryAfter = Math.Max(coverageRecoveryAfter, CoverageTime(position));
+        eventTime = 0;
+    }
+
+    private static ulong CoverageTime(ReplayPosition position) =>
+        !position.IsSnapshot && position.EventNanoseconds != ulong.MaxValue ? position.EventNanoseconds : 0;
 
     private static (string, uint) ResolveInstrument(Metadata metadata, string? symbol)
     {
@@ -132,8 +189,15 @@ public sealed class DatabentoMboReader : IOrderBookSource
         };
         if (action is OrderAction.Add or OrderAction.Modify or OrderAction.Cancel && mbo.Price == DbnConstants.UndefPrice)
             throw new InvalidDataException($"Missing resting price at record {record}.");
+        TradePrint? trade = null;
+        if (action == OrderAction.Trade && !mbo.Flags.HasFlag(FlagSet.Snapshot))
+        {
+            if (mbo.Price == DbnConstants.UndefPrice || mbo.Size == 0 || mbo.Header.TsEvent == ulong.MaxValue)
+                throw new InvalidDataException($"Invalid trade at record {record}.");
+            trade = new TradePrint(mbo.Header.InstrumentId, Position(mbo, record), mbo.Price, mbo.Size, side);
+        }
         return new OrderBookUpdate(mbo.Header.InstrumentId, Position(mbo, record), action, side, mbo.OrderId,
-            mbo.Price, mbo.Size, mbo.Flags.HasFlag(FlagSet.Last), mbo.Flags.HasFlag(FlagSet.MaybeBadBook));
+            mbo.Price, mbo.Size, mbo.Flags.HasFlag(FlagSet.Last), mbo.Flags.HasFlag(FlagSet.MaybeBadBook), trade);
     }
 
     private static ReplayPosition Position(in MboMsg mbo, long record) => new(record, mbo.Header.TsEvent, mbo.TsRecv,

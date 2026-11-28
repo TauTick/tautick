@@ -2,6 +2,10 @@
 
 **Design proposal for the milestones after TAU-15.** The Market Data Engine is the headless .NET code that turns a market feed into usable trades, bars and resting depth at a known position. Replay is how the engine follows a recording. Live is how it follows an incoming feed. The **Replay Inspector** is a small, separately launchable native app for examining either session. The production workspace and headless strategy runner are other consumers of the same engine.
 
+The headless session and [in-memory trade/time-bar contract](time-bars.md) are now
+implemented. The inspector, persistent catalog, live connection and later workflow
+below remain proposals.
+
 The first milestone is concrete. Open a recording in the inspector, step one complete market event, and see the same cursor, trades and resting quantities as the command-line reference. Then feed the same inputs through a simulated live connection and compare the display. This gives the next few tasks an end-to-end test without first wiring replay into workspace layout, chart linking or settings persistence.
 
 ## Starting point

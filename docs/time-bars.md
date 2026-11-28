@@ -1,0 +1,120 @@
+# Trades and time bars
+
+The headless `MarketDataSession` publishes normalized prints and serves in-memory
+15-second, one-minute, five-minute and 15-minute exchange-time bars. It uses the
+same completed cursor as resting depth. The adapter supplies `OrderBookUpdate.Trade`
+and source-confirmed `TradeCoverage`; calculations do not interpret provider actions.
+
+## Publication and clocks
+
+A print retains its instrument ID, one-based source record, both Unix-nanosecond
+timestamps, source sequence, quality, exact price and size, and aggressor side
+(including unknown). `PublishedTrade.VisibleAt` identifies the event's closing
+record. Until that record arrives, none of the event's prints or coverage is
+visible. Fill attribution does not add another print.
+
+Intervals are UTC-aligned and half-open `[start, end)`. Membership uses exchange
+nanoseconds without rounding: a trade one nanosecond before the edge belongs to
+the earlier bar. OHLC uses exchange-time order, with source-record order breaking
+ties. This also makes direct aggregation and minute rollups agree for late prints
+across minute boundaries. `ReadTrades` preserves publication/source order.
+
+At each completed event the session advances a monotonic exchange-time watermark
+to the greatest non-snapshot timestamp seen in that event, or an explicit confirmed
+coverage end. The watermark closes preceding intervals. Receive time, read-buffer
+boundaries, wall time, pausing and EOF do not advance it. Thus the final candle at
+EOF normally remains unfinished. A closed interval is complete only if coverage
+also spans the whole interval. Snapshot timestamps do not close trade bars.
+
+A later print can correct a closed interval. `CorrectionRecord` is the most recent
+completed cursor containing such a print for that interval. Earlier as-of queries
+retain their original prices, coverage and correction status. A correction to a
+minute inside an open five-minute bar does not mark that five-minute bar corrected.
+
+## Coverage and quiet intervals
+
+Coverage is independent of book readiness. `TradeCoverageRange` certifies a
+half-open exchange-time range at its enclosing completed cursor. In-memory sources
+must explicitly supply those ranges; the absence of trades alone proves nothing.
+Overlapping and adjacent ranges are merged only after applying the as-of limit.
+
+`TimeBarInterval.Coverage` is Complete, Partial or Missing. `IsClosed` describes
+clock progress and `IsComplete` requires both closure and complete coverage.
+An interval with complete coverage and no prints is `IsKnownQuiet`: its volume is
+zero and its prices are absent. With no prints and incomplete coverage, volume is
+unknown (`null`). With observed prints, volume is the observed sum even if coverage
+is incomplete. Never carry a previous close forward to invent quiet-interval prices.
+
+For the selected Databento daily extract, coverage starts at metadata's requested
+start and advances through completed, non-snapshot exchange-time boundaries.
+It describes the supplied extract as observed, subject to late corrections; it is
+not a guarantee that a provider has no delayed trades. A channel gap conservatively
+leaves the entire span since the preceding boundary uncovered, including when the
+gap flag occurs on another instrument. Before the selected instrument's first record,
+the adapter retains gap boundaries by channel and applies the matching channel's
+boundary when discovered; unrelated channel gaps do not affect its coverage. Continuous events
+after the gap establish new ranges; a book reset cannot fill the missing range.
+The gap remains outstanding through snapshots and older-timestamp events until a
+non-snapshot completed event advances the coverage boundary at or beyond the gap's
+known exchange timestamp. Pre-gap timestamps
+inside an unfinished event cannot establish that recovery boundary.
+Neither metadata's requested end nor EOF proves coverage through the end of a bar.
+
+The adapter emits one print for each non-snapshot Trade record, preserves unknown
+aggressor side, and ignores Fill records for trade totals. These are the provider's
+[CME normalization rules](https://databento.com/docs/datasets/glbx-mdp3#trade-events)
+and [MBO side semantics](https://databento.com/docs/schemas/mbo).
+
+## Headless queries
+
+```csharp
+using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));
+session.Step();
+long cursor = session.LastComplete!.Value.Record;
+var prints = session.ReadTrades(cursor);
+var bars = session.ReadTimeBars(TimeSpan.FromSeconds(15), startUtc, endUtc, cursor);
+var rollup = session.ReadTimeBars(TimeSpan.FromMinutes(5), alignedStartUtc,
+    alignedEndUtc, cursor, rollupFromMinutes: true);
+```
+
+Request nonempty UTC ranges aligned to the requested interval. Omit the cursor for
+the latest publication; zero reads the empty initial state. A record inside an event
+selects the preceding completed event. A cursor beyond the latest published event is
+rejected. A future time range can be requested, but its unobserved intervals remain
+missing and open. Queries are safe inside synchronous `EventCompleted` callbacks;
+drive and query the session on one thread. Results own their data and may be retained.
+
+Rollups use only this session's minute series at the same cursor, ensuring identical
+instrument, source, clock, UTC alignment and empty-interval policy. Quiet minutes
+add zero volume; the first priced minute supplies the open. Any missing portion
+makes the rollup incomplete. Arbitrary external minute datasets are not accepted.
+
+`TimeBarSeries.ToBarDataset` projects priced intervals into existing `Bar` and
+`BarDataset` contracts for charts/studies. Supply the matching instrument and source
+provenance. Keep the series alongside the projection: `BarDataset` does not encode
+quiet intervals, source coverage, finalization or corrections. Existing CSV readers
+and bar-based studies retain their contracts.
+
+## Scope and verification
+
+This implementation retains completed-event metadata, normalized trades and coverage
+in memory and calculates requested bars from the visible history. Query work grows
+with that history; this is not the month catalog or a measured performance result.
+For book-only streaming, `retainTradeHistory: false` disables retention and makes
+trade/bar queries unavailable. The existing replay CLI uses that mode to avoid
+retaining a day's history solely for its book report.
+
+Synthetic tests cover the 2-at-100 / 3-at-101 / 1-at-99 boundary fixture, fill
+attribution, tied timestamps, buffers of 1/2/3/1024 records, adapter/session parity,
+quiet and missing minutes, direct/rolled five- and 15-minute equality, as-of
+visibility, EOF, and late corrections. Run:
+
+```sh
+dotnet test tests/TauTick.MarketData.Tests --configuration Release
+dotnet test tests/TauTick.Adapters.Databento.Tests --configuration Release
+dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
+```
+
+No native UI changes, persistent caches, tick bars, footprint calculations, seeking
+or strategy execution are included. Windows synthetic validation does not establish
+Linux runtime acceptance or production-day throughput.

@@ -51,7 +51,7 @@ public static class ReplayCommand
         try
         {
             using var file = File.OpenRead(args[0]);
-            using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));
+            using var session = new MarketDataSession(new DatabentoMboReader(file, symbol), retainTradeHistory: false);
             long events = 0;
             long unavailableEvents = 0;
             session.EventCompleted += position =>

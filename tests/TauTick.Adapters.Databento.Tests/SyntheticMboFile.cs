@@ -13,14 +13,14 @@ internal sealed class SyntheticMboFile : IDisposable
     private readonly BinaryWriter writer;
     private uint recordCount;
 
-    public SyntheticMboFile()
+    public SyntheticMboFile(ulong start = Time)
     {
         writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true);
         var date = new LocalDate(2023, 11, 14);
         var metadata = new Metadata
         {
             Version = 3, SymbolCstrLength = 71, Dataset = "GLBX.MDP3", Schema = Schema.Mbo,
-            StypeIn = SType.RawSymbol, StypeOut = SType.InstrumentId, Start = Time,
+            StypeIn = SType.RawSymbol, StypeOut = SType.InstrumentId, Start = start,
             Symbols = ["SYN", "OTHER"],
             Mappings = [Mapping("SYN", "7"), Mapping("OTHER", "8")]
         };
@@ -33,14 +33,15 @@ internal sealed class SyntheticMboFile : IDisposable
     }
 
     public void Row(char action, char side = 'N', ulong order = 0, int price = 0, uint size = 0,
-        byte flags = Last, uint instrument = 7, byte channel = 0)
+        byte flags = Last, uint instrument = 7, byte channel = 0,
+        ulong eventTime = Time - 200, ulong receiveTime = Time)
     {
         recordCount++;
         writer.Write((byte)14); // 56 bytes in units of four
         writer.Write((byte)0xA0);
         writer.Write((ushort)1);
         writer.Write(instrument);
-        writer.Write(Time - 200);
+        writer.Write(eventTime);
         writer.Write(order);
         writer.Write(price * 1_000_000_000L);
         writer.Write(size);
@@ -48,7 +49,7 @@ internal sealed class SyntheticMboFile : IDisposable
         writer.Write(channel);
         writer.Write((byte)action);
         writer.Write((byte)side);
-        writer.Write(Time);
+        writer.Write(receiveTime);
         writer.Write(0);
         writer.Write(recordCount * 23); // sequence jumps in this extract
     }

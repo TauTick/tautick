@@ -1,0 +1,155 @@
+namespace TauTick.MarketData;
+
+/// <summary>Single-writer, in-memory publication history. Queries allocate owned results;
+/// unfinished events never enter history. No provider interpretation belongs here.</summary>
+internal sealed class SessionTradeHistory(string symbol, uint instrumentId)
+{
+    private readonly List<TradePrint> pendingTrades = [];
+    private readonly List<TradeCoverageRange> pendingCoverage = [];
+    private readonly List<CompletedEvent> events = [];
+    private ulong pendingTime;
+    private ulong watermark;
+
+    public void Apply(in OrderBookUpdate update, bool complete)
+    {
+        if (update.Trade is { } trade)
+        {
+            if (trade.InstrumentId != instrumentId || trade.Position != update.Position
+                || trade.Quantity == 0 || trade.PriceNanos == long.MaxValue
+                || trade.Position.EventNanoseconds == ulong.MaxValue)
+                throw new ArgumentException("Invalid normalized trade print.", nameof(update));
+            pendingTrades.Add(trade);
+        }
+        if (update.TradeCoverage is { } coverage)
+            pendingCoverage.Add(coverage);
+        if (!update.Position.IsSnapshot && update.Position.EventNanoseconds != ulong.MaxValue)
+            pendingTime = Math.Max(pendingTime, update.Position.EventNanoseconds);
+        if (!complete)
+            return;
+
+        ulong previous = watermark;
+        watermark = Math.Max(watermark, pendingTime);
+        foreach (var range in pendingCoverage)
+            watermark = Math.Max(watermark, range.EndNanoseconds);
+        events.Add(new CompletedEvent(update.Position, previous, watermark,
+            pendingTrades.ToArray(), pendingCoverage.ToArray()));
+        pendingTrades.Clear();
+        pendingCoverage.Clear();
+        pendingTime = 0;
+    }
+
+    public IReadOnlyList<PublishedTrade> ReadTrades(long? asOfRecord)
+    {
+        var visible = VisibleEvents(asOfRecord);
+        return Array.AsReadOnly(visible.SelectMany(e => e.Trades.Select(t => new PublishedTrade(t, e.Position))).ToArray());
+    }
+
+    public TimeBarSeries ReadBars(TimeSpan interval, DateTimeOffset startUtc, DateTimeOffset endUtc,
+        long? asOfRecord, bool rollupFromMinutes)
+    {
+        if (interval != TimeSpan.FromSeconds(15) && interval != TimeSpan.FromMinutes(1)
+            && interval != TimeSpan.FromMinutes(5) && interval != TimeSpan.FromMinutes(15))
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        if (startUtc.Offset != TimeSpan.Zero || endUtc.Offset != TimeSpan.Zero
+            || startUtc < DateTimeOffset.UnixEpoch || endUtc <= startUtc
+            || startUtc.Ticks % interval.Ticks != 0 || endUtc.Ticks % interval.Ticks != 0)
+            throw new ArgumentException("Request aligned, nonempty UTC intervals after the Unix epoch.");
+        if (rollupFromMinutes && interval < TimeSpan.FromMinutes(5))
+            throw new ArgumentException("Minute rollups require a five- or fifteen-minute interval.");
+        var visible = VisibleEvents(asOfRecord);
+        ulong through = visible.Count == 0 ? 0 : visible[^1].Watermark;
+        var ranges = MergeCoverage(visible.SelectMany(e => e.Coverage));
+        var trades = visible.SelectMany(e => e.Trades.Select(t => (Trade: t, Event: e)))
+            .OrderBy(t => t.Trade.Position.EventNanoseconds).ThenBy(t => t.Trade.Position.Record).ToArray();
+        TimeSpan inputInterval = rollupFromMinutes ? TimeSpan.FromMinutes(1) : interval;
+        var bars = new List<TimeBarInterval>();
+        int tradeIndex = 0;
+        for (var start = startUtc; start < endUtc; start += inputInterval)
+        {
+            ulong from = Nanoseconds(start), to = Nanoseconds(start + inputInterval);
+            while (tradeIndex < trades.Length && trades[tradeIndex].Trade.Position.EventNanoseconds < from)
+                tradeIndex++;
+            Bar? values = null;
+            long? correction = null;
+            while (tradeIndex < trades.Length && trades[tradeIndex].Trade.Position.EventNanoseconds < to)
+            {
+                var (trade, publication) = trades[tradeIndex++];
+                decimal price = trade.PriceNanos / 1_000_000_000m;
+                values = values is null ? new Bar(start, inputInterval, price, price, price, price, trade.Quantity)
+                    : new Bar(start, inputInterval, values.Open, Math.Max(values.High, price),
+                        Math.Min(values.Low, price), price, checked(values.Volume + trade.Quantity));
+                // For rollups, correction means the target interval had already closed.
+                ulong targetEnd = Nanoseconds(new DateTimeOffset(start.Ticks - start.Ticks % interval.Ticks,
+                    TimeSpan.Zero) + interval);
+                if (publication.PreviousWatermark >= targetEnd)
+                    correction = Math.Max(correction ?? 0, publication.Position.Record);
+            }
+            bars.Add(new TimeBarInterval(start, inputInterval, values, Coverage(ranges, from, to),
+                through >= to, correction));
+        }
+        if (rollupFromMinutes)
+            bars = Rollup(bars, interval);
+        return new TimeBarSeries(symbol, instrumentId, visible.Count == 0 ? null : visible[^1].Position, interval, bars);
+    }
+
+    private List<CompletedEvent> VisibleEvents(long? asOfRecord)
+    {
+        long last = events.Count == 0 ? 0 : events[^1].Position.Record;
+        long requested = asOfRecord ?? last;
+        if (requested < 0 || requested > last)
+            throw new ArgumentOutOfRangeException(nameof(asOfRecord), "Cannot query beyond the published cursor.");
+        return events.TakeWhile(e => e.Position.Record <= requested).ToList();
+    }
+
+    private static TradeCoverageStatus Coverage(TradeCoverageRange[] ranges, ulong from, ulong to)
+    {
+        ulong coveredThrough = from;
+        bool any = false, hole = false;
+        foreach (var range in ranges)
+        {
+            if (range.EndNanoseconds <= from || range.StartNanoseconds >= to)
+                continue;
+            any = true;
+            if (range.StartNanoseconds > coveredThrough)
+                hole = true;
+            coveredThrough = Math.Max(coveredThrough, range.EndNanoseconds);
+        }
+        return !hole && coveredThrough >= to ? TradeCoverageStatus.Complete
+            : any ? TradeCoverageStatus.Partial : TradeCoverageStatus.Missing;
+    }
+
+    private static TradeCoverageRange[] MergeCoverage(IEnumerable<TradeCoverageRange> ranges)
+    {
+        var merged = new List<TradeCoverageRange>();
+        foreach (var range in ranges.OrderBy(r => r.StartNanoseconds))
+        {
+            if (merged.Count > 0 && range.StartNanoseconds <= merged[^1].EndNanoseconds)
+                merged[^1] = new TradeCoverageRange(merged[^1].StartNanoseconds,
+                    Math.Max(merged[^1].EndNanoseconds, range.EndNanoseconds));
+            else
+                merged.Add(range);
+        }
+        return merged.ToArray();
+    }
+
+    private static List<TimeBarInterval> Rollup(List<TimeBarInterval> minutes, TimeSpan interval)
+    {
+        var result = new List<TimeBarInterval>();
+        foreach (var group in minutes.Chunk((int)interval.TotalMinutes))
+        {
+            var priced = group.Where(b => b.Values is not null).Select(b => b.Values!).ToArray();
+            Bar? values = priced.Length == 0 ? null : new Bar(group[0].StartUtc, interval,
+                priced[0].Open, priced.Max(b => b.High), priced.Min(b => b.Low), priced[^1].Close,
+                priced.Aggregate(0L, (sum, b) => checked(sum + b.Volume)));
+            var coverage = group.All(b => b.Coverage == TradeCoverageStatus.Complete) ? TradeCoverageStatus.Complete
+                : group.All(b => b.Coverage == TradeCoverageStatus.Missing) ? TradeCoverageStatus.Missing : TradeCoverageStatus.Partial;
+            result.Add(new TimeBarInterval(group[0].StartUtc, interval, values, coverage,
+                group.All(b => b.IsClosed), group.Max(b => b.CorrectionRecord)));
+        }
+        return result;
+    }
+
+    private static ulong Nanoseconds(DateTimeOffset time) => checked((ulong)(time.Ticks - DateTimeOffset.UnixEpoch.Ticks) * 100);
+    private sealed record CompletedEvent(ReplayPosition Position, ulong PreviousWatermark, ulong Watermark,
+        TradePrint[] Trades, TradeCoverageRange[] Coverage);
+}
