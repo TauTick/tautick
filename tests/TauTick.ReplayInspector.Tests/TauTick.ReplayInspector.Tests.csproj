@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/TauTick.ReplayInspector/TauTick.ReplayInspector.csproj" />
+    <ProjectReference Include="../../src/TauTick.Replay/TauTick.Replay.csproj" />
+  </ItemGroup>
+</Project>

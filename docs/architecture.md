@@ -16,8 +16,8 @@ can also be used for editing. Keep repository copies current when editing online
 
 ## Reading the diagram
 
-The left panel shows the **.NET 10 runtime** enclosing all seven production projects.
-The nested **Avalonia 12.1.5 / Skia** boundary contains Desktop, UI and Charting;
+The left panel shows the **.NET 10 runtime** enclosing all eight production projects.
+The nested **Avalonia 12.1.5 / Skia** boundary contains Desktop, ReplayInspector, UI and Charting;
 Windows and Linux are the native platform targets. The separate **source-adapter**
 and **domain/calculation** boundaries contain plain .NET code without Avalonia.
 These versions come from [Directory.Build.props](../Directory.Build.props) and
@@ -30,8 +30,8 @@ Both input paths work offline. Other providers and live feeds remain dimmed futu
 
 Black arrows point from a consumer to a **direct `ProjectReference` dependency**,
 not in the direction of runtime data flow. Purple components use Avalonia; blue and
-green components build without it. These are code boundaries in one native
-application, not deployed services. Chart presentation and drawing currently share
+green components build without it. Desktop and ReplayInspector share a box because
+both executables directly reference the same four projects. Chart presentation and drawing currently share
 the Charting project.
 
 The right panel is dimmed with dashed outlines and arrows. It shows **unimplemented
@@ -45,12 +45,13 @@ same bar boundaries and timeframe.
 | Project | Responsibility |
 | --- | --- |
 | [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV loading, study lifecycle, cancellation, UI publication and local layout persistence. |
+| [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures and simulated live input. Owns playback controls, worker lifetime and display frames. |
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs and decodes compressed MBO records, instrument mappings and CME flags. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and depth queries at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
-| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, and the sequential session that applies ordered updates to one instrument's resting book. |
+| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, and the sequential session that publishes the book, trades and time bars. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
 At runtime, Desktop opens a local CSV and runs snapshot verification and parsing on
 a worker. The adapter returns an accepted immutable `BarDataset`; Desktop publishes
@@ -68,7 +69,9 @@ data or experiments. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
 The offline replay command observes the [headless session](replay-workflow.md#headless-session)
-and reports depth at requested positions and EOF. Chart playback, footprints, warmup and saved experiments remain future work. Entry Trigger
+and reports depth at requested positions and EOF. The [Replay Inspector](replay-inspector.md)
+uses the same session to step through a recording or follow a simulated feed.
+Workspace replay, footprints, warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or

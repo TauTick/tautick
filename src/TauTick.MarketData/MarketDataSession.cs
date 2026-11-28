@@ -2,13 +2,33 @@ namespace TauTick.MarketData;
 
 /// <summary>Sequential replay for one contract. The session takes ownership of the source.
 /// Advance, observe, and close it on a single calling thread.</summary>
-public sealed class MarketDataSession(IOrderBookSource source, bool retainTradeHistory = true) : IDisposable
+public sealed class MarketDataSession : IDisposable
 {
-    private readonly RestingOrderBook book = new(source.InstrumentId);
-    private readonly SessionTradeHistory? trades = retainTradeHistory ? new(source.Symbol, source.InstrumentId) : null;
+    private readonly IOrderBookSource source;
+    private readonly RestingOrderBook book;
+    private readonly SessionTradeHistory? trades;
+    private readonly CursorCandleIndex? candleIndex;
     private SessionState state;
 
-    public string Symbol { get; } = source.Symbol;
+    public MarketDataSession(IOrderBookSource source, bool retainTradeHistory = true)
+        : this(source, retainTradeHistory, null) { }
+
+    /// <summary>Stream the latest trade and 15-second candle at each completed position.
+    /// Retains interval aggregates and coverage for late events, without retaining historical cursors.</summary>
+    public static MarketDataSession ForCursorInspection(IOrderBookSource source) =>
+        new(source, false, new CursorCandleIndex());
+
+    private MarketDataSession(IOrderBookSource source, bool retainHistory, CursorCandleIndex? candleIndex)
+    {
+        this.source = source;
+        this.candleIndex = candleIndex;
+        Symbol = source.Symbol;
+        book = new(source.InstrumentId);
+        if (retainHistory || candleIndex is not null)
+            trades = new(Symbol, source.InstrumentId, candleIndex);
+    }
+
+    public string Symbol { get; }
     public uint InstrumentId => book.InstrumentId;
     public long RecordsRead { get; private set; }
     public long AppliedUpdates { get; private set; }
@@ -18,7 +38,10 @@ public sealed class MarketDataSession(IOrderBookSource source, bool retainTradeH
     public BookLevel? BestAsk => book.BestAsk;
     public long? QuantityAt(OrderSide side, long priceNanos) => book.QuantityAt(side, priceNanos);
 
-    public bool TradeHistoryEnabled => trades is not null;
+    public bool TradeHistoryEnabled => trades is not null && candleIndex is null;
+    public PublishedTrade? LatestTrade => (trades ?? throw new InvalidOperationException("Trade publication is disabled.")).LatestTrade;
+    public TimeBarInterval? CursorCandle => (candleIndex
+        ?? throw new InvalidOperationException("Open a cursor inspection session to read the current candle.")).Current;
     public IReadOnlyList<PublishedTrade> ReadTrades(long? asOfRecord = null) => TradeHistory.ReadTrades(asOfRecord);
 
     /// <summary>Read owned bars at or before a completed cursor. Future cursors are rejected.
@@ -27,8 +50,8 @@ public sealed class MarketDataSession(IOrderBookSource source, bool retainTradeH
         long? asOfRecord = null, bool rollupFromMinutes = false) =>
         TradeHistory.ReadBars(interval, startUtc, endUtc, asOfRecord, rollupFromMinutes);
 
-    private SessionTradeHistory TradeHistory => trades
-        ?? throw new InvalidOperationException("This session was opened without trade history.");
+    private SessionTradeHistory TradeHistory => TradeHistoryEnabled ? trades!
+        : throw new InvalidOperationException("This session was opened without trade history.");
 
     /// <summary>Observers run synchronously at the closing record, before another update can
     /// be read. Copy any values needed after replay advances. An observer failure ends replay.</summary>
