@@ -9,7 +9,7 @@ namespace TauTick.Adapters.Databento;
 
 /// <summary>Sequential reader for a local Zstandard-compressed GLBX.MDP3 MBO daily extract.
 /// The caller owns the input. Record numbers count all instruments in the original file.</summary>
-public sealed class DatabentoMboReader : IDisposable
+public sealed class DatabentoMboReader : IOrderBookSource
 {
     private readonly DecompressionStream input;
     private readonly byte[] buffer;

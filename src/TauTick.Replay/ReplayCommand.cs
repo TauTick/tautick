@@ -51,44 +51,42 @@ public static class ReplayCommand
         try
         {
             using var file = File.OpenRead(args[0]);
-            using var reader = new DatabentoMboReader(file, symbol);
-            var book = new RestingOrderBook(reader.InstrumentId);
+            using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));
             long events = 0;
             long unavailableEvents = 0;
-            while (reader.TryRead(out var update))
+            session.EventCompleted += position =>
             {
-                if (!book.Apply(update))
-                    continue;
                 events++;
-                if (book.Status != DepthStatus.Available)
+                if (session.Status != DepthStatus.Available)
                     unavailableEvents++;
-                if (requested.Remove(update.Position.Record))
+                if (requested.Remove(position.Record))
                     WriteBook("event");
-            }
+            };
+            session.RunToEnd();
             WriteBook("end");
             if (requested.Count > 0)
                 error.WriteLine($"No complete event for this contract at record(s) {string.Join(", ", requested)}.");
-            if (book.Status != DepthStatus.Available)
-                error.WriteLine($"Depth at end of file is unavailable ({book.Status}).");
-            return requested.Count == 0 && book.Status == DepthStatus.Available ? 0 : 1;
+            if (session.Status != DepthStatus.Available)
+                error.WriteLine($"Depth at end of file is unavailable ({session.Status}).");
+            return requested.Count == 0 && session.Status == DepthStatus.Available ? 0 : 1;
 
             void WriteBook(string kind) => output.WriteLine(JsonSerializer.Serialize(new
             {
                 kind,
-                symbol = reader.Symbol,
-                instrumentId = reader.InstrumentId,
-                recordsRead = reader.RecordsRead,
+                symbol = session.Symbol,
+                instrumentId = session.InstrumentId,
+                recordsRead = session.RecordsRead,
                 events,
                 unavailableEvents,
-                lastComplete = book.LastComplete,
-                depth = book.Status.ToString(),
-                bestBid = Quote(book.BestBid),
-                bestAsk = Quote(book.BestAsk),
+                lastComplete = session.LastComplete,
+                depth = session.Status.ToString(),
+                bestBid = Quote(session.BestBid),
+                bestAsk = Quote(session.BestAsk),
                 levels = prices.Select(price => new
                 {
                     price = price / PriceScale,
-                    bid = book.QuantityAt(OrderSide.Bid, price),
-                    ask = book.QuantityAt(OrderSide.Ask, price)
+                    bid = session.QuantityAt(OrderSide.Bid, price),
+                    ask = session.QuantityAt(OrderSide.Ask, price)
                 })
             }));
         }

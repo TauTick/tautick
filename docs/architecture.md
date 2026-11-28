@@ -50,7 +50,7 @@ same bar boundaries and timeframe.
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs and decodes compressed MBO records, instrument mappings and CME flags. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and depth queries at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
-| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, ordered book updates and per-instrument resting depth. |
+| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, and the sequential session that applies ordered updates to one instrument's resting book. |
 
 At runtime, Desktop opens a local CSV and runs snapshot verification and parsing on
 a worker. The adapter returns an accepted immutable `BarDataset`; Desktop publishes
@@ -67,8 +67,8 @@ Workspace JSON stores layouts, settings and verified CSV references, not market
 data or experiments. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
-The [offline replay command](replay-workflow.md#offline-replay-command) applies ordered
-updates to a shared book. Chart playback, footprints, warmup and saved experiments remain future work. Entry Trigger
+The offline replay command observes the [headless session](replay-workflow.md#headless-session)
+and reports depth at requested positions and EOF. Chart playback, footprints, warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or
