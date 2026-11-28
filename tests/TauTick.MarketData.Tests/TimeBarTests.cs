@@ -133,6 +133,48 @@ public sealed class TimeBarTests
         session.ReadTimeBars(FifteenSeconds, Start, Start.AddSeconds(30), cursor);
 
     [Fact]
+    public void IndexedCursorCandlesMatchHistoricalQueriesThroughLatePrintsAndCoverageChanges()
+    {
+        TradeCoverageRange Range(ulong from, ulong to) => new(Origin + from, Origin + to);
+        OrderBookUpdate[] inputs =
+        [
+            Print(1, 10, 100, 2, coverage: Range(0, 4)),
+            Print(2, 10, 101, 1, complete: false),
+            Print(3, 2, 98, 3, coverage: Range(8, 15_000_000_000)),
+            Update(4, 15_000_000_000) with { TradeCoverage = Range(15_000_000_000, 30_000_000_000) },
+            Print(5, 10, 102, 5, coverage: Range(3, 9)), // late print and out-of-order bridge
+            Update(6, 17_000_000_000), // previously confirmed quiet interval
+            Update(7, 40_000_000_000), // interval with no coverage
+            Print(8, 1, 97, 1, complete: false),
+            Update(9, 0) with { Position = new(9, ulong.MaxValue, Origin, 9, false, false) },
+            Update(10, 1),
+            Print(11, 0, 50, 20, complete: false) // unpublished at EOF
+        ];
+        using var reference = Session(inputs);
+        using var indexed = MarketDataSession.ForCursorInspection(new InMemoryOrderBookSource("SYN", 7, inputs));
+        Assert.Null(indexed.CursorCandle);
+        Assert.False(indexed.TradeHistoryEnabled);
+        while (reference.Step())
+        {
+            Assert.True(indexed.Step());
+            Assert.Equal(reference.LatestTrade, indexed.LatestTrade);
+            ulong time = reference.LastComplete!.Value.EventNanoseconds;
+            if (time == ulong.MaxValue) Assert.Null(indexed.CursorCandle);
+            else
+            {
+                ulong from = time - time % 15_000_000_000;
+                var start = DateTimeOffset.UnixEpoch.AddTicks((long)(from / 100));
+                var expected = reference.ReadTimeBars(FifteenSeconds, start, start + FifteenSeconds).Bars[0];
+                Assert.Equal(expected, indexed.CursorCandle);
+            }
+        }
+        var last = indexed.CursorCandle;
+        Assert.False(indexed.Step());
+        Assert.Same(last, indexed.CursorCandle);
+        Assert.Equal(8, indexed.LatestTrade!.Print.Position.Record);
+    }
+
+    [Fact]
     public void BookOnlyCallersCanDisableHistoryAndDatasetProjectionPreservesIdentity()
     {
         using var bookOnly = new MarketDataSession(new InMemoryOrderBookSource("SYN", 7,

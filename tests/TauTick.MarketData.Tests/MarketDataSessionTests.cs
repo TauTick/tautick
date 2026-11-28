@@ -60,6 +60,24 @@ public sealed class MarketDataSessionTests
     }
 
     [Fact]
+    public void SimulatedFeedPublishesCompleteEventsBeforeALaterSourceErrorInTheSameBatch()
+    {
+        var source = new InMemoryOrderBookSource("SYN", 42, Updates());
+        using var session = new MarketDataSession(new SimulatedLiveSource(source, 4, TimeSpan.Zero, default));
+        Assert.True(session.Step());
+        Assert.Equal(2, session.LastComplete!.Value.Record);
+        Assert.Equal(7, session.BestBid!.Value.Quantity);
+        Assert.Throws<InvalidDataException>(() => session.Step());
+
+        static IEnumerable<OrderBookUpdate> Updates()
+        {
+            yield return Update(1, OrderAction.Clear, endsEvent: false);
+            yield return Update(2, OrderAction.Add);
+            throw new InvalidDataException("Invalid third record.");
+        }
+    }
+
+    [Fact]
     public void ObserversCannotAdvanceOrCloseTheSessionDuringPublication()
     {
         using var session = new MarketDataSession(new InMemoryOrderBookSource("SYN", 42,

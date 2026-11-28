@@ -1,12 +1,8 @@
 # Market Data Engine
 
-**Design proposal for the milestones after TAU-15.** The Market Data Engine is the headless .NET code that turns a market feed into usable trades, bars and resting depth at a known position. Replay is how the engine follows a recording. Live is how it follows an incoming feed. The **Replay Inspector** is a small, separately launchable native app for examining either session. The production workspace and headless strategy runner are other consumers of the same engine.
+The headless .NET market data session publishes trades, bars and resting depth at completed source positions. The [Replay Inspector](replay-inspector.md) consumes these outputs for recorded replay and a simulated live feed. The [time-bar contract](time-bars.md) defines clock, coverage and correction behavior.
 
-The headless session and [in-memory trade/time-bar contract](time-bars.md) are now
-implemented. The inspector, persistent catalog, live connection and later workflow
-below remain proposals.
-
-The first milestone is concrete. Open a recording in the inspector, step one complete market event, and see the same cursor, trades and resting quantities as the command-line reference. Then feed the same inputs through a simulated live connection and compare the display. This gives the next few tasks an end-to-end test without first wiring replay into workspace layout, chart linking or settings persistence.
+The persistent catalog, real provider connection, production workspace integration and strategy workflow are planned milestones.
 
 ## Starting point
 
@@ -97,13 +93,13 @@ Browsing may show a completed candle for the whole interval. During replay the c
 
 ## Inspector and live handoff
 
-Build the inspector as a separate Avalonia executable with its own launch target. Reuse shared controls and the chart where their existing interfaces fit. It can open directly on a deterministic synthetic recording. The first screen needs only the source and contract, event position, both timestamps and quality, availability, best bid and offer with sizes, and quantity at a selected price. Add Play, Pause and Step. Show a candle and the trade that changed it as soon as the first trade bars are available. The [UI gallery](../samples/TauTick.UI.Gallery/README.md) remains the place to exercise reusable controls.
+The inspector is a separate Avalonia executable. It opens on a deterministic synthetic recording and supports local daily DBN files. Play, Pause and Step operate on complete market events. The inspector shows both clocks and their quality, contract, cursor, availability, best quotes and quantities, selected-price depth, latest trade and the 15-second candle through that cursor. It uses the shared UI theme and chart control. See the [launch and fixture guide](replay-inspector.md).
 
-For a live source, the inspector binds those same fields and display updates. It adds connection status and uses the source's supported commands. Keep the previous replay view available while a replacement session initializes. Switch the view and its source label together at a completed position. Display the coverage each study needs before calling it ready. A recorded live fixture must reproduce the same book, trades and bars as its original normalized stream. A real provider connection and optional recording can then be added behind the proven interface. The production workspace can adopt the same session binding.
+The simulated-live adapter publishes normalized updates in bounded batches. The inspector follows that stream automatically and shows connection status. When switching sessions, the inspector keeps the previous frame visible until the replacement has a completed position, then switches its label and data together. A real provider connection and production workspace integration remain later milestones.
 
 ## Delivery order and acceptance
 
-The first three tasks are filed in Linear in dependency order. TAU-16 delivers the headless session, TAU-17 adds trade-derived time bars and TAU-18 exposes both in the Replay Inspector. Rows 4–8 describe later milestones.
+TAU-16, TAU-17 and TAU-18 implement the headless session, trade-derived time bars and standalone Replay Inspector. Rows 4–8 describe later milestones.
 
 | Order | Deliverable | Acceptance check |
 | --- | --- | --- |

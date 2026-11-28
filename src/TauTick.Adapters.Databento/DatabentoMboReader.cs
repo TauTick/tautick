@@ -12,6 +12,7 @@ namespace TauTick.Adapters.Databento;
 public sealed class DatabentoMboReader : IOrderBookSource
 {
     private readonly DecompressionStream input;
+    private readonly CancellationToken cancellation;
     private readonly byte[] buffer;
     private readonly int recordSize;
     private readonly bool tsOut;
@@ -28,10 +29,12 @@ public sealed class DatabentoMboReader : IOrderBookSource
     public uint InstrumentId { get; }
     public long RecordsRead { get; private set; }
 
-    public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024)
+    public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024,
+        CancellationToken cancellation = default)
     {
         if (bufferRecords <= 0 || bufferRecords > 1_048_576)
             throw new ArgumentOutOfRangeException(nameof(bufferRecords));
+        this.cancellation = cancellation;
         input = new DecompressionStream(compressed, checkEndOfStream: true, leaveOpen: true);
         try
         {
@@ -53,6 +56,7 @@ public sealed class DatabentoMboReader : IOrderBookSource
     {
         while (true)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (offset == length)
             {
                 length = input.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);

@@ -2,13 +2,14 @@ namespace TauTick.MarketData;
 
 /// <summary>Single-writer, in-memory publication history. Queries allocate owned results;
 /// unfinished events never enter history. No provider interpretation belongs here.</summary>
-internal sealed class SessionTradeHistory(string symbol, uint instrumentId)
+internal sealed class SessionTradeHistory(string symbol, uint instrumentId, CursorCandleIndex? candleIndex)
 {
     private readonly List<TradePrint> pendingTrades = [];
     private readonly List<TradeCoverageRange> pendingCoverage = [];
     private readonly List<CompletedEvent> events = [];
     private ulong pendingTime;
     private ulong watermark;
+    public PublishedTrade? LatestTrade { get; private set; }
 
     public void Apply(in OrderBookUpdate update, bool complete)
     {
@@ -31,8 +32,13 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId)
         watermark = Math.Max(watermark, pendingTime);
         foreach (var range in pendingCoverage)
             watermark = Math.Max(watermark, range.EndNanoseconds);
-        events.Add(new CompletedEvent(update.Position, previous, watermark,
-            pendingTrades.ToArray(), pendingCoverage.ToArray()));
+        if (candleIndex is null)
+            events.Add(new CompletedEvent(update.Position, previous, watermark,
+                pendingTrades.ToArray(), pendingCoverage.ToArray()));
+        else
+            candleIndex.Publish(update.Position, pendingTrades, pendingCoverage, previous, watermark);
+        if (pendingTrades.Count > 0)
+            LatestTrade = new PublishedTrade(pendingTrades[^1], update.Position);
         pendingTrades.Clear();
         pendingCoverage.Clear();
         pendingTime = 0;

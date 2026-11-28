@@ -66,7 +66,7 @@
         "mcpDiagramId": "kU7WYPeopf",
         "mcpDiagram": {
           "tool": "create_mermaid_diagram",
-          "mermaid": "flowchart TB\n  providers[\"Additional providers<br/>Recordings / live feeds\"]\n  events[\"Additional event adapters<br/>Trade and quote streams\"]\n  detail[\"Trade calculations<br/>Footprints + exact VWAP\"]\n  book[\"Shared chart replay<br/>Book + clock\"]\n  replay[\"Chart playback<br/>Recorded time + warmup\"]\n  semantic[\"Footprint display<br/>Shared viewport + semantic zoom\"]\n  experiments[\"Experiments + Entry Trigger<br/>Intervals · actions · configurations<br/>Saved runs + results\"]\n  providers -.-> events\n  events -.-> detail\n  detail -.-> semantic\n  events -.-> book\n  events -.-> replay\n  replay -.-> experiments\n  classDef future fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:6 4\n  class providers,events,detail,book,replay,semantic,experiments future",
+          "mermaid": "flowchart TB\n  providers[\"Additional providers<br/>Recordings / live feeds\"]\n  events[\"Additional event adapters<br/>Trade and quote streams\"]\n  detail[\"Trade calculations<br/>Footprints + exact VWAP\"]\n  book[\"Shared chart replay<br/>Book + clock\"]\n  replay[\"Workspace replay<br/>Recorded time + warmup\"]\n  semantic[\"Footprint display<br/>Shared viewport + semantic zoom\"]\n  experiments[\"Experiments + Entry Trigger<br/>Intervals · actions · configurations<br/>Saved runs + results\"]\n  providers -.-> events\n  events -.-> detail\n  detail -.-> semantic\n  events -.-> book\n  events -.-> replay\n  replay -.-> experiments\n  classDef future fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:6 4\n  class providers,events,detail,book,replay,semantic,experiments future",
           "options": {
             "colors": "none",
             "style": "clean",
@@ -1004,9 +1004,9 @@
     {
       "id": "cmuAsN6lX6AbWs5t8jA28",
       "type": "text",
-      "x": 1664.17,
+      "x": 1657.67,
       "y": 657.5,
-      "width": 153,
+      "width": 166,
       "height": 75.0,
       "angle": 0,
       "strokeColor": "#495057",
@@ -1021,7 +1021,7 @@
       "index": "b3y",
       "roundness": null,
       "seed": 1325128131,
-      "version": 6,
+      "version": 7,
       "versionNonce": 1131753399,
       "isDeleted": false,
       "boundElements": null,
@@ -1029,14 +1029,14 @@
       "created": 1795200383739,
       "link": null,
       "locked": false,
-      "text": "Chart playback\nRecorded time +\nwarmup",
+      "text": "Workspace replay\nRecorded time +\nwarmup",
       "fontSize": 20,
       "baseFontSize": null,
       "fontFamily": 6,
       "textAlign": "center",
       "verticalAlign": "middle",
       "containerId": "3b2AtsuaxwANTmmnRJTQ9",
-      "originalText": "Chart playback\nRecorded time +\nwarmup",
+      "originalText": "Workspace replay\nRecorded time +\nwarmup",
       "autoResize": true,
       "lineHeight": 1.25,
       "labelPosition": null
@@ -1153,7 +1153,7 @@
         "mcpDiagramId": "5q1dp1qfga",
         "mcpDiagram": {
           "tool": "create_mermaid_diagram",
-          "mermaid": "flowchart TB\n  provider[\"Databento provider<br/>Minute CSV<br/>MBO DBN.zst\"]\n  subgraph runtime[\".NET 10 RUNTIME · TauTick application\"]\n    direction TB\n    subgraph avalonia[\"AVALONIA 12.1.5 · Skia rendering · Windows / Linux\"]\n      direction LR\n      desktop[\"TauTick.Desktop<br/>Workspace + orchestration\"]\n      ui[\"TauTick.UI<br/>Controls + theme\"]\n      chart[\"TauTick.Charting<br/>Viewport + drawing\"]\n      desktop --> ui\n      desktop --> chart\n    end\n    subgraph adapters[\"SOURCE ADAPTERS · plain .NET\"]\n      adapter[\"TauTick.Adapters.Databento<br/>CSV + MBO decoding\"]\n    end\n    subgraph core[\"DOMAIN + CALCULATIONS · plain .NET\"]\n      direction LR\n      studies[\"TauTick.Studies<br/>Bar-based VWAP\"]\n      data[\"TauTick.MarketData<br/>Bars + coverage<br/>Resting order book\"]\n      studies --> data\n    end\n    cli[\"TauTick.Replay<br/>Offline CLI\"]\n    cli --> adapter\n    cli --> data\n    desktop --> adapter\n    chart --> studies\n    chart --> data\n    adapter --> data\n    desktop --> data\n  end\n  provider -->|imports local file| adapter\n  classDef native fill:#f3f0ff,stroke:#6741d9,color:#1e1e1e\n  classDef corelib fill:#e7f5ff,stroke:#1971c2,color:#1e1e1e\n  classDef contract fill:#ebfbee,stroke:#2f9e44,color:#1e1e1e\n  classDef external fill:#fff4e6,stroke:#e8590c,color:#1e1e1e\n  class desktop,ui,chart native\n  class adapter,studies,cli corelib\n  class data contract\n  class provider external\n  style runtime fill:#ffffff,stroke:#495057\n  style avalonia fill:#faf8ff,stroke:#b197fc\n  style adapters fill:#f5fbff,stroke:#74c0fc\n  style core fill:#f4fbf5,stroke:#8ce99a\n  linkStyle 10 stroke:#e8590c,color:#c4500a",
+          "mermaid": "flowchart TB\n  provider[\"Databento provider<br/>Minute CSV<br/>MBO DBN.zst\"]\n  subgraph runtime[\".NET 10 RUNTIME · TauTick application\"]\n    direction TB\n    subgraph avalonia[\"AVALONIA 12.1.5 · Skia rendering · Windows / Linux\"]\n      direction LR\n      desktop[\"Native applications<br/>TauTick.Desktop<br/>TauTick.ReplayInspector\"]\n      ui[\"TauTick.UI<br/>Controls + theme\"]\n      chart[\"TauTick.Charting<br/>Viewport + drawing\"]\n      desktop --> ui\n      desktop --> chart\n    end\n    subgraph adapters[\"SOURCE ADAPTERS · plain .NET\"]\n      adapter[\"TauTick.Adapters.Databento<br/>CSV + MBO decoding\"]\n    end\n    subgraph core[\"DOMAIN + CALCULATIONS · plain .NET\"]\n      direction LR\n      studies[\"TauTick.Studies<br/>Bar-based VWAP\"]\n      data[\"TauTick.MarketData<br/>Book, trades + bars<br/>Simulated live source\"]\n      studies --> data\n    end\n    cli[\"TauTick.Replay<br/>Offline CLI\"]\n    cli --> adapter\n    cli --> data\n    desktop --> adapter\n    chart --> studies\n    chart --> data\n    adapter --> data\n    desktop --> data\n  end\n  provider -->|imports local file| adapter\n  classDef native fill:#f3f0ff,stroke:#6741d9,color:#1e1e1e\n  classDef corelib fill:#e7f5ff,stroke:#1971c2,color:#1e1e1e\n  classDef contract fill:#ebfbee,stroke:#2f9e44,color:#1e1e1e\n  classDef external fill:#fff4e6,stroke:#e8590c,color:#1e1e1e\n  class desktop,ui,chart native\n  class adapter,studies,cli corelib\n  class data contract\n  class provider external\n  style runtime fill:#ffffff,stroke:#495057\n  style avalonia fill:#faf8ff,stroke:#b197fc\n  style adapters fill:#f5fbff,stroke:#74c0fc\n  style core fill:#f4fbf5,stroke:#8ce99a\n  linkStyle 10 stroke:#e8590c,color:#c4500a",
           "options": {
             "colors": "none",
             "style": "clean",
@@ -1210,7 +1210,7 @@
         "mcpNodeId": "runtime",
         "mcpDiagram": {
           "tool": "create_mermaid_diagram",
-          "mermaid": "flowchart TB\n  provider[\"Databento provider<br/>Local OHLCV-1m CSV\"]\n  subgraph runtime[\".NET 10 RUNTIME · TauTick application\"]\n    direction TB\n    subgraph avalonia[\"AVALONIA 12.1.5 · Skia rendering · Windows / Linux\"]\n      direction LR\n      desktop[\"TauTick.Desktop<br/>Workspace + orchestration\"]\n      ui[\"TauTick.UI<br/>Controls + theme\"]\n      chart[\"TauTick.Charting<br/>Viewport + drawing\"]\n      desktop --> ui\n      desktop --> chart\n    end\n    subgraph adapters[\"SOURCE ADAPTERS · plain .NET\"]\n      adapter[\"TauTick.Adapters.Databento<br/>Minute CSV reader\"]\n    end\n    subgraph core[\"DOMAIN + CALCULATIONS · plain .NET\"]\n      direction LR\n      studies[\"TauTick.Studies<br/>Bar-based VWAP\"]\n      data[\"TauTick.MarketData<br/>Bars + coverage<br/>IHistoricalBarReader\"]\n      studies --> data\n    end\n    desktop --> adapter\n    chart --> studies\n    chart --> data\n    adapter --> data\n    desktop --> data\n  end\n  provider -->|imports local file| adapter\n  classDef native fill:#f3f0ff,stroke:#6741d9,color:#1e1e1e\n  classDef corelib fill:#e7f5ff,stroke:#1971c2,color:#1e1e1e\n  classDef contract fill:#ebfbee,stroke:#2f9e44,color:#1e1e1e\n  classDef external fill:#fff4e6,stroke:#e8590c,color:#1e1e1e\n  class desktop,ui,chart native\n  class adapter,studies corelib\n  class data contract\n  class provider external\n  style runtime fill:#ffffff,stroke:#495057\n  style avalonia fill:#faf8ff,stroke:#b197fc\n  style adapters fill:#f5fbff,stroke:#74c0fc\n  style core fill:#f4fbf5,stroke:#8ce99a\n  linkStyle 8 stroke:#e8590c,color:#c4500a",
+          "mermaid": "flowchart TB\n  provider[\"Databento provider<br/>Local OHLCV-1m CSV\"]\n  subgraph runtime[\".NET 10 RUNTIME · TauTick application\"]\n    direction TB\n    subgraph avalonia[\"AVALONIA 12.1.5 · Skia rendering · Windows / Linux\"]\n      direction LR\n      desktop[\"Native applications<br/>TauTick.Desktop<br/>TauTick.ReplayInspector\"]\n      ui[\"TauTick.UI<br/>Controls + theme\"]\n      chart[\"TauTick.Charting<br/>Viewport + drawing\"]\n      desktop --> ui\n      desktop --> chart\n    end\n    subgraph adapters[\"SOURCE ADAPTERS · plain .NET\"]\n      adapter[\"TauTick.Adapters.Databento<br/>Minute CSV reader\"]\n    end\n    subgraph core[\"DOMAIN + CALCULATIONS · plain .NET\"]\n      direction LR\n      studies[\"TauTick.Studies<br/>Bar-based VWAP\"]\n      data[\"TauTick.MarketData<br/>Bars + coverage<br/>IHistoricalBarReader\"]\n      studies --> data\n    end\n    desktop --> adapter\n    chart --> studies\n    chart --> data\n    adapter --> data\n    desktop --> data\n  end\n  provider -->|imports local file| adapter\n  classDef native fill:#f3f0ff,stroke:#6741d9,color:#1e1e1e\n  classDef corelib fill:#e7f5ff,stroke:#1971c2,color:#1e1e1e\n  classDef contract fill:#ebfbee,stroke:#2f9e44,color:#1e1e1e\n  classDef external fill:#fff4e6,stroke:#e8590c,color:#1e1e1e\n  class desktop,ui,chart native\n  class adapter,studies corelib\n  class data contract\n  class provider external\n  style runtime fill:#ffffff,stroke:#495057\n  style avalonia fill:#faf8ff,stroke:#b197fc\n  style adapters fill:#f5fbff,stroke:#74c0fc\n  style core fill:#f4fbf5,stroke:#8ce99a\n  linkStyle 8 stroke:#e8590c,color:#c4500a",
           "options": {
             "colors": "none",
             "style": "clean",
@@ -1342,7 +1342,7 @@
       "index": "b46",
       "roundness": null,
       "seed": 1741991235,
-      "version": 4,
+      "version": 5,
       "versionNonce": 211510488,
       "isDeleted": false,
       "boundElements": null,
@@ -1374,7 +1374,7 @@
       "startBinding": {
         "elementId": "0vEhf1aPDXM42wdRanR02",
         "fixedPoint": [
-          0.19999999999999957,
+          0.35296540880503124,
           1.0526315789473684
         ],
         "mode": "orbit"
@@ -1426,7 +1426,7 @@
       "index": "b47",
       "roundness": null,
       "seed": 789183597,
-      "version": 4,
+      "version": 5,
       "versionNonce": 1518930392,
       "isDeleted": false,
       "boundElements": null,
@@ -1458,7 +1458,7 @@
       "startBinding": {
         "elementId": "0vEhf1aPDXM42wdRanR02",
         "fixedPoint": [
-          0.39999999999999947,
+          0.4703490566037733,
           1.0526315789473684
         ],
         "mode": "orbit"
@@ -1574,7 +1574,7 @@
       "index": "b49",
       "roundness": null,
       "seed": 1456072397,
-      "version": 4,
+      "version": 5,
       "versionNonce": 1165627096,
       "isDeleted": false,
       "boundElements": null,
@@ -1614,7 +1614,7 @@
       "startBinding": {
         "elementId": "0vEhf1aPDXM42wdRanR02",
         "fixedPoint": [
-          0.6,
+          0.5877327044025157,
           1.0526315789473684
         ],
         "mode": "orbit"
@@ -1923,7 +1923,7 @@
     {
       "id": "EpROl0MZStsKwJCSitg4C",
       "type": "arrow",
-      "x": 483.915,
+      "x": 409.0,
       "y": 599,
       "width": 655.945,
       "height": 751,
@@ -1940,7 +1940,7 @@
       "index": "b4D",
       "roundness": null,
       "seed": 632182669,
-      "version": 7,
+      "version": 8,
       "versionNonce": 1160619287,
       "isDeleted": false,
       "boundElements": null,
@@ -1957,19 +1957,19 @@
           0
         ],
         [
-          -428.915,
+          -354.0,
           0
         ],
         [
-          -428.915,
+          -354.0,
           751
         ],
         [
-          227.03,
+          301.94500000000005,
           751
         ],
         [
-          227.03,
+          301.94500000000005,
           675
         ]
       ],
@@ -2110,9 +2110,9 @@
     {
       "id": "0vEhf1aPDXM42wdRanR02",
       "type": "rectangle",
-      "x": 489.915,
+      "x": 415,
       "y": 542,
-      "width": 186.64,
+      "width": 318,
       "height": 114,
       "angle": 0,
       "strokeColor": "#6741d9",
@@ -2127,7 +2127,7 @@
       "index": "b4K",
       "roundness": null,
       "seed": 779863715,
-      "version": 2,
+      "version": 3,
       "versionNonce": 348593549,
       "isDeleted": false,
       "boundElements": [
@@ -2494,10 +2494,10 @@
     {
       "id": "-Ki0qE1lYyl8HRBDWxKp3",
       "type": "text",
-      "x": 507.915,
+      "x": 434.0,
       "y": 561.5,
-      "width": 150.64,
-      "height": 75,
+      "width": 280,
+      "height": 75.0,
       "angle": 0,
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
@@ -2511,7 +2511,7 @@
       "index": "b4W",
       "roundness": null,
       "seed": 1973511917,
-      "version": 3,
+      "version": 4,
       "versionNonce": 321922125,
       "isDeleted": false,
       "boundElements": null,
@@ -2519,14 +2519,14 @@
       "created": 1795200402126,
       "link": null,
       "locked": false,
-      "text": "TauTick.Desktop\nWorkspace +\norchestration",
+      "text": "Native applications\nTauTick.Desktop\nTauTick.ReplayInspector",
       "fontSize": 20,
       "baseFontSize": null,
       "fontFamily": 6,
       "textAlign": "center",
       "verticalAlign": "middle",
       "containerId": "0vEhf1aPDXM42wdRanR02",
-      "originalText": "TauTick.Desktop\nWorkspace +\norchestration",
+      "originalText": "Native applications\nTauTick.Desktop\nTauTick.ReplayInspector",
       "autoResize": true,
       "lineHeight": 1.25,
       "labelPosition": null
@@ -2694,10 +2694,10 @@
     {
       "id": "G-LrIgYdWFke9NzdOFiO5",
       "type": "text",
-      "x": 615.4449999999999,
-      "y": 1173.5,
-      "width": 191,
-      "height": 75.0,
+      "x": 607.945,
+      "y": 1179.125,
+      "width": 206,
+      "height": 63.75,
       "angle": 0,
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
@@ -2711,7 +2711,7 @@
       "index": "b4b",
       "roundness": null,
       "seed": 1130525389,
-      "version": 4,
+      "version": 5,
       "versionNonce": 805318211,
       "isDeleted": false,
       "boundElements": null,
@@ -2719,14 +2719,14 @@
       "created": 1795200402127,
       "link": null,
       "locked": false,
-      "text": "TauTick.MarketData\nBars + coverage\nResting order book",
-      "fontSize": 20,
+      "text": "TauTick.MarketData\nBook, trades + bars\nSimulated live source",
+      "fontSize": 17,
       "baseFontSize": null,
       "fontFamily": 6,
       "textAlign": "center",
       "verticalAlign": "middle",
       "containerId": "Z8Dqfp55tMREa40vr-K-F",
-      "originalText": "TauTick.MarketData\nBars + coverage\nResting order book",
+      "originalText": "TauTick.MarketData\nBook, trades + bars\nSimulated live source",
       "autoResize": true,
       "lineHeight": 1.25,
       "labelPosition": null
@@ -3151,7 +3151,7 @@
       "index": "b4n",
       "roundness": null,
       "seed": 814238168,
-      "version": 3,
+      "version": 4,
       "versionNonce": 1097466280,
       "isDeleted": false,
       "boundElements": null,
@@ -3159,14 +3159,14 @@
       "created": 1795200501445,
       "link": null,
       "locked": false,
-      "text": "Desktop imports minute CSV. The offline replay command reads\none daily MBO file. Workspace JSON stores layouts, settings\nand verified input references.",
+      "text": "Desktop imports minute CSV. ReplayInspector steps through daily\nMBO recordings or follows the simulated feed. The CLI reports\nresting depth at completed source positions.",
       "fontSize": 20,
       "baseFontSize": null,
       "fontFamily": 6,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "Desktop imports minute CSV. The offline replay command reads\none daily MBO file. Workspace JSON stores layouts, settings\nand verified input references.",
+      "originalText": "Desktop imports minute CSV. ReplayInspector steps through daily\nMBO recordings or follows the simulated feed. The CLI reports\nresting depth at completed source positions.",
       "autoResize": false,
       "lineHeight": 1.25,
       "labelPosition": null
