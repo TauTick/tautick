@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/TauTick.Replay/TauTick.Replay.csproj" />
     <Project Path="src/TauTick.UI/TauTick.UI.csproj" />
     <Project Path="src/TauTick.Studies/TauTick.Studies.csproj" />
     <Project Path="src/TauTick.MarketData/TauTick.MarketData.csproj" />

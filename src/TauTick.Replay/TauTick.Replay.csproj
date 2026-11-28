@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
+    <ProjectReference Include="../TauTick.MarketData/TauTick.MarketData.csproj" />
+  </ItemGroup>
+</Project>

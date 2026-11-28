@@ -8,6 +8,86 @@ of that workflow, with measured performance from the ES tests, can serve as a
 programming showcase. The [recorded-session research brief](recorded-session-research.md)
 describes the later Entry Trigger workflow.
 
+## Offline replay command
+
+From the repository root, build once and pass the path to a local
+`GLBX.MDP3` MBO `.dbn.zst` daily file. These commands use an illustrative
+path. With a single mapped raw symbol the command selects the contract automatically.
+
+```sh
+dotnet restore src/TauTick.Replay --locked-mode
+dotnet build src/TauTick.Replay -c Release --no-restore
+dotnet run --project src/TauTick.Replay -c Release --no-build -- "/path/to/day.mbo.dbn.zst"
+```
+
+Repeat `--at` to select exact one-based **file record numbers** and `--price`
+to query both sides at exact decimal prices. Supply `--symbol` to select a raw
+symbol from a multi-contract file. The following arguments use synthetic values.
+
+```sh
+dotnet run --project src/TauTick.Replay -c Release --no-build -- "/path/to/day.mbo.dbn.zst" --symbol SYN --at 5 --at 16 --price 102
+```
+
+Each requested event produces one JSON line in source order. The command continues
+to EOF and writes a final `end` line. With prices alone it reports their final
+quantities. `recordsRead` counts records across the file. `events` counts completed
+events for the selected instrument. `lastComplete` identifies the closing record
+and preserves the exchange and receive timestamps as integer Unix nanoseconds.
+Use a JSON reader with 64-bit integer support. A position inside an event, on
+another instrument, or beyond EOF produces a diagnostic and exit code 1.
+
+**Event contract.** The adapter resolves the instrument ID from the UTC day's raw
+symbol mapping and preserves source order. It translates each record into an order
+action, size, price in billionths, quality flags and a per-instrument event boundary.
+The book retains active orders and quantities by side and price. A modify replaces
+the order's price and size. A cancel subtracts its reported quantity. Trade and fill
+records describe executions. Only the corresponding book updates change resting size.
+Consumers can read the same book synchronously after a completed event, including
+one ending with a no-action record. [CME conventions](https://databento.com/docs/datasets/glbx-mdp3)
+
+**Depth availability.** A clear establishes a known empty starting point. A snapshot
+becomes readable once its event closes. A flagged receive timestamp retains its
+quality flag. Sequence jumps are expected in a filtered extract. A reported channel
+gap or inconsistent order invalidates depth until another clear and completed event.
+When `depth` is `Available`, an empty queried level has quantity zero. Unavailable
+quantities are JSON null. If the file ends inside an event, the final line reports
+`IncompleteEvent` and the previous complete position. Unavailable terminal depth or
+damaged input returns exit code 1. [Snapshot format](https://databento.com/docs/conventions/mbo-snapshot)
+
+### Portable checks
+
+The adapter tests generate compressed DBN from invented records. They exercise the
+command through quote and depth output, including equal timestamps, interleaved
+instruments, a price-changing modify, partial and full cancellation, a multi-fill
+trade, no-action event closure, gaps, clear and truncation. The market-data tests
+also cover wide level totals and repeated positions.
+
+```sh
+dotnet test tests/TauTick.MarketData.Tests -c Release
+dotnet test tests/TauTick.Adapters.Databento.Tests -c Release
+```
+
+### Private reference-day verification
+
+On the reference ES day the opening snapshot closed at record **9,378**. The
+command processed **14,955,606 records** and **12,398,988 complete events**.
+An independent pass with Python `databento==0.91.0` maintained active orders
+by ID and summed them by side and price at seven completed positions. Both
+best quotes and five queried price levels matched at every position. Checks
+included the opening, the first deeper offer cancellation with unchanged best
+quotes, the first multi-fill trade, a later add, modify and cancel, and EOF.
+Two full runs with identical selections produced byte-identical output.
+
+A separate Windows Release run processed the day in **3.687 s** at **4,055,918
+records/s**, with a **46.37 MiB peak working set**. The machine ran Windows 11
+Pro x64 (build 26200) on an AMD Ryzen 7 2700X with 32 GiB RAM, .NET SDK
+10.0.302 and runtime 10.0.10. A parent process timed the built executable from
+launch through exit with a monotonic clock and read Windows'
+`GetProcessMemoryInfo.PeakWorkingSetSize` from the process handle. The file
+was warm in the OS cache. This run included decompression, reconstruction and
+the final JSON line. Build, restore and the independent decoder ran outside the
+timed process.
+
 ## One dataset for browsing and replay
 
 The first working dataset is Databento CME Globex MDP 3.0 (`GLBX.MDP3`) MBO

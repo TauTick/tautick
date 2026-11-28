@@ -284,6 +284,11 @@
         "resolved": "5.0.0",
         "contentHash": "dDoKi0PnDz31yAyETfRntsLArTlVAVzUzCIvvEDsDsucrl33Dl8pIJG06ePTJTI3tGpeyHS9Cq7Foc/s4EeKcg=="
       },
+      "NodaTime": {
+        "type": "Transitive",
+        "resolved": "3.3.3",
+        "contentHash": "EwouHZv99j5hraq34yQqvCQGDR59dynxPHlxFm2vY/sw2N2aR8cFel29ZxPqohjBWp9Qsnld7QCY+7uZ2PESGg=="
+      },
       "SkiaSharp": {
         "type": "Transitive",
         "resolved": "3.119.4",
@@ -388,7 +393,9 @@
       "tautick.adapters.databento": {
         "type": "Project",
         "dependencies": {
-          "TauTick.MarketData": "[1.0.0, )"
+          "DatabentoDotNet.Dbn": "[0.10.0, )",
+          "TauTick.MarketData": "[1.0.0, )",
+          "ZstdSharp.Port": "[0.8.8, )"
         }
       },
       "tautick.charting": {
@@ -478,6 +485,16 @@
           "Avalonia": "12.1.5"
         }
       },
+      "DatabentoDotNet.Dbn": {
+        "type": "CentralTransitive",
+        "requested": "[0.10.0, )",
+        "resolved": "0.10.0",
+        "contentHash": "6+bFgh2CJzs8HP+d003Xw+Y1j+jHGKwRb4X+CG4RLvxxXhKoY6lxuDid6YS5XINWMtbxTMWQJ8lpWcyTdZYdnQ==",
+        "dependencies": {
+          "NodaTime": "3.3.3",
+          "ZstdSharp.Port": "0.8.8"
+        }
+      },
       "Dock.Avalonia": {
         "type": "CentralTransitive",
         "requested": "[12.1.5, )",
@@ -514,6 +531,12 @@
           "Dock.Model": "12.1.5",
           "Dock.Settings": "12.1.5"
         }
+      },
+      "ZstdSharp.Port": {
+        "type": "CentralTransitive",
+        "requested": "[0.8.8, )",
+        "resolved": "0.8.8",
+        "contentHash": "UIDFkA5DC3en3tOJ3Mof11yBx9kUQLsaeo/oFdvN6Bbkr9E9+VCqfIadHci8cu+I51K2Sl7XYWVl2R/mA75NBQ=="
       }
     }
   }

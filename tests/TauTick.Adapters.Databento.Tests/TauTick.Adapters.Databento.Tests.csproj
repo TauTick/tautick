@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
+    <ProjectReference Include="../../src/TauTick.Replay/TauTick.Replay.csproj" />
   </ItemGroup>
 </Project>

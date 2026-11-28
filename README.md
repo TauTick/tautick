@@ -92,6 +92,8 @@ the full accepted range. The public sample needs no account or credentials.
 
 ## Current workspace
 
+The [offline replay command](docs/replay-workflow.md#offline-replay-command) reconstructs one contract's resting order book from a local Databento CME MBO daily file. It reports the best quotes and displayed quantity at selected prices and completed events.
+
 The native **Avalonia** workspace has one active workspace containing native windows with movable content tabs and independent candle charts in tab groups and split panes. The first row contains Menu, content tabs, + for an empty tab, and window controls. Tab context menus offer Rename, Close and Detach; Menu offers Add chart and Exit application. Compact chart controls retain pan/zoom, inspection, Fit and explicit contract-year CSV imports. The complete arrangement and verified input references save on exit and restore on restart. Named-layout management is reserved for later work; existing stored files remain compatible. The [indicator manager](docs/indicators.md) adds independent bar-based VWAP studies with explicit anchors and workspace persistence. See the [workspace guide](docs/workspace.md) for controls, the chart-host interface and validation limits.
 
 Use a custom chart control with Avalonia/Skia drawing. Keep source adapters, market calculations and chart presentation separate so they can be developed and tested independently. Later, stretching the chart should reveal footprint detail for the same bars when suitable data is available; the initial OHLCV sample does not contain that detail.
@@ -106,7 +108,7 @@ See the [developer and contract guide](docs/development.md) for setup and compon
 
 The diagram shows the .NET runtime, Avalonia/Skia UI, external Databento input,
 source-adapter boundary and current production projects. Black arrows show project
-dependencies; the orange arrow shows CSV input. Dimmed components show future
+dependencies. The orange arrow shows minute CSV and daily MBO file input. Dimmed components show future
 capabilities whose boundaries remain provisional. See the [architecture reference](docs/architecture.md)
 for ownership and update instructions, or open the
 [editable Excalidraw source](docs/assets/architecture.excalidraw).
