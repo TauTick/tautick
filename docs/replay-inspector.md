@@ -44,7 +44,7 @@ The CLI emits the requested event followed by an end-of-file observation. For na
 
 ## Day comparison and measurements
 
-Run the following from the repository root with the Python dependencies in the [independent verifier guide](esz6-candle-verification.md). The verifier uses a disposable cache, starts a fresh .NET process for each open, and compares UTC starts, coverage, OHLC and observed volume with the independent decoder. For the specified later interval it compares starting and ending observations with uninterrupted book replay, including both quantities at the specified price. The ESZ6 reference input also checks records 9,415 and 9,422 in the opening interval.
+Run the following from the repository root with the Python dependencies in the [local recording setup](sample-data/README.md#verify-a-local-daily-mbo-recording). The verifier uses a disposable cache, starts a fresh .NET process for each open, and compares UTC starts, coverage, OHLC and observed volume with the independent decoder. For the specified later interval it compares starting and ending observations with uninterrupted book replay, including both quantities at the specified price. The opening interval check at records 9,415 and 9,422 uses the [hash-verified October 28 ESZ6 reference recording](esz6-candle-verification.md).
 
 ```sh
 dotnet test tests/TauTick.ReplayInspector.Tests -c Release
@@ -52,10 +52,11 @@ dotnet test tests/TauTick.Charting.Tests -c Release
 python -B scripts/verify-candles/verify_day.py src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst SYN 2023-11-14 12:00:15 99
 ```
 
-For the private acceptance run, pass the read-only path, a priced later UTC start and the price to inspect. In PowerShell, with `$recording` set to the local October 28 file, run the following command.
+For the private acceptance run, pass the read-only path, a priced later UTC start and the price to inspect. With the PowerShell setup above, select the local October 28 reference file and run the verifier.
 
 ```powershell
-py -3.12 -B scripts/verify-candles/verify_day.py "$recording" ESZ6 2026-10-28 12:00:00 7760.75
+$recording = Join-Path $env:TAUTICK_DATABENTO_DIR 'glbx-mdp3-20261028.mbo.dbn.zst'
+& $python -B scripts/verify-candles/verify_day.py "$recording" ESZ6 2026-10-28 12:00:00 7760.75
 ```
 
 For native measurements, build the Inspector in Release, start it in a fresh local profile, and use **Open day…**. Time from confirming the file to the first visible candle, then from **Replay this interval** to the prepared, paused cursor. Close and restart the application with the same profile and file for the cached run. Keep recordings, cache files and captures outside Git. On Linux use the [isolated X11 procedure](development.md#native-visual-checks-on-linux).

@@ -28,24 +28,20 @@ The run used Windows 11 Pro, .NET SDK 10.0.302, Python 3.12.10,
 
 ## Reproduce on Windows
 
-From the repository root, use the [.NET SDK specified by the project](../README.md#installation-and-quick-start)
-and Python 3.12. Install the measured decoder versions once.
+Follow the [local recording setup](sample-data/README.md#verify-a-local-daily-mbo-recording) for the SDK
+and pinned Python dependencies. From the repository root, set `$recording` to the full path of the
+October 28, 2026 ESZ6 reference file. Use the Python executable from that setup.
 
 ```powershell
-py -3.12 -m pip install "databento==0.91.0" "databento-dbn==0.75.0"
+& $python -B scripts/verify-candles/verify_candles.py "$recording" ESZ6 2026-10-28
 ```
 
-Set `$recording` to the full path of the local compressed file and run the measured command.
-
-```powershell
-py -3.12 -B scripts/verify-candles/verify_candles.py "$recording" ESZ6 2026-10-28
-```
-
-The same command accepts another daily recording, its raw symbol and UTC date.
-The driver checks the compressed hash for this reference symbol and date. It builds
-the headless verifier in Release with locked NuGet dependencies and compares its
-`MarketDataSession.ReadTimeBars` results in memory. Allow several GB of available
-memory for the production session's completed-event history on the reference day.
+The driver checks the compressed SHA-256 before applying the reference assertions for ESZ6 on October
+28, 2026. To select the reference file by filename, add `--from-databento-dir` and pass the filename
+in place of `"$recording"`. Use `--general` for a data-driven comparison on any suitable daily file.
+The driver builds the headless verifier in Release with locked NuGet dependencies and compares its
+`MarketDataSession.ReadTimeBars` results in memory. Allow several GB of available memory for the
+production session's completed-event history on the reference day.
 
 Python reads the DBN separately. It publishes selected non-snapshot Trades at
 the instrument's event boundaries and aggregates by integer exchange nanoseconds.
@@ -56,12 +52,46 @@ At a mismatch the driver exits nonzero and prints the first differing UTC start,
 expected and actual OHLCV in wire units (prices in billionths), and source record
 positions. Keep recordings and redirected diagnostics [outside Git](sample-data/README.md).
 
+## Linux comparison on two recording dates
+
+On November 29, 2026, the Bash procedure ran in a fresh clone of
+`4b9a75b69c77f20b5339960696c80799a5157953` with the TAU-24 verifier changes applied. The clone used
+Ubuntu 24.04.5 x86-64, .NET SDK 10.0.115, Python 3.12.3, `databento==0.91.0` and
+`databento-dbn==0.75.0`. `TAUTICK_DATABENTO_DIR` pointed to a directory path containing spaces.
+The clone had no local Git recording setting.
+
+```bash
+python -B scripts/verify-candles/verify_candles.py --from-databento-dir --general glbx-mdp3-20261028.mbo.dbn.zst ESZ6 2026-10-28
+python -B scripts/verify-candles/verify_candles.py --from-databento-dir --general glbx-mdp3-20261102.mbo.dbn.zst ESZ6 2026-11-02
+```
+
+Both files' DBN metadata identified `GLBX.MDP3` MBO, mapped ESZ6 to instrument 10252 and requested
+midnight UTC through the following midnight. October 28 matched the compressed hash above. November 2
+had SHA-256 `bb5255fc79c1a1fb4da6b335940357ebcd9cd13e39f308b00e26becb49588eeb`.
+
+Both comparisons passed through EOF. The independent decoder and TauTick agreed on the first trade
+publication, last completed cursor and all 5,760 UTC interval starts and OHLCV values for each file.
+These are observed results from the two inputs.
+
+| UTC date | EOF / last completed record | Priced intervals | Known quiet | Unavailable volume | Observed contracts | Mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2026-10-28 | 14,955,606 | 5,499 | 261 | 0 | 1,535,372 | 0 |
+| 2026-11-02 | 18,359,954 | 5,506 | 254 | 0 | 1,924,969 | 0 |
+
+The exact reference check also passed on Linux, including the compressed hash and first-publication assertions.
+
+```bash
+python -B scripts/verify-candles/verify_candles.py --from-databento-dir glbx-mdp3-20261028.mbo.dbn.zst ESZ6 2026-10-28
+```
+
+The PowerShell setup awaits execution on Windows.
+
 ## Synthetic regression
 
 Run the regression with the same dependencies.
 
 ```powershell
-py -3.12 -B -m unittest discover -v -s scripts/verify-candles
+& $python -B -m unittest discover -v -s scripts/verify-candles
 ```
 
 The checked-in `depth.dbn.zst` fixture produces two priced candles, six contracts
@@ -71,3 +101,6 @@ candle's volume after the engine returns it. The comparison exits 1 and identifi
 Further checks reject an interval shifted by one .NET tick (100 ns) and a file ending
 with an unfinished event for the selected instrument. Another instrument's closing
 record may follow the last complete selected event.
+The suite also checks setup and quoting guidance and verifies that both commands
+keep local paths and filenames out of their diagnostics. On POSIX it checks that both
+decoders open the same file when its path traverses a directory symlink and `..`.

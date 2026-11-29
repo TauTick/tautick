@@ -1,6 +1,6 @@
-# Public sample data for TauTick development
+# Sample data for TauTick development
 
-Verified on **2026-11-06**. This guide contains source links, download instructions and verification notes. Market-data files, archives and private recordings are kept outside the repository.
+The public sample inventory was verified on **2026-11-06**. This guide contains source links, download instructions and verification notes. Market-data files, archives and private recordings are kept outside the repository.
 
 Start the charting MVP with Databento's public **ES** minute bars. They are sufficient for CSV import, candlestick/volume rendering, navigation and candle inspection. NQ remains a later data acquisition choice; none of the samples described here should be labeled NQ.
 
@@ -126,6 +126,74 @@ Databento's [public tick-data page](https://databento.com/tick-data) links the l
 - [MBO](https://hist.databento.com/v0/dataset/sample/download/glbx.mdp3/mbo?sample_type=futures): order events; around 493 MB.
 
 Those URLs return the larger samples, not the 10,000-record local prefixes. Download them separately only when needed. When making a prefix, preserve the header and original row order, include the necessary initialization snapshot, and finish at a complete event boundary. For MBO, `F_LAST` applies per instrument; do not treat an arbitrary fixed line count as a universal safe boundary. Refer to [CME normalization](https://databento.com/docs/datasets/glbx-mdp3) and the [MBO schema](https://databento.com/docs/schemas/mbo) before implementing book replay.
+
+## Verify a local daily MBO recording
+
+Set `TAUTICK_DATABENTO_DIR` to the absolute path of the local directory containing your extracted daily
+Databento `GLBX.MDP3` market-by-order recordings (`.mbo.dbn.zst`). Keep the recordings, delivery archives and
+credentials outside the repository. In Replay Inspector, browse to that directory with **Open day…** and
+choose the file. [Inspector guide](../replay-inspector.md#browse-a-recording)
+
+From a fresh clone, install the [project's .NET 10 SDK](../../README.md#installation-and-quick-start) and
+Python 3.12 with virtual environment support. Run the following from the repository root. Replace the
+example directory, filename, raw contract symbol and UTC date with those for your local recording. The
+decoder checks the UTC date and symbol-to-instrument-ID mapping against the DBN metadata.
+
+### Bash
+
+```bash
+python3.12 -m venv "$HOME/.local/share/tautick/verify-candles-venv"
+source "$HOME/.local/share/tautick/verify-candles-venv/bin/activate"
+python -m pip install "databento==0.91.0" "databento-dbn==0.75.0"
+
+export TAUTICK_DATABENTO_DIR="$HOME/Market Data/Databento"
+recording_file='glbx-mdp3-20261102.mbo.dbn.zst'
+python -B scripts/verify-candles/verify_candles.py --from-databento-dir --general "$recording_file" ESZ6 2026-11-02
+```
+
+### PowerShell
+
+```powershell
+py -3.12 -m venv "$env:LOCALAPPDATA\TauTick\verify-candles-venv"
+$python = Join-Path $env:LOCALAPPDATA 'TauTick\verify-candles-venv\Scripts\python.exe'
+& $python -m pip install "databento==0.91.0" "databento-dbn==0.75.0"
+
+$env:TAUTICK_DATABENTO_DIR = 'D:\Market Data\Databento'
+$recordingFile = 'glbx-mdp3-20261102.mbo.dbn.zst'
+& $python -B scripts/verify-candles/verify_candles.py --from-databento-dir --general "$recordingFile" ESZ6 2026-11-02
+```
+
+Once the dependencies are installed, reuse the environment and run the verifier for each file you select.
+It builds the headless verifier with locked NuGet dependencies and reads the selected recording to EOF
+with both decoders. Allow several GB of memory for busy days. `PASS` means the instrument identity, EOF
+and last completed record, first trade publication when present, and all 5,760 UTC interval starts and
+OHLCV values agree. This includes quiet intervals with zero volume and empty intervals with unavailable
+volume. Each file supplies its own expected values through the independent decoder. For an explicit file
+path, omit `--from-databento-dir` and pass the quoted path in place of the filename.
+
+Use the exact October 28, 2026 ESZ6 reference recording for checks that assert fixed record positions,
+prices or volumes from that day. The [reference verification](../esz6-candle-verification.md) gives the
+SHA-256 and command that checks it before applying those assertions. `--general` compares the selected
+recording directly with the independent decoder, including other extracts for the reference date and
+symbol. Record the platform, date, schema, symbol, instrument ID and result when sharing a validation
+summary. Keep personal paths, delivery identifiers and credentials out of published logs.
+
+### Migrate the previous Git setting
+
+If you previously configured `tautick.databentorecordingdir`, copy its value into the environment from
+the clone where you set it. The environment applies to commands launched from the current shell and can
+be reused across clones and worktrees.
+
+```bash
+export TAUTICK_DATABENTO_DIR="$(git config --local --get tautick.databentorecordingdir)"
+```
+
+```powershell
+$env:TAUTICK_DATABENTO_DIR = git config --local --get tautick.databentorecordingdir
+```
+
+After confirming the environment works, remove the obsolete key with
+`git config --local --unset-all tautick.databentorecordingdir` if you no longer use it.
 
 ## Quote a Databento MBO interval
 
