@@ -42,6 +42,28 @@ public sealed class BarChart : Control
     private bool _layoutValid;
     private IPointer? _dragPointer;
     private ChartViewport? _dragViewport;
+    private bool _dragged;
+    private Bar? _selectedBar;
+    private (DateTimeOffset Time, decimal Price)? _priceMarker;
+    private TimeSpan _interval;
+    private static readonly IBrush SelectionBrush = Brush.Parse("#5069AAFF").ToImmutable();
+    public event Action<Bar>? BarClicked;
+
+    public void Highlight(Bar? bar)
+    {
+        VerifyAccess();
+        _selectedBar = bar;
+        InvalidateVisual();
+    }
+
+    public void SetPriceMarker((DateTimeOffset Time, decimal Price)? marker)
+    {
+        VerifyAccess();
+        if (_priceMarker == marker) return;
+        _priceMarker = marker;
+        InvalidateVisual();
+    }
+
     private Point _dragOrigin;
     private double _dragWidth;
     private Point? _inspectionPosition;
@@ -70,11 +92,11 @@ public sealed class BarChart : Control
     public bool TryRestoreTimeRange(ChartTimeRange range)
     {
         VerifyAccess();
-        if (_dataset is null || range.StartUtcTicks < _dataset.Coverage.StartUtc.Ticks
-            || range.EndUtcTicks > _dataset.Coverage.EndUtc.Ticks
+        if (_fittedViewport is null || range.StartUtcTicks < _fittedViewport.StartTicks
+            || range.EndUtcTicks > _fittedViewport.EndTicks
             || range.EndUtcTicks <= range.StartUtcTicks
-            || range.EndUtcTicks - range.StartUtcTicks < _dataset.Bars[0].Interval.Ticks) return false;
-        if (range.StartUtcTicks == _dataset.Coverage.StartUtc.Ticks && range.EndUtcTicks == _dataset.Coverage.EndUtc.Ticks)
+            || range.EndUtcTicks - range.StartUtcTicks < _interval.Ticks) return false;
+        if (range.StartUtcTicks == _fittedViewport.StartTicks && range.EndUtcTicks == _fittedViewport.EndTicks)
             FitToData();
         else SetVisibleTimeRange(new(range.StartUtcTicks, TimeSpan.Zero), new(range.EndUtcTicks, TimeSpan.Zero));
         return true;
@@ -96,27 +118,49 @@ public sealed class BarChart : Control
     }
 
     /// <summary>Replaces the complete snapshot; old snapshots remain valid for their other owners.</summary>
-    public void SetDataset(BarDataset dataset)
+    public void SetDataset(BarDataset dataset) => SetDataset(dataset, null);
+
+    /// <summary>Optionally fit a wider time range so leading and trailing empty intervals remain visible.</summary>
+    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(dataset);
         var viewport = ChartViewport.Fit(dataset);
-        ResetInteraction();
-        _studies = Array.Empty<StudyVisual>();
-        _dataset = dataset;
-        _viewport = _fittedViewport = viewport;
-        InvalidateLayout();
-        VisibleTimeRangeChanged?.Invoke();
+        if (timeRange is not null)
+        {
+            if (timeRange.StartUtcTicks > viewport.StartTicks || timeRange.EndUtcTicks < viewport.EndTicks)
+                throw new ArgumentException("The overview must include all supplied bars.", nameof(timeRange));
+            viewport = new(timeRange.StartUtcTicks, timeRange.EndUtcTicks, viewport.Low, viewport.High);
+        }
+        ReplaceDataset(dataset, viewport, dataset.Interval);
     }
 
-    /// <summary>Releases the chart's reference. Safe to repeat; no dataset owns disposable resources.</summary>
+    /// <summary>Show a bounded UTC time axis with no prices or candles.</summary>
+    public void SetEmptyTimeRange(ChartTimeRange range, TimeSpan interval)
+    {
+        VerifyAccess();
+        var viewport = new ChartViewport(range.StartUtcTicks, range.EndUtcTicks, 0, 0);
+        if (interval <= TimeSpan.Zero || interval.Ticks > viewport.EndTicks - viewport.StartTicks)
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        ReplaceDataset(null, viewport, interval);
+    }
+
+    /// <summary>Releases the current dataset and viewport.</summary>
     public void ClearDataset()
     {
         VerifyAccess();
+        ReplaceDataset(null, null, default);
+    }
+
+    private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval)
+    {
         ResetInteraction();
         _studies = Array.Empty<StudyVisual>();
-        _dataset = null;
-        _viewport = _fittedViewport = null;
+        _selectedBar = null;
+        _priceMarker = null;
+        _dataset = dataset;
+        _interval = interval;
+        _viewport = _fittedViewport = viewport;
         InvalidateLayout();
         VisibleTimeRangeChanged?.Invoke();
     }
@@ -125,7 +169,7 @@ public sealed class BarChart : Control
     public void FitToData()
     {
         VerifyAccess();
-        if (_dataset is null) return;
+        if (_fittedViewport is null) return;
         ResetInteraction();
         _viewport = _fittedViewport;
         InvalidateLayout();
@@ -159,7 +203,7 @@ public sealed class BarChart : Control
         var scaling = _topLevel?.RenderScaling ?? 1;
         if (!_layoutValid || size != _layoutSize || scaling != _layoutScaling)
         {
-            _layout = _dataset is not null && _viewport is not null
+            _layout = _viewport is not null
                 ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling) : null;
             _layoutSize = size;
             _layoutScaling = scaling;
@@ -219,6 +263,7 @@ public sealed class BarChart : Control
         }
         else
         {
+            _dragged = false;
             _dragOrigin = position;
             _dragWidth = layout.Plot.Width;
             _dragViewport = _viewport;
@@ -234,10 +279,14 @@ public sealed class BarChart : Control
         base.OnPointerMoved(e);
         if (e.Pointer.Type != PointerType.Mouse) return;
         var position = e.GetPosition(this);
-        if (e.Pointer == _dragPointer && _dragViewport is not null && _dataset is not null)
+        if (e.Pointer == _dragPointer && _dragViewport is not null && _fittedViewport is not null)
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-                ChangeViewport(ChartNavigation.Pan(_dragViewport, _dataset, (_dragOrigin.X - position.X) / _dragWidth));
+            {
+                _dragged |= double.Hypot(position.X - _dragOrigin.X, position.Y - _dragOrigin.Y) >= 3;
+                if (_dragged || BarClicked is null)
+                    ChangeViewport(ChartNavigation.Pan(_dragViewport, _fittedViewport, (_dragOrigin.X - position.X) / _dragWidth));
+            }
             else EndDrag();
         }
         UpdateInspection(position);
@@ -255,8 +304,11 @@ public sealed class BarChart : Control
     {
         base.OnPointerReleased(e);
         if (e.Pointer != _dragPointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        var position = e.GetPosition(this);
+        bool clicked = !_dragged && double.Hypot(position.X - _dragOrigin.X, position.Y - _dragOrigin.Y) < 3;
         EndDrag();
-        UpdateInspection(e.GetPosition(this));
+        UpdateInspection(position);
+        if (clicked && InspectedBar is { } bar) BarClicked?.Invoke(bar);
         e.Handled = true;
     }
 
@@ -277,11 +329,11 @@ public sealed class BarChart : Control
         base.OnPointerWheelChanged(e);
         var position = e.GetPosition(this);
         var layout = PrepareLayout();
-        if (layout is null || _dataset is null || _viewport is null || !InsidePlot(layout, position)
+        if (layout is null || _fittedViewport is null || _viewport is null || !InsidePlot(layout, position)
             || !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
         EndDrag();
         var fraction = (position.X - layout.Plot.Left) / layout.Plot.Width;
-        ChangeViewport(ChartNavigation.Zoom(_viewport, _dataset, fraction, Math.Pow(1.2, -Math.Clamp(e.Delta.Y, -100, 100))));
+        ChangeViewport(ChartNavigation.Zoom(_viewport, _fittedViewport, _interval, fraction, Math.Pow(1.2, -Math.Clamp(e.Delta.Y, -100, 100))));
         UpdateInspection(position);
         e.Handled = true;
     }
@@ -345,7 +397,7 @@ public sealed class BarChart : Control
         var layout = PrepareLayout();
         if (layout is null)
         {
-            context.DrawText(_dataset is null ? _empty : _small, new Point(14, 12));
+            context.DrawText(_viewport is null ? _empty : _small, new Point(14, 12));
             return;
         }
         using (context.PushClip(layout.Plot))
@@ -354,12 +406,23 @@ public sealed class BarChart : Control
                 context.DrawLine(ChartPalette.Grid, new(layout.Plot.Left, label.Coordinate), new(layout.Plot.Right, label.Coordinate));
             foreach (var label in layout.Times)
                 context.DrawLine(ChartPalette.Grid, new(label.Coordinate, layout.Plot.Top), new(label.Coordinate, layout.Plot.Bottom));
+            if (_selectedBar is { } selected)
+            {
+                double left = layout.Coordinates.X(selected.StartUtc.Ticks);
+                double right = layout.Coordinates.X(selected.EndUtc.Ticks);
+                context.DrawRectangle(SelectionBrush, null, new Rect(left, layout.Plot.Top, Math.Max(2, right - left), layout.Plot.Height));
+            }
             foreach (var candle in layout.Candles)
             {
                 var brush = candle.Direction > 0 ? ChartPalette.Rising : candle.Direction < 0 ? ChartPalette.Falling : ChartPalette.Doji;
                 var pen = candle.Direction > 0 ? layout.RisingPen : candle.Direction < 0 ? layout.FallingPen : layout.DojiPen;
                 context.DrawLine(pen, new(candle.X, candle.HighY), new(candle.X, candle.LowY));
                 context.DrawRectangle(brush, null, candle.Body);
+            }
+            if (_priceMarker is { } marker)
+            {
+                var point = new Point(layout.Coordinates.X(marker.Time.UtcTicks), layout.Coordinates.Y(marker.Price));
+                context.DrawEllipse(ChartPalette.Doji, ChartPalette.Grid, point, 5, 5);
             }
         }
         foreach (var label in layout.Prices) context.DrawText(label.Text, label.Origin);

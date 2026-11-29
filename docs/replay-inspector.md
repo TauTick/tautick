@@ -8,9 +8,17 @@ dotnet run --project src/TauTick.ReplayInspector
 
 The window opens paused on the first completed event of the invented SYN recording. **Step event** advances to the next completed event for this contract. **Play** advances one event about every 400 ms for inspection. **Pause** lets a step already in progress finish. The status reads **Finishing event** until that cursor is published and stepping becomes available. Enter a decimal price and press Enter or **Apply price** to inspect resting bid and offer quantities at the displayed cursor.
 
-For a local daily GLBX.MDP3 MBO recording, enter its raw symbol if the file maps multiple contracts, then choose **Open recording…** and select the compressed DBN file. The source label, contract ID and observation switch together when the first complete event is ready. **Close session** releases the recording. Use any source button to reopen. Exchange and receive clocks are Unix nanoseconds. The snapshot and receive-time quality indicators come from the closing record. The 15-second candle uses the UTC exchange interval containing that record, includes only published prints and reports its trade coverage. When the closing record has no exchange time, the inspector reports that the candle interval is unavailable. The latest published trade stays visible and can precede the displayed interval.
+## Browse a recording
 
-The inspector opens the engine in cursor inspection mode. At each complete event the engine publishes the latest trade and a 15-second candle. It retains one aggregate per traded interval and the merged trade coverage ranges, so late prints can update their original intervals. Selecting another price reuses the published candle and reads the two resting quantities from the book.
+Enter the raw symbol when the file maps multiple contracts. Choose **Open day…** and select a local daily GLBX.MDP3 MBO file. **Browse synthetic day** opens the built-in SYN sample through the same cache. The first open builds the 5,760 UTC-aligned 15-second intervals on a worker and saves their bars, coverage, corrections and cursor boundaries under the user's local application data directory in `TauTick/RecordedDays`. Reopening hashes the compressed bytes and reads the cache. Its key includes the contract and calculation version. On a single-contract recording, leaving the symbol blank and entering it explicitly use the same entry. A different recording revision requires a new selection.
+
+The chart initially fits midnight to midnight. Wheel to zoom, drag to pan, or choose **Fit trades** to frame sparse activity. Gaps occupy their original UTC positions. A day with no priced intervals retains its navigable time axis. Click a priced interval to highlight it and read its historical OHLC, volume, coverage and UTC boundaries. **Replay this interval** prepares the book sequentially from the recording. Until preparation finishes, the historical day stays available to browse.
+
+The starting cursor is the completed record immediately before the first event whose exchange-time watermark reaches the interval start. The ending cursor uses the same rule at the exclusive end, or the last completed event when the recording ends first. Snapshots initialize the book without advancing this clock. Record zero represents the state before the first completed event. A late correction published after the ending cursor can appear in the historical overview. All replay observations stop at their displayed cursor.
+
+**Step event** publishes one whole event. **Play** runs the interval on the worker, and **Pause** stops at a completed event. The inspector shows best quotes, resting quantities at the selected price, latest published trade and the selected interval's forming candle. The first individual trade of at least three contracts in the interval receives a gold chart marker when its event closes. The signal readout identifies both the trade record and the closing record. If replay ends without a marker, the readout reports what was observed through the ending cursor. Selecting a different candle or choosing **Back to browsing** clears replay observations and the marker. **Back to browsing** also cancels a pending replacement import and keeps the current selection.
+
+The original **Synthetic replay**, **Simulated live** and **Trades only** modes inspect the interval containing the closing record. A missing exchange time leaves that interval unavailable. The latest published trade can precede the displayed interval. **Close session** releases the source.
 
 ## Native checks
 
@@ -20,7 +28,7 @@ Use the same sequence on Windows and Linux. The [depth fixture](../src/TauTick.R
 2. Step to record 5. The latest print is 2 at 100. At record 6 a cancellation drops the bid at 99 to 7. The best quotes and the forming candle stay the same. Select 98 to see zero resting quantity on both sides.
 3. Step to record 9. The trade from record 7 and its fill attribution have now completed. The new candle opens at 101 with volume 3. At record 10 the tied-time print of 1 at 99 lowers the candle low and close to 99 and increases volume to 4.
 4. Reopen **Synthetic replay**, play and pause. Check that the cursor, latest trade and candle hold steady while paused. Switch to **Simulated live** during playback. The feed follows incoming batches, disables replay commands and ends at the same record 10 values. Reopen replay and check that its paused snapshot stays at record 4.
-5. Open **Trades only**. The first print produces a candle with volume 2 and the selected resting quantities read “unavailable”. Close the session, enter raw symbol SYN and open the local depth fixture through the file chooser. Compare its record 6 with the CLI, then close the window during playback.
+5. Open **Trades only**. The first print produces a candle with volume 2 and the selected resting quantities read “unavailable”. Close the session, enter raw symbol SYN and open the local depth fixture through **Open day…**. Choose **Fit trades**, click the second candle at 12:00:15 UTC and choose **Replay this interval**. Compare its initial record 6 with the CLI. Step once for the marker at record 9, then play to record 10. Return to the first candle and play it to the end to verify the no-signal case.
 
 ```sh
 dotnet run --project src/TauTick.Replay -- src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst --symbol SYN --at 6 --price 99
@@ -28,3 +36,58 @@ dotnet test tests/TauTick.ReplayInspector.Tests
 ```
 
 The CLI emits the requested event followed by an end-of-file observation. For native Linux input and chart inspection see the [private display and session setup](development.md#native-visual-checks-on-linux).
+
+
+## Day comparison and measurements
+
+Run the following from the repository root with the Python dependencies in the [independent verifier guide](esz6-candle-verification.md). The verifier uses a disposable cache, starts a fresh .NET process for each open, and compares UTC starts, coverage, OHLC and observed volume with the independent decoder. For the specified later interval it compares starting and ending observations with uninterrupted book replay, including both quantities at the specified price. The ESZ6 reference input also checks records 9,415 and 9,422 in the opening interval.
+
+```sh
+dotnet test tests/TauTick.ReplayInspector.Tests -c Release
+dotnet test tests/TauTick.Charting.Tests -c Release
+python -B scripts/verify-candles/verify_day.py src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst SYN 2023-11-14 12:00:15 99
+```
+
+For the private acceptance run, pass the read-only path, a priced later UTC start and the price to inspect. In PowerShell, with `$recording` set to the local October 28 file, run the following command.
+
+```powershell
+py -3.12 -B scripts/verify-candles/verify_day.py "$recording" ESZ6 2026-10-28 12:00:00 7760.75
+```
+
+For native measurements, build the Inspector in Release, start it in a fresh local profile, and use **Open day…**. Time from confirming the file to the first visible candle, then from **Replay this interval** to the prepared, paused cursor. Close and restart the application with the same profile and file for the cached run. Keep recordings, cache files and captures outside Git. On Linux use the [isolated X11 procedure](development.md#native-visual-checks-on-linux).
+
+### Linux validation, November 29, 2026
+
+Release build of the TAU-20 worktree based on `db48f347570e1b04bf0fc55298e94c0377582dda`, Inspector assembly SHA-256 `3d9ea0c28f0c1facc13453a6fb4708b6545c7908cfe5f94c0e9ea28d63a55dc3`. Ubuntu 24.04.5 x86-64, .NET SDK 10.0.115, Xvfb 1300×960 at scale 1 with a private D-Bus session, Openbox and XDG profile. The SYN input was the 266-byte depth fixture, SHA-256 `f7f098708ed4a3f7e6d2b99852c32272f4982ac42511b6b3bada098d03a30af0`.
+
+| Native measurement | Fresh import | Process restart and cached reopen |
+| --- | ---: | ---: |
+| Confirm file in GTK picker to first captured frame containing a candle | 0.987 s | 2.183 s |
+| Click replay to visible paused cursor at 12:00:15 UTC | 0.256 s | 0.178 s |
+
+Each column is one observation with the OS file cache warm. The first duration includes picker dismissal and pixel polling. The second includes polling the cursor's AT-SPI peer. This tiny fixture and these end-to-end timings cannot establish production-day throughput.
+
+The native flow used AT-SPI to locate controls and XTEST for file selection, chart clicks, wheel zoom, drag, Fit, step and play. Captured frames showed the UTC day extent, the selected candle highlight, and the gold marker at 101. At the prepared record 6 the bid was 5 at 100, the offer 7 at 101, and depth at 99 was 7 bid and 0 offered. Record 9 published record 7's trade of three at 101 and a volume-three candle with all four prices at 101. At record 10 the close was 99 and volume four. Play after restart reproduced the same end state. The 12:00:00 interval ended without a signal.
+
+The independent comparison (Python `databento==0.90.0`, `databento-dbn==0.73.0`) matched all 5,760 starts on both reads, with two priced intervals, total volume six, and 5,758 empty intervals with unavailable volume. The Release tests also exercised cache invalidation, a hit using a stream that rejects decoding, individual tied prints and exclusive boundaries.
+
+### October 28 ESZ6 recording
+
+Linux read the compressed GLBX.MDP3 MBO input (228,180,060 bytes) with SHA-256 `83fbaa55f35cba1290552b413c68b7bd1569a20909d4e2f2d0a93646f2e27b79`. The independent decoder and both Inspector cache paths matched all 5,760 UTC interval starts, exact OHLC, observed volume and coverage. There were 5,499 priced candles and 261 known-quiet intervals, with 1,535,372 contracts observed. Raw symbol ESZ6 mapped to instrument 10252.
+
+In the native window, selecting 00:00:00 UTC prepared the opening snapshot at record 9,378. At record 9,415 the latest trade, candle prices and marker were absent. One step closed the event at 9,422, published the three-contract trade from 9,416 at 7760.75, and showed that price for all four candle prices with volume three.
+
+At 12:00:00 UTC the prepared cursor was 2,110,317. Best bid was 19 at 7766.25 and best offer was 14 at 7766.50. Depth at 7760.75 was 30 bid and 0 offered. The first qualifying print was 19 at 7766.25, record 2,110,318, published at 2,110,373. The interval ended at record 2,113,205 with OHLC 7766.25 / 7767.25 / 7766 / 7766.50 and volume 309. The forming candle had partial coverage at that cursor. Its historical counterpart had complete coverage. Fresh and cached replay agreed with uninterrupted replay on cursors, quotes, selected-price depth, latest trade, signal and candle.
+
+The native run used the same Ubuntu/Xvfb setup with a new XDG profile, a Release Inspector built on `db48f347570e1b04bf0fc55298e94c0377582dda` with the TAU-20 changes, and Inspector assembly SHA-256 `7725da3a2e14bb3c88a3ad181480f302170a843a6bf1713dc4b7564a6abab99b`. The first open specified ESZ6. The second process left the symbol blank and reused the same cache entry.
+
+| Native ESZ6 measurement | Fresh import | Cached reopen |
+| --- | ---: | ---: |
+| Confirm file to first captured day chart | 16.817 s | 3.007 s |
+| Replay request to paused 12:00:00 UTC cursor | 3.061 s | 3.801 s |
+
+Each column represents one run on a shared host with the compressed file warm in the OS cache. The chart timing includes GTK picker dismissal and native pixel polling. Preparation includes verifying the compressed revision, reconstructing the opening book and preceding events, and observing the paused cursor through AT-SPI.
+
+In a separate native check, choosing **Back to browsing** during a fresh ESZ6 import kept the selected SYN interval. Replaying it again produced its signal at record 9. Only the SYN cache entry existed after the application exited. All 298 Linux Release tests passed, including a check that a trade observer can query the closing cursor as soon as the trade is published.
+
+**Windows handoff.** Run the focused .NET tests and the private comparison above on Windows. Repeat the native opening and later selections on a Windows desktop and record pointer accuracy, readability, responsiveness and timings.

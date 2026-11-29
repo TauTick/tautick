@@ -57,6 +57,62 @@ public sealed class ChartInteractionTests
     }
 
     [AvaloniaFact]
+    public void DayFitIncludesEmptyEdgesAndOnlyClicksSelectPricedIntervals()
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        var midnight = new DateTimeOffset(ChartFixtures.Start.UtcDateTime.Date, TimeSpan.Zero);
+        var day = new ChartTimeRange(midnight.Ticks, midnight.AddDays(1).Ticks);
+        chart.SetDataset(data, day);
+        using var host = new Host(chart);
+        Assert.Equal(day, chart.VisibleTimeRange);
+        Assert.True(chart.TryRestoreTimeRange(new(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks)));
+        var layout = chart.PreparedLayout!;
+        var selected = new List<TauTick.MarketData.Bar>();
+        chart.BarClicked += selected.Add;
+        var candle = new Point(layout.Coordinates.CenterX(data.Bars[0]), layout.Plot.Center.Y);
+        var gap = new Point(layout.Coordinates.X(ChartFixtures.Start.AddMinutes(3).Ticks), candle.Y);
+        host.Window.MouseDown(candle, MouseButton.Left);
+        host.Window.MouseUp(candle, MouseButton.Left);
+        host.Window.MouseDown(gap, MouseButton.Left);
+        host.Window.MouseUp(gap, MouseButton.Left);
+        host.Window.MouseDown(candle, MouseButton.Left);
+        host.Window.MouseMove(candle + new Vector(70, 0), RawInputModifiers.LeftMouseButton);
+        host.Window.MouseUp(candle + new Vector(70, 0), MouseButton.Left);
+        Assert.Same(data.Bars[0], Assert.Single(selected));
+        chart.FitToData();
+        Assert.Equal(day, chart.VisibleTimeRange);
+    }
+
+    [AvaloniaFact]
+    public void EmptyDayHasNavigableTimeAxisAndNoPriceTicks()
+    {
+        var chart = new BarChart();
+        var start = ChartFixtures.Start.UtcDateTime.Date.Ticks;
+        var day = new ChartTimeRange(start, start + TimeSpan.TicksPerDay);
+        chart.SetEmptyTimeRange(day, TimeSpan.FromSeconds(15));
+        using var host = new Host(chart);
+        Assert.Equal(day, chart.VisibleTimeRange);
+        var layout = chart.PreparedLayout!;
+        Assert.NotEmpty(layout.Times);
+        Assert.Empty(layout.Candles);
+        Assert.Empty(layout.Prices);
+        var point = layout.Plot.Center;
+        host.Window.MouseWheel(point, new(0, 5));
+        var zoomed = chart.VisibleTimeRange!;
+        Assert.True(zoomed.EndUtcTicks - zoomed.StartUtcTicks < TimeSpan.TicksPerDay);
+        host.Window.MouseDown(point, MouseButton.Left);
+        host.Window.MouseMove(point + new Vector(80, 0), RawInputModifiers.LeftMouseButton);
+        host.Window.MouseUp(point + new Vector(80, 0), MouseButton.Left);
+        Assert.True(chart.VisibleTimeRange!.StartUtcTicks < zoomed.StartUtcTicks);
+        Assert.Null(chart.InspectedBar);
+        chart.FitToData();
+        Assert.Equal(day, chart.VisibleTimeRange);
+        chart.ClearDataset();
+        Assert.Null(chart.VisibleTimeRange);
+    }
+
+    [AvaloniaFact]
     public void InspectionReusesGeometryAndHonorsGapBoundariesExitAndExactReadout()
     {
         var chart = new BarChart();

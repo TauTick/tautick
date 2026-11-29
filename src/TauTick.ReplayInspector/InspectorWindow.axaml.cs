@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.ReplayInspector;
@@ -16,9 +17,14 @@ public partial class InspectorWindow : Window
     private long selected = 99_000_000_000;
     private bool closing, drained;
 
-    public InspectorWindow()
+    public InspectorWindow() : this(new RecordedDayCache(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "RecordedDays"))) { }
+
+    internal InspectorWindow(RecordedDayCache cache)
     {
+        this.cache = cache;
         InitializeComponent();
+        ConfigureDayControls();
         Replay.Click += (_, _) => Switch(InspectorSource.Fixture);
         Trades.Click += (_, _) => Switch(InspectorSource.Trades);
         Live.Click += (_, _) => Switch(InspectorSource.Feed);
@@ -59,7 +65,7 @@ public partial class InspectorWindow : Window
             if (files.Count == 0 || closing) return;
             string path = files[0].TryGetLocalPath() ?? throw new IOException("Select a local recording.");
             string? symbol = Symbol.Text?.Trim();
-            Switch(new InspectorSource(System.IO.Path.GetFileName(path), path,
+            await OpenDayAsync(new InspectorSource(System.IO.Path.GetFileName(path), path,
                 string.IsNullOrEmpty(symbol) ? null : symbol));
         }
         catch (Exception error) { Notice.Text = error.Message; }
@@ -73,6 +79,7 @@ public partial class InspectorWindow : Window
 
     private void Switch(InspectorSource source)
     {
+        CancelDayLoad();
         active?.Play(false);
         Retire(pending);
         pending = new InspectorRun(source, selected);
@@ -82,12 +89,10 @@ public partial class InspectorWindow : Window
 
     private void Clear()
     {
-        Retire(pending);
-        Retire(active);
-        active = pending = null;
-        displayed = null;
+        CancelDayLoad();
+        StopReplay();
+        LeaveDay();
         Identity.Text = "No session";
-        EventPosition.Text = Clocks.Text = Quotes.Text = Quantities.Text = LastTrade.Text = Candle.Text = null;
         Chart.ClearDataset();
         Notice.Text = null;
         Refresh();
@@ -114,15 +119,16 @@ public partial class InspectorWindow : Window
         if (pending is not null)
         {
             var candidate = pending.Read();
-            if (candidate.Error is not null || candidate.Frame is { Cursor: null, Ended: true })
+            if (candidate.Error is not null || (pending.Interval is null && candidate.Frame is { Cursor: null, Ended: true }))
             {
                 Notice.Text = candidate.Error ?? "No complete event for this contract.";
                 Retire(pending);
                 pending = null;
             }
-            else if (candidate.Frame?.Cursor is not null)
+            else if (candidate.Frame is not null)
             {
                 Retire(active);
+                if (pending.Interval is null) LeaveDay();
                 active = pending;
                 pending = null;
                 Notice.Text = null;
@@ -135,11 +141,19 @@ public partial class InspectorWindow : Window
             Draw(frame);
             displayed = frame;
         }
-        bool canReplay = pending is null && frame is { Source.Live: false, Ended: false } && state.Error is null;
+        bool canReplay = dayLoad is null && pending is null && frame is { Source.Live: false, Ended: false } && state.Error is null;
         Step.IsEnabled = Play.IsEnabled = canReplay && !state.Playing && !state.Stepping;
         Pause.IsEnabled = canReplay && state.Playing;
-        CloseSource.IsEnabled = pending is not null || active is not null;
-        Transport.Text = state.Error is not null ? "Source failed" : frame is null ? "" :
+        CloseSource.IsEnabled = dayLoad is not null || day is not null || pending is not null || active is not null;
+        FitDay.IsVisible = FitTrades.IsVisible = SelectedInterval.IsVisible = ReplayInterval.IsVisible = day is not null;
+        FitTrades.IsEnabled = Chart.Dataset is not null;
+        ReplayInterval.IsEnabled = selection is not null && pending is null && dayLoad is null;
+        ReplayDetails.IsVisible = day is null || frame is not null;
+        Back.IsVisible = day is not null && (active is not null || pending is not null);
+        Signal.IsVisible = active?.Interval is not null;
+
+        Transport.Text = state.Error is not null ? "Source failed" : frame is null ? (day is null ? "" : "Browsing day") :
+            frame.Ended && active?.Interval is not null ? "End of interval" :
             frame.Ended ? (frame.Source.Live ? "Disconnected · end of feed" : "End of recording") :
             frame.Source.Live ? "Connected · following" : state.Playing ? "Playing" :
             state.Stepping ? "Finishing event" : "Paused";
@@ -148,10 +162,10 @@ public partial class InspectorWindow : Window
 
     private void Draw(InspectorFrame f)
     {
-        var cursor = f.Cursor!.Value;
-        Identity.Text = $"{f.Source.Label}  /  {f.Symbol}  ·  ID {f.Instrument}";
-        EventPosition.Text = $"Record {cursor.Record}   ·   Sequence {cursor.Sequence}   ·   {(cursor.IsSnapshot ? "Snapshot" : "Event")}   ·   Depth {f.Depth}";
-        Clocks.Text = $"Exchange {Clock(cursor.EventNanoseconds)}   ·   Receive {Clock(cursor.ReceiveNanoseconds)}{(cursor.ReceiveTimeUnreliable ? " (unreliable)" : "")}";
+        var cursor = f.Cursor.GetValueOrDefault();
+        Identity.Text = dayTitle ?? $"{f.Source.Label}  /  {f.Symbol}  ·  ID {f.Instrument}";
+        EventPosition.Text = f.Cursor is null ? "Record 0   ·   Before first completed event" : $"Record {cursor.Record}   ·   Sequence {cursor.Sequence}   ·   {(cursor.IsSnapshot ? "Snapshot" : "Event")}   ·   Depth {f.Depth}";
+        Clocks.Text = f.Cursor is null ? null : $"Exchange {Clock(cursor.EventNanoseconds)}   ·   Receive {Clock(cursor.ReceiveNanoseconds)}{(cursor.ReceiveTimeUnreliable ? " (unreliable)" : "")}";
         Quotes.Text = $"Best bid  {Quote(f.Bid)}     Best offer  {Quote(f.Ask)}";
         Quantities.Text = $"At {FormatPrice(f.Price)}   ·   Bid {Qty(f.BidQuantity)}   ·   Offer {Qty(f.AskQuantity)}";
         LastTrade.Text = f.Trade is { Print: var print } ? $"Latest trade   {FormatPrice(print.PriceNanos)} × {print.Quantity}   ·   record {print.Position.Record}" : "Latest trade   —";
@@ -160,6 +174,16 @@ public partial class InspectorWindow : Window
             bar is null ? "15 s candle   ·   No observed trades in this interval" :
             FormattableString.Invariant($"15 s candle   {bar.StartUtc:HH:mm:ss} UTC   ·   O {bar.Open}   H {bar.High}   L {bar.Low}   C {bar.Close}   V {bar.Volume}");
         if (f.Candle is { } interval) Candle.Text += $"   ·   Coverage {interval.Coverage}   ·   {(interval.IsClosed ? "Closed" : "Forming")}";
+        if (day is not null)
+        {
+            if (f.Signal is { Print: var signalPrint })
+                Chart.SetPriceMarker((DateTimeOffset.UnixEpoch.AddTicks((long)(signalPrint.Position.EventNanoseconds / 100)),
+                    signalPrint.PriceNanos / 1_000_000_000m));
+            Signal.Text = f.Signal is { } marker
+                ? $"First trade ≥ 3   ·   {FormatPrice(marker.Print.PriceNanos)} × {marker.Print.Quantity}   ·   Trade record {marker.Print.Position.Record}   ·   Event closed at {marker.VisibleAt.Record}"
+                : f.Ended ? "No qualifying trade observed through this cursor." : "No qualifying trade yet.";
+            return;
+        }
         if (bar is null) Chart.ClearDataset();
         else if (displayed?.Candle?.Values != bar || displayed.Source != f.Source)
             Chart.SetDataset(new BarDataset(new(f.Symbol, f.Source.Path is null ? "Synthetic" : "GLBX", InstrumentKind.GenericSymbol),

@@ -7,9 +7,13 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
     private readonly List<TradePrint> pendingTrades = [];
     private readonly List<TradeCoverageRange> pendingCoverage = [];
     private readonly List<CompletedEvent> events = [];
-    private ulong pendingTime;
+    private ulong? pendingTime;
+    private bool hasWatermark;
     private ulong watermark;
     public PublishedTrade? LatestTrade { get; private set; }
+
+    public ulong? Watermark => hasWatermark ? watermark : null;
+    public event Action<PublishedTrade>? TradePublished;
 
     public void Apply(in OrderBookUpdate update, bool complete)
     {
@@ -24,12 +28,13 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         if (update.TradeCoverage is { } coverage)
             pendingCoverage.Add(coverage);
         if (!update.Position.IsSnapshot && update.Position.EventNanoseconds != ulong.MaxValue)
-            pendingTime = Math.Max(pendingTime, update.Position.EventNanoseconds);
+            pendingTime = Math.Max(pendingTime ?? 0, update.Position.EventNanoseconds);
         if (!complete)
             return;
 
         ulong previous = watermark;
-        watermark = Math.Max(watermark, pendingTime);
+        hasWatermark |= pendingTime.HasValue || pendingCoverage.Count > 0;
+        watermark = Math.Max(watermark, pendingTime ?? 0);
         foreach (var range in pendingCoverage)
             watermark = Math.Max(watermark, range.EndNanoseconds);
         if (candleIndex is null)
@@ -39,9 +44,12 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
             candleIndex.Publish(update.Position, pendingTrades, pendingCoverage, previous, watermark);
         if (pendingTrades.Count > 0)
             LatestTrade = new PublishedTrade(pendingTrades[^1], update.Position);
+        if (TradePublished is { } publish)
+            foreach (var print in pendingTrades)
+                publish(new PublishedTrade(print, update.Position));
         pendingTrades.Clear();
         pendingCoverage.Clear();
-        pendingTime = 0;
+        pendingTime = null;
     }
 
     public IReadOnlyList<PublishedTrade> ReadTrades(long? asOfRecord)

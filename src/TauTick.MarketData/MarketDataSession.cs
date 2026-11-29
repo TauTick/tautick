@@ -42,6 +42,19 @@ public sealed class MarketDataSession : IDisposable
     public PublishedTrade? LatestTrade => (trades ?? throw new InvalidOperationException("Trade publication is disabled.")).LatestTrade;
     public TimeBarInterval? CursorCandle => (candleIndex
         ?? throw new InvalidOperationException("Open a cursor inspection session to read the current candle.")).Current;
+    public TimeBarInterval ReadCursorBar(DateTimeOffset startUtc) => (candleIndex
+        ?? throw new InvalidOperationException("Open a cursor inspection session to read a selected candle.")).Read(startUtc);
+
+    public ulong? ExchangeWatermark => TradePublication.Watermark;
+    private SessionTradeHistory TradePublication => trades ?? throw new InvalidOperationException("Trade publication is disabled.");
+
+    /// <summary>Individual prints, in source order, after all values of the event have been committed.</summary>
+    public event Action<PublishedTrade> TradePublished
+    {
+        add => TradePublication.TradePublished += value;
+        remove => TradePublication.TradePublished -= value;
+    }
+
     public IReadOnlyList<PublishedTrade> ReadTrades(long? asOfRecord = null) => TradeHistory.ReadTrades(asOfRecord);
 
     /// <summary>Read owned bars at or before a completed cursor. Future cursors are rejected.
@@ -72,11 +85,11 @@ public sealed class MarketDataSession : IDisposable
             while (source.TryRead(out var update))
             {
                 bool complete = book.Apply(update);
-                trades?.Apply(update, complete);
                 AppliedUpdates++;
+                if (complete) RecordsRead = source.RecordsRead;
+                trades?.Apply(update, complete);
                 if (complete)
                 {
-                    RecordsRead = source.RecordsRead;
                     EventCompleted?.Invoke(update.Position);
                     state = SessionState.Ready;
                     return true;

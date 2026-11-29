@@ -1,3 +1,5 @@
+using TauTick.MarketData;
+
 namespace TauTick.ReplayInspector;
 
 /// <summary>One worker owns all session reads. The UI samples one immutable frame.
@@ -8,16 +10,18 @@ internal sealed class InspectorRun
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
     private readonly InspectorSource source;
+    public RecordedInterval? Interval { get; }
     private long price;
     private bool playing;
     private bool stepping;
     private InspectorFrame? frame;
     private string? error;
 
-    public InspectorRun(InspectorSource source, long price)
+    public InspectorRun(InspectorSource source, long price, RecordedInterval? interval = null)
     {
         this.source = source;
         this.price = price;
+        Interval = interval;
         worker = Task.Run(Consume);
     }
 
@@ -53,7 +57,7 @@ internal sealed class InspectorRun
     {
         try
         {
-            using var recording = new InspectorRecording(source, stop.Token, 2, TimeSpan.FromMilliseconds(380));
+            using var recording = new InspectorRecording(source, stop.Token, 2, TimeSpan.FromMilliseconds(380), Interval);
             long nextTick = 0;
             while (true)
             {
@@ -66,9 +70,9 @@ internal sealed class InspectorRun
                         stop.Token.ThrowIfCancellationRequested();
                         long wait = Math.Max(0, nextTick - Environment.TickCount64);
                         bool automatic = !recording.Ended && (source.Live || playing);
-                        advance = frame is null || (!recording.Ended && stepping) || (automatic && wait == 0);
+                        advance = (frame is null && Interval is null) || (!recording.Ended && stepping) || (automatic && wait == 0);
                         selected = price;
-                        if (advance || frame?.Price != selected) break;
+                        if (advance || frame is null || frame.Price != selected) break;
                         Monitor.Wait(gate, automatic ? (int)wait : Timeout.Infinite);
                     }
                     // Keep Step disabled from acceptance through publication, including
@@ -78,7 +82,7 @@ internal sealed class InspectorRun
                 if (advance)
                 {
                     recording.Step();
-                    nextTick = Environment.TickCount64 + (source.Live ? 0 : 400);
+                    nextTick = Environment.TickCount64 + (source.Live || Interval is not null ? 0 : 400);
                 }
                 var snapshot = recording.Capture(selected);
                 lock (gate)
