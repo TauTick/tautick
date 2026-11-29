@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using TauTick.Adapters.Databento;
 using TauTick.Charting;
 
@@ -15,6 +17,66 @@ public sealed class InspectorWindowTests
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<InspectorApp>()
         .UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+
+    [AvaloniaFact]
+    public async Task ReadoutCopiesAllLinesAndSelectionsAcrossLines()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var window = new InspectorWindow(new RecordedDayCache(directory.FullName));
+        var closed = new TaskCompletionSource();
+        window.Closed += (_, _) => closed.SetResult();
+        window.Show();
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!window.FindControl<Button>("Step")!.IsEnabled && DateTime.UtcNow < deadline)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            Assert.True(window.FindControl<Button>("Step")!.IsEnabled);
+            window.UpdateLayout();
+            var readout = window.GetVisualDescendants().OfType<SelectableTextBlock>().First();
+            readout.Focus();
+            window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+            window.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+            string all = readout.SelectedText;
+            Assert.Contains(Environment.NewLine, all);
+            Assert.Contains("Synthetic replay", all);
+            Assert.Contains("Paused", all);
+            Assert.Contains("Record 4", all);
+            Assert.Contains("Exchange ", all);
+            Assert.Contains("Best bid  100", all);
+            Assert.Contains("At 99", all);
+            Assert.Contains("Latest trade", all);
+            Assert.Contains("15 s candle", all);
+            await Task.Delay(120, TestContext.Current.CancellationToken);
+            Assert.Equal(all, readout.SelectedText);
+            await AssertCopied(all);
+
+            int start = all.IndexOf("Record 4", StringComparison.Ordinal);
+            int end = all.IndexOf("Best bid  100", StringComparison.Ordinal) + "Best bid  100".Length;
+            var startRect = readout.TextLayout.HitTestTextPosition(start);
+            var endRect = readout.TextLayout.HitTestTextPosition(end);
+            var from = readout.TranslatePoint(new(startRect.X, startRect.Center.Y), window)!.Value;
+            var to = readout.TranslatePoint(new(endRect.X, endRect.Center.Y), window)!.Value;
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+            Assert.Equal(all[start..end], readout.SelectedText);
+            await AssertCopied(all[start..end]);
+        }
+        finally
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            directory.Delete(true);
+        }
+
+        async Task AssertCopied(string expected)
+        {
+            window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            Assert.Equal(expected, await window.Clipboard!.TryGetTextAsync());
+        }
+    }
 
     [AvaloniaFact]
     public async Task BackToBrowsingSupersedesReplacementImportAndPreservesSelectedCandle()
@@ -33,25 +95,25 @@ public sealed class InspectorWindowTests
             var point = chart.TranslatePoint(new Point(chart.Bounds.Width * 0.7, chart.Bounds.Height / 2), window)!.Value;
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
-            var selected = window.FindControl<TextBlock>("SelectedInterval")!;
-            string? historical = selected.Text;
+            var readout = window.FindControl<SelectableTextBlock>("Readout")!;
+            string historical = readout.Inlines!.Text!.Split(Environment.NewLine)
+                .Single(line => line.StartsWith("Historical ", StringComparison.Ordinal));
             Assert.Contains("12:00:15", historical);
             Click("ReplayInterval");
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            var cursor = window.FindControl<TextBlock>("EventPosition")!;
-            while (cursor.Text?.StartsWith("Record 6 ") != true && DateTime.UtcNow < deadline)
+            while (readout.Inlines.Text?.Contains("Record 6 ", StringComparison.Ordinal) != true && DateTime.UtcNow < deadline)
                 await Task.Delay(10, TestContext.Current.CancellationToken);
-            Assert.StartsWith("Record 6 ", cursor.Text);
+            Assert.Contains("Record 6 ", readout.Inlines.Text);
 
             // Both commands run on the same UI turn. Even a fast import cannot publish
             // its completion on the dispatcher before the user returns to the prior day.
             var replacement = window.OpenDayAsync(InspectorSource.Trades);
             Click("Back");
             await replacement;
-            Assert.Equal(historical, selected.Text);
+            Assert.Contains(historical, readout.Inlines.Text);
             Assert.True(window.FindControl<Button>("ReplayInterval")!.IsEnabled);
-            Assert.Equal("Browsing day", window.FindControl<TextBlock>("Transport")!.Text);
-            Assert.Null(cursor.Text);
+            Assert.Contains("Browsing day", readout.Inlines.Text);
+            Assert.DoesNotContain("Record ", readout.Inlines.Text);
         }
         finally
         {

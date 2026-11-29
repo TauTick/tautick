@@ -8,6 +8,8 @@ dotnet run --project src/TauTick.ReplayInspector
 
 The window opens paused on the first completed event of the invented SYN recording. **Step event** advances to the next completed event for this contract. **Play** advances one event about every 400 ms for inspection. **Pause** lets a step already in progress finish. The status reads **Finishing event** until that cursor is published and stepping becomes available. Enter a decimal price and press Enter or **Apply price** to inspect resting bid and offer quantities at the displayed cursor.
 
+Drag across the readout area to select an individual value or an excerpt spanning multiple lines, then press **Ctrl+C** to copy it. Click the readout and press **Ctrl+A**, then **Ctrl+C**, to copy all displayed readout lines together, including the instrument header, status, historical candle summary and notices. Pause replay to hold values steady while selecting them. The clipboard preserves the displayed text, line breaks and precision.
+
 ## Browse a recording
 
 Enter the raw symbol when the file maps multiple contracts. Choose **Open day…** and select a local daily GLBX.MDP3 MBO file. **Browse synthetic day** opens the built-in SYN sample through the same cache. The first open builds the 5,760 UTC-aligned 15-second intervals on a worker and saves their bars, coverage, corrections and cursor boundaries under the user's local application data directory in `TauTick/RecordedDays`. Reopening hashes the compressed bytes and reads the cache. Its key includes the contract and calculation version. On a single-contract recording, leaving the symbol blank and entering it explicitly use the same entry. A different recording revision requires a new selection.
