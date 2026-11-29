@@ -1,12 +1,6 @@
 # TauTick replay and research workflow
 
-This is the working plan for the first ES replay milestone. TauTick already has a
-candle chart, independent charts within a workspace, and a chart indicator manager.
-The first replay should help review a discretionary trading decision by showing
-what happened to resting liquidity near a price of interest. A synthetic walkthrough
-of that workflow, with measured performance from the ES tests, can serve as a
-programming showcase. The [recorded-session research brief](recorded-session-research.md)
-describes the later Entry Trigger workflow.
+Use the command and session contract below to inspect resting liquidity at a completed event. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
 
 ## Offline replay command
 
@@ -141,14 +135,14 @@ clearly labeled synthetic data in public demonstrations and shared fixtures.
 [TauTick sample-data guide](sample-data/README.md) ·
 [Databento CME conventions](https://databento.com/docs/datasets/glbx-mdp3)
 
-The user opens the dataset once. TauTick can stream through its trade records to
+**Proposed month workflow.** The Inspector currently opens and caches one UTC day at a time. For a month, the user would open the dataset once. TauTick would stream through its trade records to
 build and cache candles. Subsequent chart opens use those candles for a fast
 overview, and replay reads detailed events for the selected interval and its
 required preceding history. The same trade records can also supply footprints
 and volume profile. Resting size and changes to the best bid and ask come from
 the reconstructed order book.
 
-A single chart can show candles across the month and offer MBO depth for just
+The proposed chart would show candles across the month and offer MBO depth for just
 the intervals where it is available. Track availability by instrument and time.
 Show whether detail is being prepared or is unavailable so a gap remains
 distinguishable from a valid empty book. Reconstruct depth from a valid preceding
@@ -170,7 +164,7 @@ decoded history alone cannot bound total process memory.
 
 ## Replay, live viewing, and recording
 
-Use the same chart and indicator manager across historical browsing, replay, and
+The following are requirements for proposed workspace integration. Use the same chart and indicator manager across historical browsing, replay, and
 future live viewing. Historical replay works offline with a local dataset.
 **Play** advances the recording, **Pause** holds the chart and book at the current
 position, and **Step** advances through recorded events. TauTick prepares the book
@@ -197,7 +191,7 @@ it. Keep live connection, recording, and replay lifecycles independent of the ch
 
 ## Shared data and linked charts
 
-Each chart group uses one active market-data stream and one clock. Linked charts
+In the proposed workspace integration, each linked chart group uses one active market-data stream and one clock. Linked charts
 following the same recording share the reconstructed book. A one-minute candle
 chart and a five-minute footprint chart in the same group both consume that
 group's data. They keep their own timeframe, viewport, and indicator instances.
@@ -210,14 +204,13 @@ recording, including loads already in progress.
 
 ## Indicators, strategies, and future chart trading
 
-Adding an indicator or changing its calculation settings works while replay is
-running. The chart and book keep advancing. The study shows its
-preparation status while it processes the range required for its calculation in
-the background and catches up in event order, then displays its result at the
-current replay position. Its warmup reads from the shared history. A study uses
-only market information available by that position. If it lacks required trades,
-depth, or preceding history, show the missing input in the indicator manager.
-[Existing indicator workflow](indicators.md)
+Today the main workspace manages studies on loaded bars, and the standalone Inspector
+runs replay. The proposed workspace integration would let a trader add or reconfigure
+a study while the chart and book keep advancing. During warmup, the manager should
+show progress as the study reads the required shared history and catches up in event
+order. Its result must use only information available at the current replay position.
+If trades, depth or preceding history are missing, the manager should identify the
+missing input. [Existing indicator workflow](indicators.md)
 
 Keep authoring effort low. An author should be able to start from a short example,
 edit one source file, and see a plot or diagnostic signal against a recording.
@@ -287,14 +280,16 @@ still imports one recording.
 
 ### Delivery order
 
+This sequence records the design proposal. The current implementation and its limits are described in [platform status](platform-status.md).
+
 1. **Reconstruct and verify one ESZ6 book.** TAU-15 delivered the sequential CLI
    and source-independent book. The [reference-day verification](#private-reference-day-verification)
    records the independent checks, throughput and memory measurements.
 2. **Build the headless engine and exercise it in a standalone Replay Inspector.**
-   Start with a reusable session, normalized trades and trade-derived bars.
+   The session, trade-derived bars, simulated feed and single-day interval replay are implemented in their respective hosts.
    The [engine delivery plan](market-data-engine.md#delivery-order-and-acceptance)
    specifies the first inspector, month browsing, repeatable strategy runs, seeks
-   and live parity. Use the same session in the existing workspace and exercise
+   and live parity. The proposed workspace integration would use the same session and exercise
    a running indicator addition and two linked charts using a single stream.
    Retain the [ES acceptance scenarios](#es-replay-acceptance-scenarios) for that integration.
 3. **Compare TPO with volume profile.** Start with one question about an observable

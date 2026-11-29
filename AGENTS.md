@@ -15,14 +15,14 @@ Resolve the team by its key and the project by its linked URL when using Linear 
 - Build a native .NET/Avalonia application for Windows and Linux, with a custom chart control using Avalonia/Skia drawing.
 - Keep source adapters and market calculations independent of Avalonia. Chart drawing consumes prepared data; it does not read provider files or reconstruct market state.
 - Candles and footprints share the chart viewport and interactions. Changing display detail preserves the underlying bar boundaries and timeframe.
-- Agree on the relevant data contract and fixtures before splitting work across components. Keep each task scoped to its owned component and include an integration check.
+- Agree on the relevant data contract and fixtures before splitting work across components. Keep component tasks within their ownership boundary. For an end-to-end task, trace the participating components and check their integration.
 
 ## Documentation
 
 - For UI design/development, use shared controls and the native gallery. Before UI work, read the relevant [library instructions](src/TauTick.UI/AGENTS.md) and [guide](src/TauTick.UI/README.md), and [gallery instructions](samples/TauTick.UI.Gallery/AGENTS.md) and [runbook](samples/TauTick.UI.Gallery/README.md).
 
-- Read [README.md](README.md) for the current milestone and [GLOSSARY.md](GLOSSARY.md) for shared terminology.
-- Use the [chart viewer plan](docs/charting-mvp.md) for MVP scope, proposed component boundaries and performance checks. Distinguish agreed direction from proposals still awaiting validation.
+- Before implementation, read [platform status](docs/platform-status.md), the affected contract and proposal (if any), and use the [glossary](GLOSSARY.md) for shared terms. Follow the [documentation ownership and delivery policy](docs/development.md#documentation-ownership-and-delivery) on every change. Maintain affected references with the work, review the combined outcome and report the docs changed or why none were needed. Propose operating-policy changes to the owner.
+- Use the [architecture reference](docs/architecture.md) for current component boundaries and the [chart viewer design](docs/charting-mvp.md) for proposed interactions and performance checks.
 - Consult the [recorded-session brief](docs/recorded-session-research.md) when working on the later replay and experiment workflow.
 - Use the [platform research guide](docs/platform-research.md) when creating tasks or resolving relevant design questions. Read the applicable sections, and keep task specifications self-contained because the external research repository is private.
 

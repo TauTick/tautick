@@ -24,19 +24,22 @@ space for readable axes. The application supplies instrument/provenance informat
 outside the chart, as established by the foundation contract.
 
 The desktop's existing fit action and a primary-button double-click in the plot
-restore fit-to-data. Replacement always fits the new snapshot and releases the old
-inspection and pointer capture. The internal time-range setter remains a test and
-measurement seam; the public dataset handoff is unchanged.
+restore the fitted time range. For a desktop CSV that range is the dataset's coverage,
+from the first bar's start to the last bar's end. The Inspector fits the entire UTC day,
+including empty time before and after trading, using `SetDataset(dataset, range)`.
+For a day with no priced bars it uses `SetEmptyTimeRange(range, interval)`.
+Replacing the input releases inspection and pointer capture. The Inspector handles
+interval selection and supplies the highlight and price marker. [Browse a recording](replay-inspector.md#browse-a-recording)
 
 ## Navigation and candle inspection
 
 - Drag the primary mouse button inside the plot to pan time horizontally. Pointer
-  capture keeps the drag active outside the plot/window until release. Panning is
-  bounded by dataset coverage. A fully fitted range cannot pan further.
+  capture keeps the drag active outside the plot/window until release. The fitted
+  time range bounds the drag, even on an empty day. Zoom in to make room to pan.
 - Turn the wheel inside the plot to zoom around the time under the pointer. Each
   vertical wheel unit scales the span by `1.2` (up zooms in). The anchor is preserved
-  to timestamp resolution unless coverage clamping requires moving it. The range
-  spans at least one bar interval and at most the full coverage, including gaps.
+  to timestamp resolution unless a fitted boundary requires moving it. The visible
+  span ranges from one bar interval to the entire fitted time range.
 - Double-click inside the plot, or use the desktop's **Fit to data**, to reset.
   The fitted dataset-wide price scale stays fixed while navigating; vertical
   navigation and visible-range price scaling are outside this increment.
@@ -285,10 +288,11 @@ frame timings/input latency, and the separate real CSV-to-candles integration.
 
 TAU-8 exposes `ChartTimeRange`, `VisibleTimeRange`,
 `VisibleTimeRangeChanged` and `TryRestoreTimeRange` so a chart document can preserve
-its viewport when Dock recreates a surface. Restore validates the range against
-the accepted dataset and minimum bar interval; a full-range restore uses the
-existing fit behavior. This API does not read files or rebuild bars. The desktop
-[chart-host interface](workspace.md#chart-host-handoff-for-tau-9) owns lifetime and
+its viewport when Dock recreates a surface. A saved range must fit inside the
+chart's fitted time range and span at least one bar interval. This rule also applies
+when the Inspector supplies an entire UTC day, with or without priced bars.
+Restoring the full range calls `FitToData`. This API does not read files or rebuild bars. The desktop
+[chart-host interface](workspace.md#chart-host-interface) owns lifetime and
 feature settings; consumers must not keep a control as the chart's identity.
 
 ## Study presentation

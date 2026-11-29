@@ -3,7 +3,7 @@
 `DatabentoMboReader` streams one local Zstandard-compressed GLBX.MDP3 MBO daily
 file through the managed DBN codec. It resolves the contract from dated symbol
 mappings and translates CME records into ordered updates for the shared resting
-order book. See the [offline command and event contract](../../docs/replay-workflow.md#offline-replay-command).
+order book. The recorded-day cache verifies the compressed revision and stores prepared 15-second intervals for the standalone Inspector. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
 
 ## Minute CSV
 
@@ -128,14 +128,7 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet list src/TauTick.Adapters.Databento package --include-transitive --no-restore
 ```
 
-The focused tests contain only labeled, invented CSV values. They do not read any
-downloaded sample or require network access after restore. They exercise real reader
-behavior through the shared interface: values/identity/coverage, culture and precision,
-quoting and tiny read chunks, nonseekable streams, malformed/mixed data, ordering,
-cancellation, actual file ownership and controlled stream I/O failures. The adapter
-test project inherits existing test dependencies; central package settings and shared
-contracts are unchanged. Its registration in the solution also runs it in the normal
-repository test command.
+The CSV cases exercise values, identity, coverage, culture and precision, quoting, tiny reads, nonseekable streams, malformed input, ordering, cancellation, file ownership and controlled I/O failures. Other adapter tests use synthetic DBN recordings for CLI book queries, trade/bar publication and recorded-day caching. The ordinary suite needs no downloaded market data. See the [whole-project verification routes](../../docs/development.md#plan-whole-project-verification) for the independent decoders and native hosts.
 
 ## Separate local sample verification
 
@@ -169,8 +162,7 @@ The verifier disposes the file it opens on success, failure and cancellation.
 On 2026-11-06, Ubuntu 24.04 x64 with SDK 10.0.114: Debug solution build passed with
 zero warnings/errors; **99 adapter tests**, **25 existing market-data tests** and
 **4 existing headless chart tests** passed. Commands above were used for the build,
-focused/solution tests, locked restore and dependency check. The adapter reports no
-direct or transitive packages.
+focused/solution tests, locked restore and dependency check. At the time of that CSV-only pass, the adapter reported no direct or transitive packages.
 
 The separate local check matched reference SHA-256
 `cab4d4c81f7c8ac1ae1c109614f892ac22886ea14f49cbdbbeb68aaa1309d1d7` and compared all
@@ -182,6 +174,4 @@ That adapter-only pass exercised build/test and actual-file ownership with space
 and non-ASCII paths on Linux only. The later [combined validation record](../../docs/development.md#combined-reader-and-chart-validation--2026-11-06)
 also covers Windows build/test and file ownership. No desktop UI, native window
 check or chart performance test was performed for this headless adapter task.
-TAU-5 must connect this reader to the shell/chart and validate the application on
-both platforms. The shell needs a known full contract year, caller-owned file
-lifetime, cancellation/error handling and UI-thread publication of accepted data.
+The subsequent [CSV integration record](../../docs/mvp-validation.md) covers the production handoff and its native limits. See the [desktop guide](../../docs/desktop-shell.md) for the current import contract.

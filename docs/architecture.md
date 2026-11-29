@@ -1,16 +1,11 @@
 # Architecture reference
 
-This is a living map of the implementation, checked against the production source
-and project references on **2026-11-28**. Update it alongside changes to component
-ownership, dependencies or delivered capabilities. The earlier
-[chart viewer plan](charting-mvp.md) records milestone proposals; it is not a current
-feature inventory.
+This reference owns production responsibilities, direct project dependencies and significant data flows. For host availability, integration limits and evidence, see [platform status](platform-status.md).
 
 [![TauTick architecture: .NET runtime, Avalonia UI, providers, source adapters and future capabilities](assets/architecture.png)](assets/architecture.png)
 
 The repository's [Excalidraw file](assets/architecture.excalidraw) is the editable
-source; the [PNG](assets/architecture.png) is its rendered companion, embedded here
-and in the [README](../README.md#architecture). The
+source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-28. The
 [Excalidraw working copy](https://app.excalidraw.com/s/UnTIZtN2ge/aOZqqdjwmI)
 can also be used for editing. Keep repository copies current when editing online.
 
@@ -48,10 +43,10 @@ same bar boundaries and timeframe.
 | [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures and simulated live input. Owns playback controls, worker lifetime and display frames. |
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
-| [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs and decodes compressed MBO records, instrument mappings and CME flags. |
+| [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs, decodes compressed MBO records and owns recorded-day cache I/O and input revision checks. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and depth queries at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
-| [TauTick.MarketData](../src/TauTick.MarketData) | Bars and datasets, identity, timestamps, coverage, import results, and the sequential session that publishes the book, trades and time bars. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
+| [TauTick.MarketData](../src/TauTick.MarketData) | Owns bars, identity, coverage and the sequential session that publishes the book, trades and time bars. Builds the recorded-day intervals and their replay boundaries. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
 At runtime, Desktop opens a local CSV and runs snapshot verification and parsing on
 a worker. The adapter returns an accepted immutable `BarDataset`; Desktop publishes
@@ -70,7 +65,12 @@ data or experiments. Downloaded inputs remain outside Git, following the
 
 The offline replay command observes the [headless session](replay-workflow.md#headless-session)
 and reports depth at requested positions and EOF. The [Replay Inspector](replay-inspector.md)
-uses the same session to step through a recording or follow a simulated feed.
+uses the session's cursor-inspection mode for recorded or simulated input. For day
+browsing, the adapter hashes the compressed input and reads or builds a cached day.
+MarketData supplies interval aggregates and boundaries. Selecting a candle stops
+active replay and displays its historical summary from the loaded day. Choosing
+**Replay this interval** starts a worker that reopens the recording, verifies its
+revision and advances a fresh session to the interval's opening position.
 Workspace replay, footprints, warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
@@ -94,6 +94,6 @@ complete Windows/Linux acceptance; existing validation reports retain that evide
    and enough resolution to read labels at full size. Export both after the same
    edit; the PNG is not an independently maintained drawing.
 4. Inspect the exported image for clipped text, overlapping connectors and legible
-   dimmed components. Check the image and source links here and in the README.
+   dimmed components. Check the image and source links here and the architecture link in the README.
    Commit the source, image and relevant documentation together. Documentation-only
    changes need these checks, not a native application build or UI test pass.
