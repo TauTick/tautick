@@ -5,9 +5,6 @@ from datetime import date
 from pathlib import Path
 import warnings
 
-import databento as db
-from databento_dbn import F_LAST, F_MAYBE_BAD_BOOK, F_SNAPSHOT, UNDEF_TIMESTAMP
-
 
 SECOND = 1_000_000_000
 INTERVAL = 15 * SECOND
@@ -134,7 +131,26 @@ class Reference:
 
 
 def decode(path: Path, symbol: str, day: date, midnight: int) -> Reference:
-    store = db.read_dbn(path)
+    import databento as db
+    from databento_dbn import DBNError
+    from zstandard import ZstdError
+
+    decoder_errors = (db.BentoError, DBNError, ZstdError)
+    try:
+        store = db.read_dbn(path)
+    except (ValueError, *decoder_errors):
+        raise ValueError("The independent decoder could not open the selected DBN recording. "
+                         "Check that the daily file is intact and nonempty.") from None
+    try:
+        return _decode_day(store, symbol, day, midnight)
+    except decoder_errors:
+        raise ValueError("The independent decoder could not read the selected DBN recording. "
+                         "Check that the daily file is intact.") from None
+
+
+def _decode_day(store, symbol, day, midnight):
+    from databento_dbn import F_LAST, F_MAYBE_BAD_BOOK, F_SNAPSHOT, UNDEF_TIMESTAMP
+
     meta = store.metadata
     if (meta.dataset, str(meta.schema), str(meta.stype_in), str(meta.stype_out)) != (
         "GLBX.MDP3", "mbo", "raw_symbol", "instrument_id"
@@ -144,7 +160,8 @@ def decode(path: Path, symbol: str, day: date, midnight: int) -> Reference:
         raise ValueError(f"Requested UTC day {day} does not contain the recording start {meta.start}")
     ids = {int(m["symbol"]) for m in store.mappings.get(symbol, []) if m["start_date"] <= day < m["end_date"]}
     if len(ids) != 1:
-        raise ValueError(f"Expected one mapping for {symbol} on {day}, found {ids}")
+        raise ValueError(f"Expected one mapping for the requested raw symbol on {day}, found {ids}. "
+                         "Check the recording metadata and the symbol argument.")
     reference = Reference(ids.pop(), Coverage(meta.start))
     channel = None
     initial_gaps = {}
