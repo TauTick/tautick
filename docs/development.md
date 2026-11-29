@@ -2,6 +2,8 @@
 
 Start with [platform status](platform-status.md) to find the host that delivers a workflow. Use the [architecture reference](architecture.md) to trace its data flow and project dependencies. This guide owns development procedures, verification routes and the shared CSV bar/reader contract.
 
+The [Windows release and Aquila development proposal](development-platform-proposal.md) records an intention to move routine implementation and review to Linux while concentrating first-release acceptance on Windows. Its operating-policy changes remain under discussion; the procedures below are still current.
+
 ## Documentation ownership and delivery
 
 Use the same references for contributors and agents. Follow the row that matches the change and link to the authoritative detail from shorter summaries.

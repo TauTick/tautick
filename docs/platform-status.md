@@ -24,6 +24,8 @@ The recorded-day cache serves the Inspector. A reusable month catalog with store
 
 ## Development hosts and future research
 
+The [Windows release and Aquila development proposal](development-platform-proposal.md) considers using Aquila for implementation and isolated UI checks while deferring a supported Linux release. It is a proposed development and release policy; existing readiness and acceptance records remain unchanged.
+
 The native gallery exercises shared controls with resettable synthetic scenes and Debug markup reload. The desktop owns workspace state and the Inspector owns replay. Windows native checks exercised reload and recovery from invalid AXAML. Linux checks covered header interactions at two scales. Physical mixed-DPI coverage remains open. [Gallery runbook](../samples/TauTick.UI.Gallery/README.md) · [Validation record](../samples/TauTick.UI.Gallery/VALIDATION.md) Consult the [verification routes](development.md#plan-whole-project-verification) for the separate chart and desktop validation hosts.
 
 Footprints and semantic zoom, linked replay in the main workspace, detector warmup, manual arming and saved experiments are design work. The [chart proposal](charting-mvp.md), [replay scenarios](replay-workflow.md#es-replay-acceptance-scenarios) and [recorded-session brief](recorded-session-research.md) retain their requirements and open decisions. The [glossary](../GLOSSARY.md) defines the shared language for both delivered and proposed workflows.
