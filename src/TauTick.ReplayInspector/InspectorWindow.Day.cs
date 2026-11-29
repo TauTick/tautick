@@ -30,14 +30,14 @@ public partial class InspectorWindow
             CancelDayLoad();
             StopReplay();
             pending = new InspectorRun(daySource, selected, selection);
-            Notice.Text = "Preparing interval…";
+            notice = "Preparing interval…";
             Refresh();
         };
         Back.Click += (_, _) =>
         {
             CancelDayLoad();
             StopReplay();
-            Notice.Text = null;
+            notice = null;
             Refresh();
         };
     }
@@ -57,7 +57,7 @@ public partial class InspectorWindow
 
     private async Task LoadDayAsync(InspectorSource source, CancellationTokenSource request)
     {
-        Notice.Text = $"Opening day from {source.Label}…";
+        notice = $"Opening day from {source.Label}…";
         try
         {
             var result = await Task.Run(async () =>
@@ -77,14 +77,14 @@ public partial class InspectorWindow
             selection = null;
             dayTitle = $"{day.Symbol}  ·  ID {day.InstrumentId}  ·  {day.StartUtc:yyyy-MM-dd} UTC  ·  {source.Label}";
             Identity.Text = dayTitle;
-            SelectedInterval.Text = result.data is null ? "No priced intervals in this day." : "Select a priced candle on the chart.";
+            selectedInterval = result.data is null ? "No priced intervals in this day." : "Select a priced candle on the chart.";
             var range = new ChartTimeRange(day.StartUtc.Ticks, day.StartUtc.AddDays(1).Ticks);
             if (result.data is null) Chart.SetEmptyTimeRange(range, RecordedDay.Width);
             else Chart.SetDataset(result.data, range);
-            Notice.Text = result.hit ? "Day opened from cache." : "Day imported and cached.";
+            notice = result.hit ? "Day opened from cache." : "Day imported and cached.";
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-        catch (Exception error) { if (dayLoad == request) Notice.Text = error.Message; }
+        catch (Exception error) { if (dayLoad == request) notice = error.Message; }
         finally
         {
             if (dayLoad == request) dayLoad = null;
@@ -107,8 +107,8 @@ public partial class InspectorWindow
         selection = day.Select(bar.StartUtc);
         Chart.Highlight(bar);
         var interval = day.Bars[(int)((bar.StartUtc - day.StartUtc).Ticks / RecordedDay.Width.Ticks)];
-        SelectedInterval.Text = FormattableString.Invariant($"Historical  {bar.StartUtc:HH:mm:ss}–{bar.EndUtc:HH:mm:ss} UTC   ·   O {bar.Open}   H {bar.High}   L {bar.Low}   C {bar.Close}   V {bar.Volume}   ·   Coverage {interval.Coverage}");
-        Notice.Text = null;
+        selectedInterval = FormattableString.Invariant($"Historical  {bar.StartUtc:HH:mm:ss}–{bar.EndUtc:HH:mm:ss} UTC   ·   O {bar.Open}   H {bar.High}   L {bar.Low}   C {bar.Close}   V {bar.Volume}   ·   Coverage {interval.Coverage}");
+        notice = null;
         Refresh();
     }
 
@@ -119,7 +119,7 @@ public partial class InspectorWindow
         active = pending = null;
         displayed = null;
         Chart.SetPriceMarker(null);
-        EventPosition.Text = Clocks.Text = Quotes.Text = Quantities.Text = LastTrade.Text = Candle.Text = Signal.Text = null;
+        replayDetails = null;
         if (day is not null) Identity.Text = dayTitle;
     }
 
