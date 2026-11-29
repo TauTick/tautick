@@ -1,11 +1,6 @@
 # CSV-to-candles integration
 
-TAU-5 connects the production Databento reader, shared immutable dataset, desktop
-session and custom chart. Normal startup contains no synthetic reader or fallback.
-The delivered features are local CSV loading, candles, UTC/price axes, fit-to-data
-and resizing. Pan/zoom, crosshairs, indicators, footprints, replay and live data are
-deferred. Windows high-DPI and closing-during-load interaction remain unverified;
-the checks below do not establish complete cross-platform acceptance.
+This is the historical TAU-5 CSV integration record. At that revision the desktop connected the production reader, immutable dataset and candle chart for open, fit and resize. Pan/zoom, crosshairs and studies were outside that pass. The measurements, test counts and unverified scenarios below belong to the recorded runs. For current behavior see [platform status](platform-status.md), [chart navigation](chart-control.md#navigation-and-candle-inspection) and [indicators](indicators.md).
 
 ## Run the viewer
 

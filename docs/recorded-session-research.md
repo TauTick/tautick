@@ -1,6 +1,6 @@
 # Recorded-session research: longer-term workflow
 
-Status: planning draft, updated 2026-11-06. No TauTick application or replay implementation exists yet. The immediate milestone is the [Avalonia chart viewer](charting-mvp.md) for Windows and Linux; this brief describes the later experiment workflow. Verified ES bar samples and short book extracts are available through the [sample-data guide](sample-data/README.md), but a suitable NQ recording for the full workflow remains to be acquired. Product requirements below come from the owner's proposed workflow. Replay approaches remain proposals to validate.
+This proposal describes the owner's intended NQ experiment workflow. The desktop already displays historical CSV candles and the standalone Replay Inspector browses and replays intervals from a daily MBO recording. Saved research intervals, detector warmup, manual arming and configuration comparisons are still proposed. The full experiment needs a suitable NQ recording. [Current platform status](platform-status.md) · [Inspector guide](replay-inspector.md) · [Sample-data guide](sample-data/README.md)
 
 ## Purpose and experience
 
@@ -21,7 +21,7 @@ Example: select a few minutes around a reversal near VWAP, start watching before
 
 ## Existing work and reuse boundary
 
-The first source inspection used TradingLab revision [`1209cd8`](https://github.com/mitjasiska/TradingLab/tree/1209cd863bbd0eb9459c2754512ec329961ae911). This is read-only evidence; no build or native ATAS acceptance was performed during this planning pass.
+The planning draft dated 2026-11-06 recorded the following source and issue observations at TradingLab revision [`1209cd8`](https://github.com/mitjasiska/TradingLab/tree/1209cd863bbd0eb9459c2754512ec329961ae911). That pass inspected source only. A build and native ATAS acceptance were outside its scope.
 
 - [`EntryTrigger.Core.csproj`](https://github.com/mitjasiska/TradingLab/blob/1209cd863bbd0eb9459c2754512ec329961ae911/apps/atas-indicators/src/EntryTrigger.Core/EntryTrigger.Core.csproj) targets plain `net10.0` and declares no package/project/vendor references. Root build properties only supply an ATAS installation path. This makes core reuse a credible starting point; cross-repository packaging and an offline build still require validation.
 - The [detector contract](https://github.com/mitjasiska/TradingLab/blob/1209cd863bbd0eb9459c2754512ec329961ae911/apps/atas-indicators/docs/entry-trigger-detector.md) already defines continuous pre-arm observation, ineffective-aggression/fade candidates, fresh directional confirmation, manual activation, quote-path handling, and timing. Reuse its versioned rules rather than duplicate or redefine the detector here.
@@ -134,4 +134,4 @@ Acceptance scenarios for the eventual implementation:
 
 ## Decisions still open
 
-For this later workflow: data provider/export path and suitable NQ recording; session/VWAP convention; shared-core distribution; reuse of the developing offline runner; provider clock/timer mapping; first UI activation modes; storage format; and measured seek/memory targets. Windows/Linux and Avalonia are the current UI direction, with the immediate work defined in the [chart viewer plan](charting-mvp.md). Provider selection, live connectivity and detector integration remain later investigations.
+For this later workflow: data provider/export path and suitable NQ recording; session/VWAP convention; shared-core distribution; reuse of the developing offline runner; provider clock/timer mapping; first UI activation modes; storage format; and measured seek/memory targets. The native viewer provides the chart foundation. The [chart design](charting-mvp.md) retains the proposed richer representations. Provider selection, live connectivity and detector integration remain later investigations.

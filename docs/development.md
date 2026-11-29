@@ -1,12 +1,29 @@
-# Foundation development and contract guide
+# Developer guide
 
-TAU-1 establishes the shared boundary for the candle viewer. TAU-2 adds the
-[Databento minute CSV reader](../src/TauTick.Adapters.Databento/README.md), and TAU-3
-adds the [custom candle chart](chart-control.md). TAU-4 adds the [desktop shell](desktop-shell.md)
-with native file selection, responsive loading, errors and cancellation. TAU-5
-connects the production reader and chart, with explicit full contract-year input.
-See the [integration report](mvp-validation.md) for checks, performance and outstanding
-Windows interactive acceptance. Pan/zoom and crosshairs remain separate work.
+Start with [platform status](platform-status.md) to find the host that delivers a workflow. Use the [architecture reference](architecture.md) to trace its data flow and project dependencies. This guide owns development procedures, verification routes and the shared CSV bar/reader contract.
+
+## Documentation ownership and delivery
+
+Use the same references for contributors and agents. Follow the row that matches the change and link to the authoritative detail from shorter summaries.
+
+| When a change affects… | Read and maintain |
+| --- | --- |
+| Who the product serves, what visitors can try, installation or navigation | The public [README](../README.md). Keep its examples runnable and its capability claims consistent with platform status. |
+| Where a workflow works, which inputs it accepts, an integration gap or validation coverage | [Platform status](platform-status.md). Name the host, limits, detailed contract, evidence and any related proposal. |
+| Responsibility, a project dependency or a significant data flow | [Architecture](architecture.md), including the editable diagram and its export when the drawing changes. Check actual project references and the host's composition. |
+| Behavior, usage or an integration contract | The owning subsystem guide linked from [platform status](platform-status.md). Shared CSV bar and reader contracts live [below](#bar-and-dataset-contract). For shared UI, use the [library](../src/TauTick.UI/README.md) and [gallery](../samples/TauTick.UI.Gallery/README.md) guides. |
+| A domain term or the meaning of a result | Use the [glossary](../GLOSSARY.md). Raise a conflict or proposed addition with the owner. An agreed term can describe a future capability. |
+| Build, verification or contributor procedures | This guide and its linked runbooks. [Root agent guidance](../AGENTS.md) and component instructions own mandatory reading and completion obligations. |
+| An unresolved design question or a delivered part of a proposal | The relevant proposal, such as the [chart design](charting-mvp.md), [engine design](market-data-engine.md) or [experiment brief](recorded-session-research.md). Point delivered parts to current references and retain outstanding scenarios, alternatives and decisions. |
+| Significant acceptance or performance evidence | The subsystem's validation record. Identify revision, environment, input, scope, outcome and limits. Preserve older results with their original context and leave unknown metadata unknown. Routine test output belongs in the handoff. |
+
+**Before implementation**, identify the requested outcome, affected hosts and contracts. Read their current references and any relevant proposal. The owner sets requirements and resolves product decisions. An optional proposal develops scenarios, constraints, alternatives and open questions. A self-contained Linear task can define the work and acceptance directly. A proposal may lead to one substantial end-to-end change or several tasks.
+
+**During delivery**, update affected references with the implementation. Resolve contradictions between source and the agreed contract explicitly. If the code is wrong, fix it within scope or report the defect. If a design decision changes the contract, record the decision and update its consumers. Reconcile proposals as questions are settled or work lands. Keep a brief decision record only for a consequential choice whose alternatives and reasoning would otherwise be lost. Link superseded decisions to their replacements and keep the earlier rationale.
+
+**At review**, check the requested outcome and repository standards. For a substantial vertical, trace the combined workflow across components, exercise the integration, and follow the same route through the documentation. Check claims, links and examples. Distinguish source inspection, synthetic or headless tests, native checks on each platform and measured performance. Report documents changed, or explain why the current references still describe the result (for example, a fix that restores documented behavior).
+
+These obligations apply with or without an issue or PR. Bounded development normally uses a Linear task and PR. For closely supervised documentation or process work the owner may separately authorize coherent, reviewed commits directly to `main`. That route needs no retrospective issue and grants no standing permission to commit or push. Issues and PRs retain delivery discussion. Refine references when implementation, integration, ambiguity or a resolved question changes what readers need. If a mistake recurs, propose a focused policy improvement or deterministic check to the owner. Changing operating instructions requires owner authorization.
 
 ## Build, test and launch
 
@@ -35,10 +52,14 @@ dotnet run --project src/TauTick.Desktop --configuration Debug --no-build --no-r
 ```
 
 Windows: use a graphical desktop with the SDK installed; close the window using
-its title-bar close button. Linux: use an X11 or XWayland desktop. On Ubuntu 24.04,
-the native prerequisites include `libx11-6`, `libice6`, `libsm6`, `libfontconfig1`,
-`libxrandr2`, `libxi6` and `libxcursor1`; see the
-[Avalonia Linux guide](https://docs.avaloniaui.net/docs/platform-specific-guides/linux).
+its title-bar close button. On Linux, use an X11 or XWayland desktop. See the [Avalonia Linux guide](https://docs.avaloniaui.net/docs/platform-specific-guides/linux) for other distributions. On Ubuntu 24.04 install the runtime libraries with:
+
+```sh
+sudo apt-get install libx11-6 libice6 libsm6 libfontconfig1 libxrandr2 libxi6 libxcursor1
+```
+
+Both desktop launchers resolve paths relative to their own location. From another directory, pass a quoted path to the script. PowerShell's `-ExecutionPolicy Bypass` applies to that launch process.
+
 The application uses Avalonia's default platform renderer and bundled Inter font.
 No workloads, provider SDK or API key are needed. Tests need no market data;
 opening the reference file requires the external download in the sample-data guide.
@@ -117,7 +138,7 @@ with the same PID: Ctrl+L, type a clearly synthetic CSV's absolute path, then Re
 Full-desktop portal dialogs may need different targeting.
 
 Each chart exposes a `BarChart` surface; scope repeated control IDs to the intended
-chart tab or window. Dock tab automation IDs are stable view/workspace GUIDs. Use its current screen bounds for
+chart tab or window. A content tab's selection button uses the tab ID. Use the chart surface's current screen bounds for
 `xdotool mousemove`, `click` (1 primary, 4/5 wheel), `mousedown`/`mouseup`, `type`
 and `key`; omit the `--window` input option to use XTEST. Capture native pixels:
 
@@ -141,28 +162,21 @@ This uses native X11 with software rendering. Headless tests do not verify nativ
 input/dialogs; these captures do not establish physical DPI, GPU performance,
 latency or Windows compatibility. Full-desktop/Wayland checks remain separate.
 
-## Ownership and dependencies
+## Plan whole-project verification
 
-| Location | Responsibility / next task |
+Start from the [workflows and hosts](platform-status.md) and the [production ownership map](architecture.md#current-ownership). Match the checkout's [solution](../TauTick.slnx) to the project files under [src](../src), [tests](../tests) and [samples](../samples). A new component or command may need a route beyond this list. The locked restore, build and solution test commands [above](#build-test-and-launch) are the deterministic .NET starting point. For a focused pass substitute the relevant test project in the test command and use the same build configuration.
+
+| Route | Inputs, checks and expected outcome |
 | --- | --- |
-| `src/TauTick.MarketData` | Shared immutable contracts. Coordinate changes here across consumers. No UI or provider dependencies. |
-| `src/TauTick.Adapters.Databento` | `DatabentoMinuteCsvReader` implements `IHistoricalBarReader`, referencing only MarketData. See the [adapter guide](../src/TauTick.Adapters.Databento/README.md) for supported CSV input and explicit contract-year configuration. |
-| `src/TauTick.Studies` | UI-independent built-in calculation contracts and bar-based VWAP. See [indicators](indicators.md). |
-| `src/TauTick.Charting` | Avalonia `BarChart` with custom candles, UTC/price axes, fit-to-data and resize/DPI handling behind the dataset input/clear API. Pan/zoom and inspection are implemented; visible-range state supports workspace rehosting. No file reads or market reconstruction. |
-| `src/TauTick.Desktop` | Dockable workspace, stable chart documents/host interface, verified layout/input restoration, production CSV composition and per-chart loading/error/cancellation. No synthetic-data dependency. |
-| `samples/TauTick.SyntheticData` | Development fixture and fake reader; only depends on MarketData. The demo and tests consume it. It is not a source adapter. |
-| `tests/TauTick.MarketData.Tests` | Model validity, snapshot ownership, and implemented fake-reader contract behavior. |
-| `tests/TauTick.Charting.Tests` | Coordinates, visible ranges, cached layout, Skia raster checks and reader/result/chart handoff under Avalonia.Headless. |
-| `tests/TauTick.Charting.Native` | Isolated synthetic chart host for native visual checks and software redraw measurements; outside the solution. |
-| `tests/TauTick.Desktop.Tests` | Workspace layout/identity/restoration and chart transitions, retained data/metadata, cancellation, resource ownership and UI responsiveness under Avalonia.Headless. |
-| `tests/TauTick.Desktop.Native` | Controlled shell scenarios, opt-in real CSV integration measurements and the [synthetic study demo](indicators.md#native-development-study); outside the solution. |
-| `tests/TauTick.Adapters.Databento.Tests` | Synthetic CSV validation, precision, cancellation and stream ownership. No UI dependency. |
-| `samples/TauTick.Databento.Verify` | Explicit local-file adapter verification; never part of deterministic test execution. |
+| Desktop import → chart | MarketData.Tests covers bar/reader invariants, Adapters.Databento.Tests parses invented CSVs, Charting.Tests exercises viewport/input/raster behavior and Desktop.Tests composes the production reader and chart. Check failed replacement retains data and drag/zoom preserves bar boundaries. The [adapter verifier](../src/TauTick.Adapters.Databento/README.md#separate-local-sample-verification) compares a downloaded public CSV with every imported value. The [chart host](chart-control.md#reproducible-checks) uses synthetic bars. The [desktop host](desktop-shell.md#focused-and-native-validation) drives controlled reads, failures and cancellation through the shell. Restore these two native projects separately, outside the solution. |
+| Content tab → chart document → restored study | Desktop.Tests exercises layout persistence, migration, chart lifetime and study calculation. UI.Tests exercises shared controls and gallery bindings. Run the [workspace walkthrough](workspace.md#controls-and-acceptance-walkthrough) and [indicator walkthrough](indicators.md) with a disposable profile and CSV. Detach, restore and reopen, then check the intended chart, viewport, input and VWAP anchor. Exercise shared controls and Debug reload in the [native gallery](../samples/TauTick.UI.Gallery/README.md). [Workspace](workspace-validation.md), [indicator](indicators-validation.md) and [gallery](../samples/TauTick.UI.Gallery/VALIDATION.md) records identify platform-specific gaps. |
+| Daily MBO → engine → CLI | MarketData.Tests covers the book/session and time bars. Adapters.Databento.Tests includes generated DBN, CLI output, adapter/session parity and cache checks. Use the [synthetic CLI comparison](replay-inspector.md#native-checks) to query the bid at 99 after record 6. Expect 7 and an EOF observation. Use the [time-bar checks](time-bars.md#scope-and-verification) for tied timestamps, partial coverage and corrections. For a real file compare completed positions and identify the source revision. [Private reference-day record](replay-workflow.md#private-reference-day-verification) |
+| Recording → cached day → interval in the Inspector | ReplayInspector.Tests covers frames, session switches, the window and recorded intervals. Follow the [native fixture sequence](replay-inspector.md#native-checks) on each platform, then the [independent day comparison](replay-inspector.md#day-comparison-and-measurements). Check fresh and cached OHLCV and coverage, opening depth, the forming candle and marker at the event that publishes the trade. The Inspector's Windows native day workflow is still awaiting the checks described in its record. |
+| Independent utilities and external inputs | The [candle verifier](esz6-candle-verification.md#synthetic-regression) uses Python with a separate DBN decoder and the .NET verification executable. Run its synthetic regression before the optional [private ESZ6 comparison](esz6-candle-verification.md#reproduce-on-windows). The [quote utility](../scripts/databento/README.md) has offline stub-client tests via `python -B -m unittest discover -s scripts/databento`. Keep credentials and recordings outside Git. The [.NET verifier](../samples/TauTick.Databento.Verify) and [synthetic fixture library](../samples/TauTick.SyntheticData) are development projects. |
 
-The graph is acyclic: adapters → MarketData, chart → MarketData, synthetic data →
-MarketData, desktop → adapter + chart + MarketData. Only the chart,
-desktop and their validation hosts use Avalonia. The Studies project depends only on MarketData; Charting consumes its prepared results.
-Future test projects under `tests/` inherit the common test packages/settings.
+Plan native Windows and Linux checks separately. Use a graphical Windows session and the [isolated Linux procedure](#native-visual-checks-on-linux) for native input and inspected captures. A solution test run alone leaves file pickers, physical monitors and native window interactions unverified. For a performance question, choose a procedure that measures the relevant workload. See [CSV import to chart](mvp-validation.md#reproduce-the-small-measurement), [software chart redraw](chart-control.md#reproducible-checks), [book-only CLI throughput](replay-workflow.md#private-reference-day-verification), [month prototype](historical-candle-generation.md) or [Inspector day open and replay preparation](replay-inspector.md#day-comparison-and-measurements). Record cache state and distinguish processing time from a visible frame. Hardware presentation latency and complete cross-platform acceptance remain open.
+
+**Example vertical.** For a change to an anchored study, start with the workspace row in [platform status](platform-status.md), then read the [indicator contract](indicators.md#extension-contracts-and-ownership) and the [chart-host interface](workspace.md#chart-host-interface). Trace the definition in Studies through the chart document's calculation and saved settings in Desktop to the prepared result in Charting. Use Desktop.Tests' [indicator cases](../tests/TauTick.Desktop.Tests/IndicatorTests.cs), the native indicator walkthrough and a restart with the same verified CSV. Check that a chosen anchor and its values survive. Update the contract with the feature and revisit status if its availability or limits change.
 
 ## Bar and dataset contract
 
@@ -284,8 +298,8 @@ On 2026-11-06, a fresh source copy without build outputs passed the documented
 locked restore, Debug build (zero warnings/errors), and tests on Ubuntu 24.04 x64
 with .NET SDK 10.0.114: 25 model/reader tests and 4 headless chart/wiring tests.
 The native smoke command mapped the 900×560 X11 window under Xvfb and closed it
-through `WM_DELETE_WINDOW` with exit code 0. The MarketData and Databento projects
-also report no direct or transitive package references.
+through `WM_DELETE_WINDOW` with exit code 0. At that revision the MarketData and Databento projects
+also reported no direct or transitive package references.
 
 That foundation pass did not verify Windows native startup, interactive Linux
 desktop behavior, Wayland, high DPI or chart performance. Later chart checks and
@@ -304,7 +318,6 @@ platforms, plus the chart's existing handoff, coordinate and software raster che
 A separate temporary synthetic probe also passed on both platforms: the actual
 CSV reader produced a dataset that was supplied to `BarChart` and rasterized under
 Avalonia.Headless/Skia. It checked exact decimal values, instrument identity, stream
-ownership, interval-gap placement, replacement and clearing. This does not implement
-desktop file loading. No native windows or performance measurements were repeated
+ownership, interval-gap placement, replacement and clearing. That probe exercised the reader/chart boundary before desktop file loading was integrated. No native windows or performance measurements were repeated
 for this documentation-only reconciliation; the chart guide's recorded native
 checks and outstanding platform limits remain applicable.

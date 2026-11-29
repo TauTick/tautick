@@ -1,20 +1,14 @@
 # Chart viewer MVP and modular design
 
-Status: MVP direction and later proposals, 2026-11-06. The shared contracts, production CSV reader, custom candle chart and desktop loading flow are implemented. The delivered increment is local CSV loading, candles, UTC/price axes, fit-to-data and resizing. See the [integration report](mvp-validation.md) for measurements and the outstanding Windows interactive acceptance. Pan/zoom, crosshairs and presented-frame measurements remain later work. The broader interaction ideas below are proposals, not delivered features.
+The original viewer design (2026-11-06) established a native .NET/Avalonia chart for Windows and Linux, with source adapters, market calculations and chart presentation kept separate. The desktop now imports one contract's minute CSV and supports fit, resize, pan, zoom, crosshair inspection and anchored bar-based VWAP. The [chart contract](chart-control.md), [indicator guide](indicators.md) and [platform status](platform-status.md) describe what ships and where. The [architecture reference](architecture.md) identifies the actual project boundaries.
 
-The agreed direction is a native .NET/Avalonia application for Windows and Linux, a custom chart control using Avalonia/Skia drawing, and separate components for source adapters, calculations, and presentation. The chart should eventually reveal footprint detail as the user stretches its time scale. The current four production projects and their contracts are recorded in the developer guide; the additional module boundaries and performance targets below remain proposals for implementation planning.
+## Delivered viewer
 
-## First usable milestone
-
-Open one local Databento OHLCV-1m CSV, display candlesticks with time and price axes, fit the data and resize. Show the contract, timeframe, UTC timezone and available coverage. Explain invalid input without presenting a partially accepted file as complete. TAU-6 separately owns pan/zoom and candle inspection with a crosshair.
-
-Start with the verified 960 ESZ5 minute bars described in the [sample-data guide](sample-data/README.md). They cover part of a session. Keep downloaded data outside Git; synthetic fixtures may be checked in and must be identified as synthetic.
-
-VWAP, real footprint data, MBO reconstruction, historical playback and Entry Trigger are later increments. The first viewer establishes reusable data and chart boundaries without implementing all of them. The [recorded-session brief](recorded-session-research.md) describes the longer-term experiment workflow.
+The public ESZ5 sample supplies 960 minute bars from part of a session. The viewer displays contract, timeframe and UTC coverage, preserves gaps and rejects invalid replacements. See the [sample guide](sample-data/README.md) and the dated [integration](mvp-validation.md) and [navigation](chart-control.md#navigation-validation--2026-11-07) checks. Footprint presentation and presented-frame measurements remain open.
 
 ## One chart, multiple representations
 
-A bar is the underlying market summary. A candle and a footprint are representations of that bar. The chart owns one viewport, time/price transforms, axes, crosshair, hit testing and interval selection; renderers share those services.
+A bar is the underlying market summary. A candle and a footprint are representations of that bar. The proposed footprint renderer would share the candle chart's viewport, transforms, axes, crosshair and hit testing. Both representations should preserve interval selection.
 
 The intended interaction is semantic zoom:
 
@@ -28,13 +22,13 @@ ATAS documents switching from candles to footprints by stretching the time scale
 
 Footprints require executed volume by price within each bar, with aggressor classification for a bid/ask breakdown. Individual trades or a validated precomputed footprint can supply it; full MBO is not required. OHLCV alone cannot recover that distribution. Resting-order additions and cancellations must not be counted as executed volume. Unknown aggressor side stays explicit.
 
-Availability is specific to the recording, instrument and interval. Distinguish unsupported detail, not-yet-loaded detail and incomplete coverage from known zero volume. With the initial CSV, stretching the chart keeps candles visible and explains that footprint detail is unavailable. A future detail request runs outside drawing callbacks; a superseded request cannot replace the current view.
+Availability is specific to the recording, instrument and interval. Distinguish unsupported detail, not-yet-loaded detail and incomplete coverage from known zero volume. For CSV input, the proposed interaction should keep candles visible and explain that footprint detail is unavailable. A future detail request runs outside drawing callbacks; a superseded request cannot replace the current view.
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.
 
 ## Component responsibilities
 
-These are code boundaries within one application, not separate services or a runtime plugin system. Create only the projects and contracts needed by the first increment.
+This table records the original design boundaries. The current [project graph](architecture.md#current-ownership) shows where those responsibilities landed.
 
 | Component | Owns | Boundary |
 | --- | --- | --- |
@@ -51,11 +45,9 @@ A historical file reader and a live connection have different lifecycles. Share 
 
 ## Independent development
 
-Agree on a minimal contract and a small synthetic fixture before splitting implementation work. For the first milestone this means instrument metadata, the bar structure, interval/timestamp semantics, coverage, validation errors and the lifetime of a loaded dataset. Do not design a universal event framework in advance.
+For the first CSV viewer, the importer and chart needed a common contract for instrument identity, bar boundaries, coverage, errors and dataset lifetime. A small synthetic fixture let each component exercise that contract independently. The [CSV integration check](mvp-validation.md) then tested the remaining question: could the desktop publish the reader's accepted dataset to the chart and retain it after a failed replacement?
 
-After that agreement, the importer can be developed against the fixture expectations while chart work uses an in-memory source implementing the same contract. Calculations can later be tested without a window, and new adapters can be checked against the same relevant contract cases. A footprint renderer can use clearly synthetic per-price fixtures before a real trade adapter is available.
-
-Every task should name its owned component, required contract, fixture and integration check. Shared contract changes must be coordinated explicitly rather than implemented differently in each component. A component that works alone still needs an end-to-end acceptance check through the application.
+The same approach can support a proposed footprint renderer with synthetic per-price volumes. Scope the check to the behavior under change. A calculation can be verified without a window. When delivering a workflow across components, exercise their handoffs in the host that delivers it. Follow the [repository verification guidance](../AGENTS.md#market-data-and-validation) and [developer verification routes](development.md#plan-whole-project-verification).
 
 Useful contract cases include duplicate/out-of-order bars, missing intervals, partial coverage, unknown trade side, cancellation during loading, and different data availability across intervals. Start with cases applicable to the implemented capability; no placeholder implementations are required for later features.
 
@@ -73,12 +65,11 @@ Initial proposed measurement workload: the real 960-bar sample and a synthetic c
 
 MBO will require separate correctness, sustained-throughput and burst tests with sufficient recordings. The short book extracts are useful fixtures; smooth candle drawing does not prove MBO capacity.
 
-## Next implementation sequence
+## Remaining proposals and acceptance
 
-1. The contracts, CSV reader, candle chart and composed loading/error/cancellation flow are established. Complete the outstanding Windows native interactive acceptance recorded in the integration report.
-2. Add pan/zoom and crosshair inspection as the separate navigation increment.
-3. Measure responsiveness, correctness and resource lifetime before broadening the feature set.
-4. Add a clearly defined VWAP calculation and then validated per-price trade data with footprint rendering/semantic zoom. Exact session VWAP needs adequate session trade coverage; any bar-based approximation needs a separate label and convention.
-5. Introduce MBO reconstruction, replay and experiment features as independently specified increments with their own data and performance acceptance criteria.
+- Measure presented-frame time, input latency and lifetime across repeated opens on named target machines. Use the earlier CSV and software redraw records as workload-specific baselines.
+- Validate per-price trade inputs, coverage and chart interaction before adding footprint rendering and semantic zoom. Open choices include transition thresholds, row grouping and vertical scaling.
+- Define session boundaries and adequate trade coverage before offering exact session VWAP. The desktop's current study uses loaded bars.
+- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. Adopting those capabilities in the main workspace and supporting repeatable experiments remain separate proposals with their own data, clock and performance requirements. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
 
-The foundation fixes the current project layout, package versions and bar representations in code. Open implementation choices include supported OS versions, price/time representations for future event data, footprint transition thresholds and row grouping, session conventions, and quantitative performance targets beyond the initial workload.
+Supported OS versions, future source contracts and quantitative performance targets beyond the initial workload still need validation.

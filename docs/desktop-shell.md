@@ -1,11 +1,6 @@
 # Desktop CSV shell
 
-TAU-8 hosts this per-chart workflow in the [dockable workspace](workspace.md). The
-workspace guide describes current window lifetime, restoration and chart-host APIs.
-
-TAU-4 owns file selection, loading/error state and application orchestration. It uses
-the existing `IHistoricalBarReader`, `BarReadResult`, `BarDataset` and `BarChart`
-contracts without changing them. The chart and Databento reader are separate modules.
+Each chart in the desktop workspace has its own CSV selection, loading, error recovery and cancellation. The shell publishes an accepted dataset to the chart on the UI thread. The [workspace guide](workspace.md) owns chart-document lifetime, restoration and the chart-host interface.
 
 ## Launch and checks
 
@@ -82,8 +77,7 @@ checks additionally cover exact values and interval positions, invalid schema,
 year configuration, failed replacement with retained viewport/metadata, fit,
 control resizing and closing while real parser I/O awaits cancellation.
 
-The current real-data/native checks, measurement mode and outstanding Windows
-interactive checks are in [mvp-validation.md](mvp-validation.md). The following
+The [CSV integration record](mvp-validation.md) describes the real-data/native checks, measurement mode and Windows scenarios outstanding at that revision. The following
 legacy scenario mode and platform record describe the earlier shell-only checks.
 
 The separate native host composes the same shell and native picker with a controlled

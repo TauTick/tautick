@@ -116,9 +116,14 @@ visibility, EOF, and late corrections. Run:
 ```sh
 dotnet test tests/TauTick.MarketData.Tests --configuration Release
 dotnet test tests/TauTick.Adapters.Databento.Tests --configuration Release
+```
+
+For downstream compatibility with bar-based studies, run the desktop indicator
+tests. They exercise VWAP, indicator management and restoring study settings with
+their chart.
+
+```sh
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-No native UI changes, persistent caches, tick bars, footprint calculations, seeking
-or strategy execution are included. Windows synthetic validation does not establish
-Linux runtime acceptance or production-day throughput.
+The [Inspector](replay-inspector.md) separately caches one recorded day and prepares interval replay. Tick bars, footprints, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.
