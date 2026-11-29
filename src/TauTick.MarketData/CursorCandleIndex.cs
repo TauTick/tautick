@@ -9,7 +9,17 @@ internal sealed class CursorCandleIndex
     private readonly Dictionary<ulong, Bucket> buckets = [];
     // Disjoint, non-adjacent half-open ranges, sorted by both start and end.
     private readonly List<(ulong Start, ulong End)> coverage = [];
-    public TimeBarInterval? Current { get; private set; }
+    private ulong watermark;
+    private ulong currentTime = ulong.MaxValue;
+    private TimeBarInterval? current;
+    public TimeBarInterval? Current => currentTime == ulong.MaxValue ? null : current ??= At(Start(currentTime));
+
+    public TimeBarInterval Read(DateTimeOffset start)
+    {
+        if (start.Offset != TimeSpan.Zero || start < DateTimeOffset.UnixEpoch || start.Ticks % Interval.Ticks != 0)
+            throw new ArgumentException("Expected a UTC-aligned 15-second interval.", nameof(start));
+        return At(checked((ulong)(start - DateTimeOffset.UnixEpoch).Ticks * 100));
+    }
 
     public void Publish(ReplayPosition cursor, List<TradePrint> trades, List<TradeCoverageRange> ranges,
         ulong previousWatermark, ulong watermark)
@@ -24,14 +34,16 @@ internal sealed class CursorCandleIndex
         foreach (var range in ranges)
             Include(range.StartNanoseconds, range.EndNanoseconds);
 
-        if (cursor.EventNanoseconds == ulong.MaxValue)
-        {
-            Current = null;
-            return;
-        }
-        ulong from = Start(cursor.EventNanoseconds), to = End(from);
+        current = null;
+        currentTime = cursor.EventNanoseconds;
+        this.watermark = watermark;
+    }
+
+    private TimeBarInterval At(ulong from)
+    {
+        ulong to = End(from);
         buckets.TryGetValue(from, out var current);
-        Current = new TimeBarInterval(Utc(from), Interval, current?.Values, CoverageAt(from, to),
+        return new TimeBarInterval(Utc(from), Interval, current?.Values, CoverageAt(from, to),
             watermark >= to, current?.Correction);
     }
 

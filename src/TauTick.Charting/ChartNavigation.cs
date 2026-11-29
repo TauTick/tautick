@@ -6,34 +6,34 @@ namespace TauTick.Charting;
 /// <summary>Bounded time navigation; prices and the immutable bar intervals are unchanged.</summary>
 internal static class ChartNavigation
 {
-    public static ChartViewport Zoom(ChartViewport viewport, BarDataset dataset, double fraction, double factor)
+    public static ChartViewport Zoom(ChartViewport viewport, ChartViewport bounds, TimeSpan interval, double fraction, double factor)
     {
         if (!double.IsFinite(fraction) || !double.IsFinite(factor) || factor <= 0) return viewport;
         var current = viewport.EndTicks - viewport.StartTicks;
-        var minimum = dataset.Interval.Ticks;
-        var maximum = dataset.Coverage.EndUtc.Ticks - dataset.Coverage.StartUtc.Ticks;
+        var minimum = interval.Ticks;
+        var maximum = bounds.EndTicks - bounds.StartTicks;
         var span = factor >= (double)maximum / current ? maximum
             : factor <= (double)minimum / current ? minimum
             : (long)Math.Clamp(decimal.Round(current * (decimal)factor), minimum, maximum);
         // Do relative arithmetic in decimal so a single tick near year 9999 is not lost.
         var start = viewport.StartTicks + (current - span) * (decimal)Math.Clamp(fraction, 0, 1);
-        return Range(viewport, dataset, start, span);
+        return Range(viewport, bounds, start, span);
     }
 
-    public static ChartViewport Pan(ChartViewport viewport, BarDataset dataset, double fraction)
+    public static ChartViewport Pan(ChartViewport viewport, ChartViewport bounds, double fraction)
     {
         if (!double.IsFinite(fraction)) return viewport;
         var span = viewport.EndTicks - viewport.StartTicks;
-        var coverage = dataset.Coverage.EndUtc.Ticks - dataset.Coverage.StartUtc.Ticks;
+        var coverage = bounds.EndTicks - bounds.StartTicks;
         var bound = (double)coverage / span;
         var start = viewport.StartTicks + span * (decimal)Math.Clamp(fraction, -bound, bound);
-        return Range(viewport, dataset, start, Math.Min(span, coverage));
+        return Range(viewport, bounds, start, Math.Min(span, coverage));
     }
 
-    private static ChartViewport Range(ChartViewport viewport, BarDataset dataset, decimal start, long span)
+    private static ChartViewport Range(ChartViewport viewport, ChartViewport bounds, decimal start, long span)
     {
-        var first = (long)Math.Clamp(decimal.Round(start), dataset.Coverage.StartUtc.Ticks,
-            dataset.Coverage.EndUtc.Ticks - span);
+        var first = (long)Math.Clamp(decimal.Round(start), bounds.StartTicks,
+            bounds.EndTicks - span);
         return first == viewport.StartTicks && first + span == viewport.EndTicks ? viewport
             : new(first, first + span, viewport.Low, viewport.High);
     }

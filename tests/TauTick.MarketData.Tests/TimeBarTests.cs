@@ -175,6 +175,23 @@ public sealed class TimeBarTests
     }
 
     [Fact]
+    public void TradeObserverCanQueryTheClosingCursorDuringPublication()
+    {
+        using var session = Session([Update(2, 0), Print(7, 1, 101, 3, complete: false), Update(9, 1)]);
+        var observed = new List<PublishedTrade>();
+        session.TradePublished += trade =>
+        {
+            Assert.Equal(trade.VisibleAt, session.LastComplete);
+            Assert.Equal(9, session.RecordsRead);
+            Assert.Equal(3, session.AppliedUpdates);
+            Assert.Equal(trade, Assert.Single(session.ReadTrades(session.RecordsRead)));
+            observed.Add(trade);
+        };
+        session.RunToEnd();
+        Assert.Equal(7, Assert.Single(observed).Print.Position.Record);
+    }
+
+    [Fact]
     public void BookOnlyCallersCanDisableHistoryAndDatasetProjectionPreservesIdentity()
     {
         using var bookOnly = new MarketDataSession(new InMemoryOrderBookSource("SYN", 7,

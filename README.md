@@ -94,7 +94,7 @@ the full accepted range. The public sample needs no account or credentials.
 
 The [offline replay command](docs/replay-workflow.md#offline-replay-command) reconstructs one contract's resting order book from a local Databento CME MBO daily file. It reports the best quotes and displayed quantity at selected prices and completed events.
 
-Launch the standalone [Replay Inspector](docs/replay-inspector.md) to step through a daily recording or follow the simulated feed.
+Launch the standalone [Replay Inspector](docs/replay-inspector.md) to browse a cached day of 15-second candles, replay a selected interval from its opening book, or follow the simulated feed.
 
 The [Market Data Engine design](docs/market-data-engine.md) describes the implemented replay session, time bars and inspector, and the plans for persistent candle history and a live provider connection.
 

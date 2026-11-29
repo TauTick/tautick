@@ -1,14 +1,15 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:chart="using:TauTick.Charting" x:Class="TauTick.ReplayInspector.InspectorWindow"
-        Title="TauTick Replay Inspector" Width="950" Height="730" MinWidth="680" MinHeight="570"
+        Title="TauTick Replay Inspector" Width="1050" Height="780" MinWidth="680" MinHeight="660"
         FontFamily="{DynamicResource TauFont}">
   <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
     <WrapPanel Orientation="Horizontal">
       <Button Name="Replay" Classes="tau" Content="Synthetic replay" Margin="0,0,6,4"/>
+      <Button Name="BrowseSample" Classes="tau" Content="Browse synthetic day" Margin="0,0,6,4"/>
       <Button Name="Trades" Classes="tau" Content="Trades only" Margin="0,0,6,4"/>
       <Button Name="Live" Classes="tau" Content="Simulated live" Margin="0,0,14,4"/>
       <TextBox Name="Symbol" Width="128" PlaceholderText="Raw symbol" AutomationProperties.Name="Recording raw symbol" Margin="0,0,6,4"/>
-      <Button Name="Open" Classes="tau" Content="Open recording…" Margin="0,0,6,4"/>
+      <Button Name="Open" Classes="tau" Content="Open day…" Margin="0,0,6,4"/>
       <Button Name="CloseSource" Classes="tau" Content="Close session"/>
     </WrapPanel>
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
@@ -16,26 +17,34 @@
       <TextBlock Name="Transport" Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"/>
     </Grid>
     <StackPanel Grid.Row="2" Spacing="5">
-      <TextBlock Name="EventPosition" TextWrapping="Wrap"/>
-      <TextBlock Name="Clocks" TextWrapping="Wrap"/>
-      <TextBlock Name="Quotes" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock Text="Inspect price" VerticalAlignment="Center"/>
-        <TextBox Name="Price" Text="99" Width="120" AutomationProperties.Name="Selected price"/>
-        <Button Name="Apply" Classes="tau" Content="Apply price"/>
+      <TextBlock Name="SelectedInterval" TextWrapping="Wrap" FontWeight="SemiBold" IsVisible="False"/>
+      <StackPanel Name="ReplayDetails" Spacing="5">
+        <TextBlock Name="EventPosition" TextWrapping="Wrap"/>
+        <TextBlock Name="Clocks" TextWrapping="Wrap"/>
+        <TextBlock Name="Quotes" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="Inspect price" VerticalAlignment="Center"/>
+          <TextBox Name="Price" Text="99" Width="120" AutomationProperties.Name="Selected price"/>
+          <Button Name="Apply" Classes="tau" Content="Apply price"/>
+        </StackPanel>
+        <TextBlock Name="Quantities" TextWrapping="Wrap"/>
+        <TextBlock Name="LastTrade" TextWrapping="Wrap"/>
+        <TextBlock Name="Candle" TextWrapping="Wrap"/>
+        <TextBlock Name="Signal" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="False"/>
       </StackPanel>
-      <TextBlock Name="Quantities" TextWrapping="Wrap"/>
-      <TextBlock Name="LastTrade" TextWrapping="Wrap"/>
-      <TextBlock Name="Candle" TextWrapping="Wrap"/>
     </StackPanel>
     <chart:BarChart Grid.Row="3" Name="Chart" AutomationProperties.Name="15-second candle"/>
     <StackPanel Grid.Row="4" Spacing="5">
       <TextBlock Name="Notice" TextWrapping="Wrap"/>
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Name="Play" Classes="tau" Content="Play"/>
-        <Button Name="Pause" Classes="tau" Content="Pause"/>
+      <WrapPanel Orientation="Horizontal">
+        <Button Name="ReplayInterval" Classes="tau" Content="Replay this interval" IsVisible="False" Margin="0,0,6,4"/>
+        <Button Name="Back" Classes="tau" Content="Back to browsing" IsVisible="False" Margin="0,0,6,4"/>
+        <Button Name="FitDay" Classes="tau" Content="Fit day" IsVisible="False" Margin="0,0,6,4"/>
+        <Button Name="FitTrades" Classes="tau" Content="Fit trades" IsVisible="False" Margin="0,0,12,4"/>
+        <Button Name="Play" Margin="0,0,6,4" Classes="tau" Content="Play"/>
+        <Button Name="Pause" Margin="0,0,6,4" Classes="tau" Content="Pause"/>
         <Button Name="Step" Classes="tau" Content="Step event"/>
-      </StackPanel>
+      </WrapPanel>
     </StackPanel>
   </Grid>
 </Window>

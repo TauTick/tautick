@@ -5,6 +5,12 @@ using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 // Explicit local verification only: this program never downloads data or runs as a test.
+if (args is ["day-cache", var file, var symbol, var cache, var start, var price])
+{
+    await DayVerification.Run(file, symbol, cache, start, price);
+    return 0;
+}
+
 if (args is ["candles", _, _, _, ..])
     return CandleVerification.Run(args[1..]);
 

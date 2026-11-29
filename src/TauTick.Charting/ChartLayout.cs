@@ -51,14 +51,14 @@ internal sealed class ChartLayout
     public IPen FallingPen { get; }
     public IPen DojiPen { get; }
 
-    public static ChartLayout? Create(BarDataset dataset, ChartViewport viewport, Size size, double scaling)
+    public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling)
     {
         if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width < 120 || size.Height < 100)
             return null;
         var count = Math.Clamp((int)(size.Height / 72), 2, 8);
-        var values = PriceTicks.Create(viewport, count)
+        var values = (dataset is null ? [] : PriceTicks.Create(viewport, count))
             .Select(price => (Price: price, Text: ChartPalette.Text(price.ToString("G29", CultureInfo.InvariantCulture)))).ToArray();
-        var gutter = Math.Max(64, values.Max(value => value.Text.Width) + 18);
+        var gutter = values.Length == 0 ? 64 : Math.Max(64, values.Max(value => value.Text.Width) + 18);
         var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 66);
         if (plot.Width < 70) return null;
         var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
@@ -67,13 +67,14 @@ internal sealed class ChartLayout
             value.Price.ToString("G29", CultureInfo.InvariantCulture))).ToArray();
         var times = CreateTimeLabels(viewport, coordinates, plot);
         if (times.Length == 0) return null; // Show the small-control message instead of an unreadable time axis.
-        var visible = VisibleBarRange.Find(dataset.Bars, viewport.StartTicks, viewport.EndTicks);
+        var bars = dataset?.Bars ?? Array.Empty<Bar>();
+        var visible = VisibleBarRange.Find(bars, viewport.StartTicks, viewport.EndTicks);
         var pixel = 1 / (double.IsFinite(scaling) && scaling > 0 ? scaling : 1);
-        var width = Math.Max(pixel, Math.Min(coordinates.IntervalWidth(dataset.Interval) * 0.7, 24));
+        var width = Math.Max(pixel, Math.Min(coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero) * 0.7, 24));
         var candles = new CandleGeometry[visible.Count];
         for (var i = visible.Start; i < visible.End; i++)
         {
-            var bar = dataset.Bars[i];
+            var bar = bars[i];
             var x = coordinates.CenterX(bar);
             var openY = coordinates.Y(bar.Open);
             var closeY = coordinates.Y(bar.Close);

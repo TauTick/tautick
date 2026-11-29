@@ -26,7 +26,9 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private ulong coverageRecoveryAfter;
 
     public string Symbol { get; }
+    internal bool HasSingleContract { get; }
     public uint InstrumentId { get; }
+    public DateTimeOffset DayStartUtc { get; }
     public long RecordsRead { get; private set; }
 
     public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024,
@@ -39,7 +41,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
         try
         {
             var metadata = MetadataDecoder.Decode(input);
-            (Symbol, InstrumentId) = ResolveInstrument(metadata, symbol);
+            (Symbol, InstrumentId, HasSingleContract) = ResolveInstrument(metadata, symbol);
+            DayStartUtc = DateTimeOffset.UnixEpoch.AddDays(metadata.Start / 86_400_000_000_000UL);
             coverageThrough = metadata.Start;
             tsOut = metadata.TsOut;
             recordSize = MboMsg.WireSize + (tsOut ? sizeof(ulong) : 0);
@@ -147,7 +150,7 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private static ulong CoverageTime(ReplayPosition position) =>
         !position.IsSnapshot && position.EventNanoseconds != ulong.MaxValue ? position.EventNanoseconds : 0;
 
-    private static (string, uint) ResolveInstrument(Metadata metadata, string? symbol)
+    private static (string, uint, bool) ResolveInstrument(Metadata metadata, string? symbol)
     {
         if (metadata.Dataset != "GLBX.MDP3" || metadata.Schema != Schema.Mbo
             || metadata.StypeIn != SType.RawSymbol || metadata.StypeOut != SType.InstrumentId)
@@ -158,15 +161,15 @@ public sealed class DatabentoMboReader : IOrderBookSource
         var date = start.InUtc().Date;
         if (metadata.End is { } end && (end <= metadata.Start || DbnTime.ToInstant(end - 1).InUtc().Date != date))
             throw new InvalidDataException("Select an MBO file covering a single UTC day.");
-        var contracts = (from mapping in metadata.Mappings
-                         where symbol is null || symbol == mapping.RawSymbol
-                         from interval in mapping.Intervals
-                         where interval.StartDate <= date && date < interval.EndDate
-                         select (mapping.RawSymbol, interval.Symbol)).Distinct().ToArray();
+        var mapped = (from mapping in metadata.Mappings
+                      from interval in mapping.Intervals
+                      where interval.StartDate <= date && date < interval.EndDate
+                      select (mapping.RawSymbol, interval.Symbol)).Distinct().ToArray();
+        var contracts = symbol is null ? mapped : mapped.Where(m => m.RawSymbol == symbol).ToArray();
         if (contracts.Length != 1 || !uint.TryParse(contracts[0].Symbol, NumberStyles.None,
                 CultureInfo.InvariantCulture, out var id))
             throw new InvalidDataException("Expected one mapped contract for the UTC day. Select it with --symbol.");
-        return (contracts[0].RawSymbol, id);
+        return (contracts[0].RawSymbol, id, mapped.Length == 1);
     }
 
     private static OrderBookUpdate Normalize(in MboMsg mbo, long record)
