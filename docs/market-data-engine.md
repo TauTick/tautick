@@ -75,6 +75,8 @@ The headless runner advances a market clock directly to the next input or eligib
 
 ## Bars and the month catalog
 
+The [historical candle generation benchmark](historical-candle-generation.md) measures month preparation from MBO and proposes how to cache a requested day for chart browsing.
+
 Persist the ordered trade history and a one-minute overview for the selected contract. Keep the original recording as the reference for order-book replay. A later request builds just the missing series and ranges. Choose the durable encoding after measuring our .NET reader on the month workload. The engine's public contract is the bar definition, provenance and coverage.
 
 | Request | Suggested first implementation |
