@@ -22,9 +22,11 @@ public sealed partial class ChartDocument : IChartDocument
     private ChartTimeRange? _range;
     private string _year = "";
 
-    internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null)
+    internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null,
+        Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>>? prepareFootprints = null)
     {
         Id = id;
+        this.prepareFootprints = prepareFootprints ?? ReadFootprintsAsync;
         var files = picker ?? new CurrentWindowPicker(this);
         Session = reader is null
             ? new CsvViewerSession(files, (stream, file, expected, stop) => WorkspaceSource.LoadAsync(stream, file, expected,
@@ -61,8 +63,10 @@ public sealed partial class ChartDocument : IChartDocument
         _indicatorManager.Activate();
     }
     public Guid Id { get; }
-    public BarDataset? Dataset => Frame is null ? Session.Dataset : Frame.Dataset;
-    internal ChartTimeRange? Extent => Session.Source?.Extent ?? (Session.Dataset is { } data
+    public BarDataset? Dataset => Frame is null ? (Source is null ? Session.Dataset : Source.Overview) : Frame.Dataset;
+    internal WorkspaceSource? Source { get; private set; }
+    internal ChartTimeframe TimeframePreference { get; private set; } = ChartTimeframe.M5;
+    internal ChartTimeRange? Extent => Source?.Extent ?? (Session.Dataset is { } data
         ? new(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks) : null);
     private Task<RecordedContract?> ChooseContract(IReadOnlyList<RecordedContract> contracts, CancellationToken stop) => WindowOwner?.Invoke() is { } window ? ContractPicker.Choose(window, contracts, stop)
             : throw new InvalidOperationException("Contract selection requires a chart window.");
@@ -149,12 +153,13 @@ public sealed partial class ChartDocument : IChartDocument
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
             Session.InputReference ?? _unresolvedInput, _range,
-            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange);
+            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference);
     }
 
     internal void PrepareRestore(ChartState state)
     {
         IsRestoring = state.Input is not null;
+        TimeframePreference = Enum.IsDefined(state.Timeframe) ? state.Timeframe : ChartTimeframe.M5;
         _year = state.ContractYearText;
         foreach (var (key, value) in state.Settings) _settings[key] = value;
         foreach (var (key, participant) in _participants)
@@ -188,7 +193,7 @@ public sealed partial class ChartDocument : IChartDocument
         {
             if (state.TimeRange is { } range && range.StartUtcTicks >= extent.StartUtcTicks
                 && range.EndUtcTicks <= extent.EndUtcTicks && range.EndUtcTicks > range.StartUtcTicks
-                && range.EndUtcTicks - range.StartUtcTicks >= (Session.Dataset?.Interval ?? FiveMinuteBars.Width).Ticks) _range = range;
+                && range.EndUtcTicks - range.StartUtcTicks >= (Dataset?.Interval ?? Source?.Timeframe.Width() ?? FiveMinuteBars.Width).Ticks) _range = range;
             else if (state.TimeRange is not null) Notice = "The saved viewport was invalid; the verified data was fitted.";
             if (state.ManualPriceRange is { } price)
             {
@@ -209,6 +214,8 @@ public sealed partial class ChartDocument : IChartDocument
         RetireReplay();
         Frame = null;
         Selection = null;
+        RetireFootprints();
+        Source = null;
         Session.Close();
         IsRestoring = false;
         _accepted = null;
@@ -241,6 +248,8 @@ public sealed partial class ChartDocument : IChartDocument
             Selection = null;
             Frame = null;
             Picking = RangePick.None;
+            RetireFootprints();
+            Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
             _acceptedYear = Session.Source?.Instrument.ContractMonth?.Year ?? _attemptYear;
             _unresolvedInput = null;

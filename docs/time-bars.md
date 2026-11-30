@@ -1,7 +1,7 @@
 # Trades and time bars
 
 The headless `MarketDataSession` publishes normalized prints and serves in-memory
-15-second, one-minute, five-minute and 15-minute exchange-time bars. It uses the
+15-second, M1, M5, 15-minute, M30, H1 and H4 exchange-time bars. It uses the
 same completed cursor as resting depth. The adapter supplies `OrderBookUpdate.Trade`
 and source-confirmed `TradeCoverage`; calculations do not interpret provider actions.
 
@@ -122,6 +122,14 @@ includes two bought and three sold at 100, one unknown at 101, and a fill record
 Its two levels reconcile to six contracts. The [headless tests](../tests/TauTick.MarketData.Tests/TimeBarTests.cs)
 also exercise nanosecond boundaries, unfinished events, late publication and coverage.
 
+## Recorded-day and replay footprints
+
+The workspace projects the selected UTC day to M1, M5, M30, H1 or H4. H4 starts at 00:00 and every four hours thereafter. The recorded-day cache stores the event before each 15-second boundary for exclusive playback and, in version 7, the event that first crossed it. A trade published in the crossing event can correct a closed child interval while its parent is still forming. A parent correction must have a record strictly after its own crossing. Version 6 stored correction records for M5 only. Opening a recording builds a separate v7 entry once and leaves earlier entries on disk.
+
+Historical detail is a second, cancellable streaming read of the verified recording. An ordered UTC grid of 1,440 minutes retains executed quantities at their exact billionth-unit prices. Higher timeframes sum each side at each price. Per-chart projections share the minute basis. Bars and coverage come from the same verified day. Footprint grids identify the revision, symbol, instrument ID, interval, UTC origin and completed publication cursor.
+
+Replay warms only the selected timeframe’s candle and level indexes alongside the opening book. Each completed event updates the affected exchange-time buckets. The worker transfers the changed bars and immutable levels together when the event is due. Previously published frames retain their rows. Stop restores the opening frame, the exclusive end displays the last eligible event, and Overview selects the historical grid. The workspace holds bounded interval and price aggregates without a raw event history.
+
 ## Scope and verification
 
 The [October 28 ESZ6 candle verification](esz6-candle-verification.md) compares every
@@ -154,4 +162,4 @@ their chart.
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-an-m5-range) share recorded-day replay boundaries. Cursor inspection maintains 15-second buckets for the Inspector or five-minute buckets for the workspace, including late corrections at the closing cursor. Tick bars, footprint rendering, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.
+The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-a-recorded-range) share recorded-day replay boundaries. The Inspector maintains 15-second cursor buckets. The workspace publishes candles and Bid × Ask rows at its selected timeframe. Tick bars, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.

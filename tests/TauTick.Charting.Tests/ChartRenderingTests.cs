@@ -4,11 +4,49 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using SkiaSharp;
+using TauTick.MarketData;
+using TauTick.SyntheticData;
 
 namespace TauTick.Charting.Tests;
 
 public sealed class ChartRenderingTests
 {
+    [AvaloniaTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FootprintLayoutUsesHysteresisAndShapesOnlyVisibleExactPrices(double scale)
+    {
+        var start = SyntheticFootprint.StartUtc;
+        var stop = TestContext.Current.CancellationToken;
+        var day = RecordedDay.Import(SyntheticFootprint.CreateSource(), new DateTimeOffset(start.UtcDateTime.Date), "fixture", stop);
+        var minutes = day.PrepareFootprints(SyntheticFootprint.CreateSource(), day.Revision, stop);
+        var intervals = ChartTimeframe.M1.Project(day);
+        var identity = ChartFixtures.Cases();
+        var data = new BarDataset(identity.Instrument, identity.Source, intervals.Select(b => b.Values).OfType<Bar>());
+        var viewport = new ChartViewport(start.Ticks, start.AddMinutes(2).Ticks, 100, 101);
+        FootprintLayout Layout(double slot, ChartViewport view, FootprintLayout previous)
+        {
+            var layout = ChartLayout.Create(data, view, new(94 + slot * 2, 500), scale)!;
+            return FootprintLayout.Create(layout, data, data.Interval, minutes, intervals, previous.CloseZoom, previous.Showing);
+        }
+
+        var compact = Layout(93, viewport, FootprintLayout.Compact);
+        Assert.False(compact.CloseZoom);
+        var wide = Layout(100, viewport, compact);
+        Assert.True(wide.Showing);
+        var rows = wide.Rows;
+        Assert.Equal(2, rows.Count);
+        Assert.Equal((3L, 2L), (rows[0].Level.SellVolume, rows[0].Level.BuyVolume));
+        Assert.True(rows[0].BidCell.Right < rows[0].AskCell.Left);
+        Assert.Equal(1, wide.Hit(start, rows[1].Y)!.Level.UnknownVolume);
+        Assert.Null(wide.Hit(start, (rows[1].Y + rows[0].Y) / 2));
+        Assert.True(Layout(93, viewport, wide).Showing);
+        Assert.False(Layout(75, viewport, wide).Showing);
+        Assert.True(Layout(100, viewport.WithPrices(new(95, 105), viewport), wide).Crowded);
+        var clipped = Layout(100, viewport.WithPrices(new(99.9m, 100.1m), viewport), wide);
+        Assert.Equal(100_000_000_000, Assert.Single(clipped.Rows).Level.PriceNanos);
+    }
+
     [AvaloniaTheory]
     [InlineData(610000000L, 150000000L, "09:30:15")]
     [InlineData(11000000L, 1000000L, "09:30:00.1000000")]

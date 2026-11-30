@@ -117,7 +117,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
     }
     private void DatasetChanged()
     {
-        var workspace = (_document as ChartDocument)?.Session.Source;
+        var workspace = (_document as ChartDocument)?.Source;
         var data = _document.Dataset;
         var input = workspace?.Overview ?? data;
         if (_disposed || (ReferenceEquals(_dataset, data) && ReferenceEquals(input, _fingerprintData))) return;
@@ -157,7 +157,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         var overview = _fingerprintData!;
         var descriptor = instance.Saved.Descriptor;
         var anchor = descriptor.TypeId == VwapDefinition.Id ? descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks : null;
-        if (anchor.HasValue && (_document as ChartDocument)?.Session.Source?.LegacyBinding is { } legacy
+        if (anchor.HasValue && (_document as ChartDocument)?.Source?.LegacyBinding is { } legacy
             && instance.Saved.AnchorInput == legacy.Previous && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
             instance.Saved = instance.Saved with { AnchorInput = legacy.Overview };
 

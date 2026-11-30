@@ -351,3 +351,27 @@ On native Linux, playback paused at record 1 while a synthetic file’s unread t
 In two side-by-side 307-DIP chart panes, one fitted M5 interval occupied 0.80 DIP. The October 28 selection from 07:20 to 07:25 UTC shaded only pixels intersecting that interval. Clicking the next pixel selected the 07:25 candle. With both October and November paused, the wrapped readouts visibly retained each chart’s UTC range, New York clock, complete record number, book status, bid and ask.
 
 On native Linux, a synthetic ESH1 CSV with instrument ID 7 opened as March 2031 with one matching uppercase `.DBN.ZST` definition. Adding a lowercase definition for 2021 and reopening the same CSV retained ESH1 and ID 7 and displayed an unresolved year. Adapter tests also exercised a mixed-case, uncompressed definition.
+
+## Recorded MBO footprints
+
+2026-11-30, TAU-30 worktree based on `7ac0bd94`. Ubuntu 24.04 x64, .NET SDK 10.0.115, Release, Avalonia X11 and software rendering. Each native run used a private Xvfb display, D-Bus session and temporary profile.
+
+- The shared chart host’s `--footprints --trace-input` scene showed the selected synthetic 12:00 UTC bar. Native wheel input revealed 3 bid and 2 ask at 100 and one unknown at 101. Moving between the two rows changed the exact-price readout. At 100% and 200% application scale, a 530-logical-pixel window could show both quantities after zooming. Stretching the price span until rows were crowded returned the chart to candles. Resetting the price axis restored rows. Zooming out restored candles on the same UTC grid.
+- In the production workspace at 100%, the native Open action loaded an invented compressed ESZ3 day. Keyboard input chose each timeframe. Selecting the 12:00 bar gave exclusive ends of 12:01, 12:05, 12:30, 13:00 and 16:00 UTC. An existing 12:00–12:05 selection retained those endpoints on H4. Wheel zoom, row display, Play, Pause, Stop and Overview worked for each timeframe. Replacing the recording with minute CSV showed the candle-only status.
+- A 350 × 316 logical-pixel host kept its H4 footprint, legend and 111-pixel-high chart stable over 750 ms idle at both 100% and 200% scale. In the workspace, starting a new M5 pick at 16:00, choosing **Adjust end** and switching to H4 restored the completed 12:00–12:10 UTC selection. Its highlight covered ten minutes and Play started at 12:00 UTC.
+- Compressed and normalized fixtures compare daily rollups and replay frames to direct aggregation. A test clock holds back the next event, publishes complete trades, stops on the opening frame and exercises a forming H4 whose selected end is inside the bar. Windows native input, physical mixed-DPI displays and presented-frame latency remain unverified.
+
+### Reference ES day
+
+One Linux Release process on a six-vCPU Intel Broadwell VM read the October 28, 2026 GLBX.MDP3 ESZ6 recording, instrument 10252, compressed SHA-256 `83fbaa55f35cba1290552b413c68b7bd1569a20909d4e2f2d0a93646f2e27b79`. The process used the production verified open, day preparation, rollup and replay paths directly. The recorded-day cache began empty. OS file-cache state was uncontrolled.
+
+| Operation | Measured result |
+| --- | --- |
+| First verified open through M5 overview | 12.41 s, 276 priced bars |
+| Verified second read through M5 footprint detail | 8.58 s, 12,299 minute price rows, 5,392 M5 rows |
+| First H4 projection from the warm minute basis, including candle projection | 14.7 ms, six bars, 741 price rows |
+| Prepare opening H4 frame at 13:30 UTC | 3.80 s, record 2,528,196 |
+| Replay [13:30, 13:31) to its exclusive end | 4.19 s including opening preparation, through record 2,603,056. The test clock released the minute immediately and the caller sampled frames every 50 ms. |
+| Peak process working set across these operations | 86.9 MiB |
+
+These are single observations of data-ready latency and a clock-accelerated replay workload. They exclude native rendering and presentation. [Local recording guide](sample-data/README.md#verify-a-local-daily-mbo-recording)

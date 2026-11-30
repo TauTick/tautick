@@ -22,6 +22,12 @@ internal sealed class ChartView : UserControl
     private readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
     private readonly StackPanel _legend = new() { Spacing = 2 };
     private readonly WrapPanel _transport = new();
+    private readonly ComboBox _timeframe = new() { Name = "Timeframe", ItemsSource = ChartTimeframes.Choices,
+        MinWidth = 68, Margin = new(0, 0, 8, 0) };
+    // The status depends on plot size, so changing its text must preserve the plot's height.
+    private readonly TextBlock _detail = new() { Name = "FootprintStatus", FontSize = 12, Height = 18,
+        TextTrimming = TextTrimming.CharacterEllipsis };
+    private const string FootprintLegend = "Bid × Ask · ? unknown · * partial · † missing";
     private readonly TextBlock _interval = new() { Name = "ReplayRange", FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _clock = new() { Name = "ReplayClock", FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly Button _select, _start, _end, _play, _pause, _stop, _overview;
@@ -36,6 +42,15 @@ internal sealed class ChartView : UserControl
         document.SurfaceCreated(Chart);
         _toolbar.ShowContractYear = false;
         Chart.BarClicked += document.Pick;
+        var label = new TextBlock { Text = "Timeframe", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 4, 0) };
+        AutomationProperties.SetName(_timeframe, "Timeframe");
+        AutomationProperties.SetAutomationId(_timeframe, "Timeframe");
+        _transport.Children.Add(label);
+        _transport.Children.Add(_timeframe);
+        _timeframe.SelectionChanged += (_, _) =>
+        {
+            if (!_refreshing && _timeframe.SelectedItem is ChartTimeframe selected) document.SetTimeframe(selected);
+        };
         _select = ReplayButton("Select range", "SelectRange", () => document.BeginPick(RangePick.First));
         _start = ReplayButton("Adjust start", "AdjustStart", () => document.BeginPick(RangePick.AdjustStart));
         _end = ReplayButton("Adjust end", "AdjustEnd", () => document.BeginPick(RangePick.AdjustEnd));
@@ -48,7 +63,7 @@ internal sealed class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
         if (commands?.Invoke() is { } menu) _toolbar.AdditionalContent = menu;
-        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _transport, _interval, _clock, _legend } };
+        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _transport, _interval, _clock, _detail, _legend } };
         var panel = new DockPanel();
         DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         panel.Children.Add(header);
@@ -88,13 +103,15 @@ internal sealed class ChartView : UserControl
 
     private void RefreshTransport()
     {
-        var source = _document.Session.Source;
+        var source = _document.Source;
         var range = _document.Selection;
         var frame = _document.Frame;
         var picking = _document.Picking;
         Chart.PickingBars = picking != RangePick.None;
         Chart.HighlightRange(range is null ? null : new(range.StartUtc.Ticks, range.EndUtc.Ticks));
         _transport.IsVisible = source?.Day is not null;
+        _timeframe.SelectedItem = source?.Timeframe ?? ChartTimeframe.M5;
+        _timeframe.IsEnabled = frame is null && !_document.IsRestoring && !_document.Session.IsBusy;
         _start.IsEnabled = _end.IsEnabled = range is not null;
         _play.IsEnabled = range is not null && frame?.State is not (PlaybackState.Playing or PlaybackState.Preparing);
         _pause.IsEnabled = frame?.State == PlaybackState.Playing;
@@ -102,10 +119,10 @@ internal sealed class ChartView : UserControl
         _overview.IsEnabled = frame is not null || picking != RangePick.None;
         var prompt = picking switch
         {
-            RangePick.First => "Click the first M5 candle.",
-            RangePick.Last => "Click the last M5 candle, or play this candle.",
-            RangePick.AdjustStart => "Click the new first candle.",
-            RangePick.AdjustEnd => "Click the new last candle.",
+            RangePick.First => $"Click the first {source?.Timeframe} candle.",
+            RangePick.Last => $"Click the last {source?.Timeframe} candle, or play this candle.",
+            RangePick.AdjustStart => $"Click the new first {source?.Timeframe} candle.",
+            RangePick.AdjustEnd => $"Click the new last {source?.Timeframe} candle.",
             _ => ""
         };
         _interval.IsVisible = source is not null;
@@ -121,6 +138,31 @@ internal sealed class ChartView : UserControl
         };
     }
 
+    private void RefreshDetail()
+    {
+        var source = _document.Source;
+        _detail.IsVisible = source is not null;
+        var status = DetailStatus(source);
+        _detail.Text = status;
+        ToolTip.SetTip(_detail, status == FootprintLegend
+            ? "Executed at bid (sellers, left) × ask (buyers, right). ? unknown aggressor. * partial, † missing coverage."
+            : status);
+    }
+
+    private string? DetailStatus(WorkspaceSource? source)
+    {
+        if (source is null || !Chart.CloseFootprintZoom) return null;
+        if (source.Day is null) return "Candles · minute CSV has no execution-by-price detail.";
+        if (Chart.CrowdedFootprintRows) return "Candles · stretch the price axis to read footprint rows.";
+        _document.RequestFootprints();
+        return _document.Footprints is null
+            ? _document.FootprintError ?? (_document.Frame?.State == PlaybackState.Failed
+                ? "Footprint detail unavailable for this replay." : "Preparing footprint detail…")
+            : Chart.ShowingFootprints ? FootprintLegend
+            : _document.Dataset is null ? "No published price levels. Hover an interval for coverage."
+            : "Candles · widen bars to fit footprint quantities.";
+    }
+
     private static string Level(BookLevel? level) => level is { } v ? $"{v.Quantity} @ {v.PriceNanos / 1_000_000_000m}" : "—";
 
     internal BarChart Chart { get; }
@@ -134,6 +176,7 @@ internal sealed class ChartView : UserControl
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
         Chart.ViewportChanged += RangeChanged;
+        Chart.FootprintZoomChanged += RefreshDetail;
         if (!_document.IsWorkspaceHosted) _document.WindowOwner = GetWindow;
         _document.SurfaceCreated(Chart);
         Refresh();
@@ -147,6 +190,7 @@ internal sealed class ChartView : UserControl
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
         Chart.ViewportChanged -= RangeChanged;
+        Chart.FootprintZoomChanged -= RefreshDetail;
         if (_document.WindowOwner == GetWindow) _document.WindowOwner = null;
         _shownSource = null;
         Chart.ClearDataset();
@@ -183,23 +227,25 @@ internal sealed class ChartView : UserControl
         try
         {
             var session = _document.Session;
-            if (!ReferenceEquals(Chart.Dataset, _document.Dataset) || !ReferenceEquals(_shownSource, session.Source))
+            if (!ReferenceEquals(Chart.Dataset, _document.Dataset) || !ReferenceEquals(_shownSource, _document.Source))
             {
                 dataChanged = true;
-                bool sameRecording = session.Source?.Day is not null && ReferenceEquals(_shownSource, session.Source);
-                _shownSource = session.Source;
-                if (_document.Dataset is { } data) Chart.SetDataset(data, session.Source?.Extent, sameRecording);
-                else if (session.Source is { } source) Chart.SetEmptyTimeRange(source.Extent, FiveMinuteBars.Width, sameRecording);
+                bool sameRecording = _document.Source?.Day is not null && ReferenceEquals(_shownSource, _document.Source);
+                _shownSource = _document.Source;
+                if (_document.Dataset is { } data) Chart.SetDataset(data, _document.Source?.Extent, sameRecording);
+                else if (_document.Source is { } source) Chart.SetEmptyTimeRange(source.Extent, source.Timeframe.Width(), sameRecording);
                 else Chart.ClearDataset();
             }
             if (_document.VisibleTimeRange is { } range && !Equals(Chart.VisibleTimeRange, range)) Chart.TryRestoreTimeRange(range);
             if (_document.ManualPriceRange != Chart.ManualPriceRange) Chart.TryRestorePriceRange(_document.ManualPriceRange);
             _toolbar.CanOpen = !session.IsBusy && !session.IsClosed && !_document.IsRestoring;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
-            var observations = _document.Frame is { } frame ? frame.Intervals : session.Source?.Intervals;
+            var observations = _document.Frame is { } frame ? frame.Intervals : _document.Source?.Intervals;
             Chart.SetIntervals(observations);
-            _summary.Text = session.Source?.Summary(observations) ?? (session.Dataset is { } accepted ? DatasetSummary.Format(accepted) : "No dataset loaded.");
+            _summary.Text = _document.Source?.Summary(observations) ?? (session.Dataset is { } accepted ? DatasetSummary.Format(accepted) : "No dataset loaded.");
+            Chart.SetFootprints(_document.Source is not null, _document.Footprints);
             RefreshTransport();
+            RefreshDetail();
             ToolTip.SetTip(_summary, _summary.Text);
             _status.Text = _document.IsRestoring && !session.IsBusy ? "Waiting to verify saved input…" : session.Status;
             _status.IsVisible = session.IsBusy || session.Error is not null || session.Dataset is null;

@@ -4,7 +4,7 @@
 
 TauTick is an early .NET prototype for Windows and Linux. Today you can:
 
-- **Study a chart.** Open a Databento daily MBO recording or minute CSV, browse five-minute candles, replay a selected MBO range at exchange speed, and compare anchored bar-based VWAP estimates across independent charts. Your windows, chart settings and local input references restore on restart. [Workspace guide](docs/workspace.md)
+- **Study a chart.** Open a Databento daily MBO recording or minute CSV, choose an MBO timeframe from one minute to four hours, zoom into Bid × Ask footprints, replay a selected range at exchange speed, and compare anchored bar-based VWAP estimates across independent charts. Your windows, chart settings and local input references restore on restart. [Workspace guide](docs/workspace.md)
 - **Replay a recorded interval.** In the standalone Inspector, select a 15-second candle from a local day of CME market-by-order data and choose **Replay this interval**. The chart shows the historical candle for context. Step through events to see the candle’s prices and volume so far in the readout, alongside the size bid or offered at your chosen price. An included synthetic recording lets you try this without a data subscription. [Replay Inspector](docs/replay-inspector.md)
 - **Inspect a recorded event from a terminal.** The offline replay command reports best quotes and resting quantities at completed records. Add `--inspect-cursor` to see the 15-second candle and latest published trade at the same record. [Command and example](docs/replay-workflow.md#offline-replay-command)
 

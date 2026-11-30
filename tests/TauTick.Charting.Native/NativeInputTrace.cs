@@ -37,6 +37,7 @@ internal static class NativeInputTrace
             start = chart.Viewport?.StartTicks, end = chart.Viewport?.EndTicks,
             low = chart.Viewport?.Low, high = chart.Viewport?.High, manualPrice = chart.ManualPriceRange.HasValue,
             loaded = chart.Dataset?.Bars.Count, visible = layout?.Visible.Count,
+            footprints = chart.ShowingFootprints, crowdedRows = chart.CrowdedFootprintRows,
             layout = layout is null ? 0 : RuntimeHelpers.GetHashCode(layout),
             dragging = chart.IsDragging, inspection = chart.InspectionReadout,
             crosshair = chart.InspectionPosition is { } p ? new[] { p.X, p.Y } : null

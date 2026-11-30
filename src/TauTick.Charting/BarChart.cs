@@ -80,6 +80,29 @@ public sealed class BarChart : Control
         InvalidateVisual();
     }
 
+    private FootprintSeries? _footprints;
+    private FootprintLayout _footprintLayout = FootprintLayout.Compact;
+    private bool _allowFootprints;
+    private bool _zoomNotificationPending;
+    public event Action? FootprintZoomChanged;
+    public bool CloseFootprintZoom
+    {
+        get { PrepareLayout(); return _footprintLayout.CloseZoom; }
+    }
+    public bool CrowdedFootprintRows => _footprintLayout.Crowded;
+    public bool ShowingFootprints => _footprintLayout.Showing;
+
+    public void SetFootprints(bool enabled, FootprintSeries? detail)
+    {
+        VerifyAccess();
+        bool sameGrid = ReferenceEquals(detail, _footprints) ||
+            (detail is not null && _footprints is not null && detail.Bars == _footprints.Bars);
+        _footprints = detail;
+        if (_allowFootprints == enabled && sameGrid) return;
+        _allowFootprints = enabled;
+        InvalidateLayout();
+    }
+
     private Point _dragOrigin;
     private enum DragArea { None, Plot, TimeAxis, PriceAxis }
     private DragArea _dragArea;
@@ -91,6 +114,7 @@ public sealed class BarChart : Control
     private int _inspectedIndex = -1;
     private IReadOnlyList<TimeBarInterval>? _intervals;
     private TimeBarInterval? _inspectedInterval;
+    private FootprintLevel? _inspectedRow;
     private FormattedText? _inspectionText;
     private readonly FormattedText _empty = ChartPalette.Text("No bar data");
     private readonly FormattedText _small = ChartPalette.Text("Enlarge chart to show axes");
@@ -153,7 +177,9 @@ public sealed class BarChart : Control
             string header = price ?? $"{interval.StartUtc:yyyy-MM-dd HH:mm:ss} UTC\nV {interval.Volume?.ToString() ?? "unknown"}";
             string coverage = interval.IsKnownQuiet ? "Quiet · complete coverage" : $"{interval.Coverage} coverage";
             string correction = interval.CorrectionRecord is { } record ? $" · corrected at record {record}" : "";
-            return $"{header}\n{coverage} · {(interval.IsClosed ? "closed" : "open")}{correction}";
+            string row = _inspectedRow is { } level ? FormattableString.Invariant(
+                $"\n{level.PriceNanos / 1_000_000_000m:G29} · Bid {level.SellVolume} × Ask {level.BuyVolume} · ? {level.UnknownVolume}") : "";
+            return $"{header}{row}\n{coverage} · {(interval.IsClosed ? "closed" : "open")}{correction}";
         }
     }
 
@@ -163,6 +189,7 @@ public sealed class BarChart : Control
         VerifyAccess();
         if (ReferenceEquals(_intervals, intervals)) return;
         _intervals = intervals;
+        if (_footprints is not null) InvalidateLayout();
         _inspectionText = null;
         if (_inspectionPosition is { } pointer) UpdateInspection(pointer);
     }
@@ -230,6 +257,7 @@ public sealed class BarChart : Control
         var manual = preserveNavigation ? ManualPriceRange : null;
         ResetInteraction();
         _studies = Array.Empty<StudyVisual>();
+        _footprints = null;
         _selection = null;
         _priceMarker = null;
         _intervals = null;
@@ -285,6 +313,18 @@ public sealed class BarChart : Control
         {
             _layout = _viewport is not null
                 ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling, _fittedViewport) : null;
+            var prior = _footprintLayout;
+            _footprintLayout = _allowFootprints && _layout is not null
+                ? FootprintLayout.Create(_layout, _dataset, _interval, _footprints, _intervals, prior.CloseZoom, prior.Showing)
+                : FootprintLayout.Compact;
+            if ((prior.CloseZoom, prior.Crowded, prior.Showing) !=
+                (_footprintLayout.CloseZoom, _footprintLayout.Crowded, _footprintLayout.Showing) && !_zoomNotificationPending)
+            {
+                _zoomNotificationPending = true;
+                Dispatcher.UIThread.Post(() => { _zoomNotificationPending = false; FootprintZoomChanged?.Invoke(); });
+            }
+            if (_inspectionPosition is { } pointer && _inspectedInterval is { } observation)
+                _inspectedRow = _footprintLayout.Hit(observation.StartUtc, pointer.Y)?.Level;
             _layoutSize = size;
             _layoutScaling = scaling;
             _layoutValid = true;
@@ -588,6 +628,7 @@ public sealed class BarChart : Control
     {
         _inspectionPosition = null;
         _inspectedIndex = -1;
+        _inspectedRow = null;
         _inspectedInterval = null;
         _inspectionText = null;
         ToolTip.SetTip(this, null);
@@ -611,7 +652,9 @@ public sealed class BarChart : Control
         var observation = _intervals is null ? -1 : BarInspection.Find(_intervals, layout.Coordinates, position.X,
             b => b.StartUtc.Ticks, b => b.StartUtc.Ticks + b.Interval.Ticks);
         var interval = observation < 0 ? null : _intervals![observation];
-        if (index != _inspectedIndex || interval != _inspectedInterval) _inspectionText = null;
+        var row = interval is null ? null : _footprintLayout.Hit(interval.StartUtc, position.Y)?.Level;
+        if (index != _inspectedIndex || interval != _inspectedInterval || row != _inspectedRow) _inspectionText = null;
+        _inspectedRow = row;
         _inspectedInterval = interval;
         _inspectedIndex = index;
         // Pointer-only invalidation reuses the prepared candles, axes and pens.
@@ -649,6 +692,7 @@ public sealed class BarChart : Control
                 context.DrawLine(pen, new(candle.X, candle.HighY), new(candle.X, candle.LowY));
                 context.DrawRectangle(brush, null, candle.Body);
             }
+            _footprintLayout.Draw(context);
             if (_priceMarker is { } marker)
             {
                 var point = new Point(layout.Coordinates.X(marker.Time.UtcTicks), layout.Coordinates.Y(marker.Price));

@@ -34,7 +34,7 @@ are bound to a SHA-256 of instrument/source identity and the full immutable bars
 A different input produces an anchor error. Select a different loaded bar, or
 check **Bind selected anchor to this dataset on Apply**, then Apply to deliberately
 rebind it. Appearance-only edits preserve an incompatible binding and its error.
-A matching restored input restores the anchor. Enriching its chart tick size
+Changing an MBO timeframe changes the bar fingerprint. An explicit anchor keeps its saved binding and resumes on return to its original timeframe. Candle/footprint zoom uses the same bars and preserves the study. A matching restored input restores the anchor. Enriching its chart tick size
 preserves the saved binding. If a previously unresolved year becomes known, the
 workspace verifies the input bytes, selected contract and prior bar fingerprint
 before migrating the anchor to the dated contract. For a legacy minute CSV, the

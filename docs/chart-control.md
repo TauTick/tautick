@@ -4,6 +4,14 @@
 and UTC time axes. It uses Avalonia 12.1.5's `DrawingContext` on the application's
 Skia backend. It has no adapter dependency, file access or market calculations.
 
+## Bid × Ask footprints
+
+The main workspace supplies immutable price levels for the same instrument, timeframe and cursor as its candles. A bar slot enters close zoom at 96 logical pixels and leaves below 76. The columns must also fit their largest visible quantities, with six extra pixels to enter. The minimum vertical distance uses the smaller of the known tick and observed adjacent price spacing. Rows need a text line plus two pixels, with four extra pixels to enter. A flat one-price chart can show its single row. Horizontal wheel or axis zoom and vertical axis stretch use the normal transforms at each display scale.
+
+Each visible slot retains a slim OHLC body and wick. The left column shows seller-initiated volume and the right column buyer-initiated volume. A separate `?n` shows unknown volume. A suffix on the ask cell marks the coverage of the whole bar (`*` partial, `†` missing). Unpriced intervals keep their UTC slot. Hovering identifies the interval, exact price and side quantities. The renderer shapes visible price rows and clips the cells, text, wick and selection at the plot. Loading, unavailable detail and crowded rows retain candles and a status in the workspace.
+
+Run the shared native chart fixture with `dotnet run --project tests/TauTick.Charting.Native -- --footprints --trace-input`. It opens the synthetic 12:00 UTC bar selected in a wider viewport. Zoom until the row at 100 reads 3 on the bid and 2 on the ask. [Validation](workspace-validation.md#recorded-mbo-footprints)
+
 ## Public usage and lifetime
 
 Create the control in an Avalonia application and give it layout space, for example
@@ -24,7 +32,7 @@ space for readable axes. The application supplies instrument/provenance informat
 outside the chart, as established by the foundation contract.
 
 The workspace’s **Fit** action and a primary-button double-click in the plot
-restore the fitted UTC range and automatic price scaling. A workspace chart fits the M5 intervals spanned by
+restore the fitted UTC range and automatic price scaling. A workspace chart fits the selected timeframe intervals spanned by
 the file. For a minute CSV this includes the earliest and latest supplied minutes
 across all contracts. Only the selected contract supplies the candles. The Inspector
 fits the entire UTC day, including empty time before and after trading. Both hosts

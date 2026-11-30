@@ -9,13 +9,15 @@ public sealed partial class ChartDocument
 {
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private ChartReplay? worker;
+    private RecordedInterval? previousSelection;
     internal RangePick Picking { get; private set; }
     internal RecordedInterval? Selection { get; private set; }
     internal ReplayFrame? Frame { get; private set; }
 
     internal void BeginPick(RangePick mode)
     {
-        if (IsClosed || Session.Source?.Day is null) return;
+        if (IsClosed || Source?.Day is null) return;
+        if (Picking == RangePick.None) previousSelection = Selection;
         Overview();
         Picking = mode;
         Changed?.Invoke();
@@ -23,13 +25,23 @@ public sealed partial class ChartDocument
 
     internal void Pick(Bar bar)
     {
-        if (Picking == RangePick.None || Session.Source?.Day is not { } day) return;
+        if (Picking == RangePick.None || Source?.Day is not { } day) return;
         var first = bar.StartUtc;
-        var last = first;
-        if (Picking == RangePick.AdjustStart) last = Selection!.EndUtc - FiveMinuteBars.Width;
-        else if (Picking is RangePick.Last or RangePick.AdjustEnd) first = Selection!.StartUtc;
-        if (first > last) (first, last) = (last, first);
-        Selection = day.SelectRange(first, last + FiveMinuteBars.Width);
+        var end = bar.EndUtc;
+        if (Picking == RangePick.AdjustStart && first < Selection!.EndUtc) end = Selection.EndUtc;
+        else if (Picking == RangePick.AdjustStart)
+        {
+            var anchor = Selection!.EndUtc;
+            first = anchor.UtcTicks % bar.Interval.Ticks == 0 ? anchor - bar.Interval : anchor;
+        }
+        else if (Picking is RangePick.Last or RangePick.AdjustEnd)
+        {
+            if (end > Selection!.StartUtc) first = Selection.StartUtc;
+            else if (Picking == RangePick.Last) end = Selection.EndUtc;
+            else end = Selection.StartUtc.UtcTicks % bar.Interval.Ticks == 0
+                ? Selection.StartUtc + bar.Interval : Selection.StartUtc;
+        }
+        Selection = day.SelectRange(first, end);
         Picking = Picking == RangePick.First ? RangePick.Last : RangePick.None;
         Changed?.Invoke();
     }
@@ -43,7 +55,7 @@ public sealed partial class ChartDocument
         else
         {
             RetireReplay();
-            worker = new ChartReplay(Session.Source!, input.Path, range);
+            worker = new ChartReplay(Source!, input.Path, range);
             refresh.Tick += RefreshReplay;
             refresh.Start();
         }

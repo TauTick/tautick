@@ -14,7 +14,7 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-**Open Databento file…** accepts a daily GLBX.MDP3 MBO recording or a Databento one-minute OHLCV CSV. A single contract opens immediately. For several contracts the picker lists the raw symbols and instrument IDs. The workspace builds UTC-aligned five-minute overview candles and reports the source dates, identity and partial intervals. [Workspace replay](workspace.md#replay-an-m5-range) · [Adapter conventions](../src/TauTick.Adapters.Databento/README.md)
+**Open Databento file…** accepts a daily GLBX.MDP3 MBO recording or a Databento one-minute OHLCV CSV. A single contract opens immediately. For several contracts the picker lists the raw symbols and instrument IDs. The workspace builds UTC-aligned overview candles at the selected MBO timeframe or five minutes for CSV and reports the source dates, identity and partial intervals. [Workspace replay](workspace.md#replay-a-recorded-range) · [Adapter conventions](../src/TauTick.Adapters.Databento/README.md)
 
 Open is disabled from picker invocation until the attempt finishes. Canceling the
 picker leaves accepted data intact. A successful read replaces the chart and its
