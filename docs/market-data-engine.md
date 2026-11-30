@@ -77,7 +77,7 @@ The headless runner advances a market clock directly to the next input or eligib
 
 ## Bars and the month catalog
 
-The [Inspector](replay-inspector.md#browse-a-recording) already caches a daily recording's 15-second intervals and coverage. The wider catalog below would persist series across days and answer range requests. The [historical candle benchmark](historical-candle-generation.md) measured preparation on a 26-file workload.
+The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The wider catalog below would persist series across days and answer range requests. Measurements cover one production-day cache miss and an earlier 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
 
 Persist the ordered trade history and a one-minute overview for the selected contract. Keep the original recording as the reference for order-book replay. A later request builds just the missing series and ranges. Choose the durable encoding after measuring our .NET reader on the month workload. The engine's public contract is the bar definition, provenance and coverage.
 

@@ -2,8 +2,9 @@
 
 `DatabentoMboReader` streams one local Zstandard-compressed GLBX.MDP3 MBO daily
 file through the managed DBN codec. It resolves the contract from dated symbol
-mappings and translates CME records into ordered updates for the shared resting
-order book. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. The recorded-day cache stores the first and last observed index timestamps across all instruments, whether every record has a reliable index, the compressed revision and the selected contract’s 15-second intervals. Earlier cache entries rebuild on first open. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
+mappings and translates CME records into ordered updates for recorded-day preparation and book replay. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command)
+
+On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Matching version 6 entries from the book-based importer can be reopened directly. [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
 
 ## Minute CSV
 

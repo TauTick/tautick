@@ -27,10 +27,7 @@ public sealed class RecordedDayTests : IDisposable
         Assert.Equal(5758, day.Bars.Count(b => b.Volume is null));
         Assert.Equal(2, day.Bars.Count(b => b.Values is not null));
 
-        file.Position = 0;
-        using var bytes = new MemoryStream();
-        file.CopyTo(bytes);
-        using var hashOnly = new HashOnlyStream(bytes.ToArray());
+        using var hashOnly = new DecodeProbe(FixtureBytes(), () => throw new InvalidOperationException("Second decode"));
         var (cached, cacheHit) = await new RecordedDayCache(directory).OpenAsync(hashOnly, "SYN", TestContext.Current.CancellationToken);
         Assert.True(cacheHit);
         Assert.Equal(day.Bars, cached.Bars);
@@ -45,11 +42,27 @@ public sealed class RecordedDayTests : IDisposable
         Assert.NotEqual(day.Revision, replacement.Day.Revision);
     }
 
-    // Hashing is asynchronous. Any DBN metadata/record decode would read synchronously after rewind.
-    private sealed class HashOnlyStream(byte[] bytes) : MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true)
+    private static byte[] FixtureBytes()
     {
-        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Second decode");
-        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("Second decode");
+        using var input = InspectorSource.Fixture.OpenStream();
+        using var bytes = new MemoryStream();
+        input.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
+    // Hashing is asynchronous. DBN decoding reads synchronously after the revision check.
+    private sealed class DecodeProbe(byte[] bytes, Action onDecode) : MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            onDecode();
+            return base.Read(buffer, offset, count);
+        }
+        public override int Read(Span<byte> buffer)
+        {
+            onDecode();
+            return base.Read(buffer);
+        }
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             int count = Math.Min(buffer.Length, (int)(Length - Position));
@@ -63,8 +76,7 @@ public sealed class RecordedDayTests : IDisposable
     public async Task CanceledLoadLeavesNoCacheAndReplacedSourceCannotReplayOldSelection()
     {
         using var canceled = new CancellationTokenSource();
-        canceled.Cancel();
-        using var input = InspectorSource.Fixture.OpenStream();
+        using var input = new DecodeProbe(FixtureBytes(), canceled.Cancel);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             new RecordedDayCache(directory).OpenAsync(input, "SYN", canceled.Token));
         Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory).Length != 0);

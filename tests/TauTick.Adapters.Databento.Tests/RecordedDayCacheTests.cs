@@ -1,9 +1,106 @@
 using DatabentoDotNet.Dbn;
+using TauTick.MarketData;
 
 namespace TauTick.Adapters.Databento.Tests;
 
 public sealed class RecordedDayCacheTests
 {
+    [Fact]
+    public async Task FreshAndCachedDayMatchEverySlotAndReplayBoundaryOfSequentialReplay()
+    {
+        const ulong midnight = 1_699_920_000_000_000_000; // 2023-11-14 UTC
+        const ulong second = 1_000_000_000;
+        using var file = new SyntheticMboFile(midnight);
+        file.Row('R', flags: SyntheticMboFile.Last | SyntheticMboFile.Snapshot, eventTime: midnight + 3600 * second);
+        file.Row('T', price: 100, size: 2, eventTime: midnight + 15 * second - 1);
+        file.Row('T', price: 101, size: 3, flags: 0, eventTime: midnight + 15 * second);
+        file.Row('F', price: 101, size: 1, flags: 0, eventTime: midnight + 15 * second);
+        file.Row('F', price: 101, size: 2, eventTime: midnight + 15 * second);
+        file.Row('T', price: 99, size: 1, eventTime: midnight + 15 * second);
+        file.Row('N', eventTime: midnight + 60 * second);
+        file.Row('N', instrument: 8, flags: SyntheticMboFile.Last | SyntheticMboFile.Gap, eventTime: midnight + 90 * second);
+        file.Row('T', price: 97, size: 1, eventTime: midnight + 9 * second);
+        file.Row('N', eventTime: midnight + 121 * second);
+        file.Row('N', eventTime: midnight + 300 * second);
+        file.Row('T', price: 102, size: 4, flags: 0, eventTime: midnight + 15 * second);
+        file.Row('N', eventTime: midnight + 305 * second);
+        file.Row('R', eventTime: midnight + 310 * second);
+        file.Row('T', price: 98, size: 1, eventTime: midnight - second);
+        file.Row('N', eventTime: midnight + 86_400 * second);
+        file.Row('T', price: 105, size: 1, eventTime: midnight + 86_399 * second);
+        // A trailing channel notice is neither a completed event nor a truncated one.
+        file.Row('N', instrument: 8, flags: SyntheticMboFile.Last | SyntheticMboFile.Gap, eventTime: midnight + 86_401 * second);
+
+        using var input = new MemoryStream(file.Compress());
+        var reader = new DatabentoMboReader(input, "SYN", bufferRecords: 1);
+        var start = reader.DayStartUtc;
+        using var replay = new MarketDataSession(reader);
+        var completed = new List<(long Record, ulong? Watermark)>();
+        while (replay.Step())
+        {
+            long record = replay.LastComplete!.Value.Record;
+            completed.Add((record, replay.ExchangeWatermark));
+            if (record == 11) Assert.Equal(DepthStatus.Gap, replay.Status);
+            if (record == 14) Assert.Equal(DepthStatus.Available, replay.Status);
+        }
+        var bars = replay.ReadTimeBars(RecordedDay.Width, start, start.AddDays(1)).Bars;
+        var m5 = replay.ReadTimeBars(FiveMinuteBars.Width, start, start.AddDays(1)).Bars;
+        var boundaries = Enumerable.Range(0, RecordedDay.IntervalCount + 1).Select(i =>
+            completed.TakeWhile(e => e.Watermark is null || e.Watermark < midnight + (ulong)i * 15 * second)
+                .LastOrDefault().Record).ToArray();
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new RecordedDayCache(directory.FullName);
+            foreach (bool expectedHit in new[] { false, true })
+            {
+                var (day, hit) = await cache.OpenAsync(input, "SYN", TestContext.Current.CancellationToken);
+                Assert.Equal(expectedHit, hit);
+                Assert.Equal((replay.Symbol, replay.InstrumentId, start), (day.Symbol, day.InstrumentId, day.StartUtc));
+                Assert.Equal(replay.ExchangeWatermark, day.ExchangeWatermark);
+                Assert.Equal(bars, day.Bars);
+                Assert.Equal(boundaries, day.BoundaryRecords);
+                Assert.Equal(m5.Select(bar => bar.CorrectionRecord), day.FiveMinuteCorrections);
+                Assert.Equal(8, day.Bars[1].Volume); // Three prints at 15s, including the late event.
+                Assert.Equal(13, day.Bars[1].CorrectionRecord);
+                Assert.Equal(13, day.FiveMinuteCorrections[0]);
+                Assert.Null(day.Bars[4].Volume);
+                Assert.Equal(TradeCoverageStatus.Partial, day.Bars[8].Coverage);
+                Assert.True(day.Bars[9].IsKnownQuiet); // Coverage resumes while depth is still unavailable.
+
+                var range = day.SelectRange(start.AddSeconds(15), start.AddSeconds(60));
+                Assert.Equal((2L, 6L), (range.BeforeRecord, range.ThroughRecord));
+                input.Position = 0;
+                using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(input, "SYN"));
+                var selected = new IntervalReplay(session, range, TestContext.Current.CancellationToken);
+                Assert.Equal(boundaries[1], session.LastComplete?.Record);
+                while (!selected.Ended) selected.Step();
+                Assert.Equal(boundaries[4], session.LastComplete?.Record);
+            }
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ChannelNoticeInsideUnfinishedEventCannotPublishACacheEntry()
+    {
+        using var file = new SyntheticMboFile();
+        file.Row('R');
+        file.Row('T', price: 100, size: 1, flags: 0);
+        file.Row('N', instrument: 8, flags: SyntheticMboFile.Last | SyntheticMboFile.Gap);
+        using var input = new MemoryStream(file.Compress());
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new RecordedDayCache(directory.FullName).OpenAsync(input, "SYN", TestContext.Current.CancellationToken));
+            Assert.Contains("unfinished event at record 3", error.Message);
+            Assert.Empty(directory.EnumerateFiles());
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Theory]
     [InlineData("SYN", null)]
     [InlineData(null, "SYN")]

@@ -2,7 +2,7 @@ namespace TauTick.MarketData;
 
 /// <summary>Incremental exchange-time buckets for the forward-only inspector. A late
 /// record can revisit any bucket. Only a completed event publishes a new observation.</summary>
-internal sealed class CursorCandleIndex(TimeSpan interval)
+internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong to = ulong.MaxValue)
 {
     private readonly ulong width = checked((ulong)interval.Ticks * 100);
     private readonly Dictionary<ulong, Bucket> buckets = [];
@@ -34,6 +34,8 @@ internal sealed class CursorCandleIndex(TimeSpan interval)
         }
         foreach (var trade in trades)
         {
+            if (trade.Position.EventNanoseconds < from || trade.Position.EventNanoseconds >= to)
+                continue;
             ulong start = Start(trade.Position.EventNanoseconds);
             first = Math.Min(first, start);
             end = Math.Max(end, End(start));
@@ -43,9 +45,12 @@ internal sealed class CursorCandleIndex(TimeSpan interval)
         }
         foreach (var range in ranges)
         {
-            first = Math.Min(first, range.StartNanoseconds);
-            end = Math.Max(end, range.EndNanoseconds);
-            Include(range.StartNanoseconds, range.EndNanoseconds);
+            ulong start = Math.Max(from, range.StartNanoseconds);
+            ulong stop = Math.Min(to, range.EndNanoseconds);
+            if (start >= stop) continue;
+            first = Math.Min(first, start);
+            end = Math.Max(end, stop);
+            Include(start, stop);
         }
         Changes = first < end ? (first, end) : default;
 

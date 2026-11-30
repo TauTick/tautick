@@ -2,6 +2,23 @@ namespace TauTick.MarketData.Tests;
 
 public sealed class MarketDataSessionTests
 {
+    [Theory]
+    [InlineData(42, 2)] // Repeats the channel notice.
+    [InlineData(42, 1)] // Moves backwards.
+    [InlineData(43, 3)] // Changes the selected instrument.
+    public void ReplayAndDayImportEnforceSourceOrderAcrossChannelNotices(uint instrumentId, long record)
+    {
+        InMemoryOrderBookSource Open() => new("SYN", 42,
+        [
+            Update(2, OrderAction.GapNotice, endsEvent: false),
+            Update(record, OrderAction.Clear) with { InstrumentId = instrumentId }
+        ]);
+        using var session = MarketDataSession.ForCursorInspection(Open());
+        Assert.Throws<ArgumentException>(() => session.Step());
+        Assert.Throws<ArgumentException>(() =>
+            RecordedDay.Import(Open(), DateTimeOffset.UnixEpoch, "synthetic", TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public void StepAndRunPublishTheSameCompletedEventsToBothObservers()
     {

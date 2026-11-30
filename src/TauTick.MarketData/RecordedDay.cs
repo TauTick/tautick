@@ -47,16 +47,21 @@ public sealed class RecordedDay
 
     public static RecordedDay Import(IOrderBookSource source, DateTimeOffset midnight, string revision, CancellationToken stop)
     {
-        using var session = MarketDataSession.ForCursorInspection(source);
+        using var recording = source;
+        var symbol = recording.Symbol;
+        uint instrumentId = recording.InstrumentId;
+        var cursor = new SourceEventCursor(instrumentId);
         var records = new long[IntervalCount + 1];
         int next = 0;
         long previous = 0;
         ulong edge = checked((ulong)(midnight - DateTimeOffset.UnixEpoch).Ticks * 100);
         ulong midnightNs = edge;
+        var candles = new CursorCandleIndex(Width, midnightNs, checked(midnightNs + (ulong)TimeSpan.TicksPerDay * 100));
+        var publication = new SessionTradeHistory(symbol, instrumentId, candles);
         ulong m5Width = (ulong)FiveMinuteBars.Width.Ticks * 100;
         ulong? previousWatermark = null;
         var corrections = new long?[(int)(TimeSpan.FromDays(1) / FiveMinuteBars.Width)];
-        session.TradePublished += trade =>
+        publication.TradePublished += trade =>
         {
             ulong time = trade.Print.Position.EventNanoseconds;
             if (time < midnightNs) return;
@@ -64,23 +69,26 @@ public sealed class RecordedDay
             if (index < (ulong)corrections.Length && previousWatermark >= midnightNs + (index + 1) * m5Width)
                 corrections[index] = trade.VisibleAt.Record;
         };
-        while (session.Step())
+        while (recording.TryRead(out var update))
         {
             stop.ThrowIfCancellationRequested();
-            // Snapshots initialize the book without advancing the exchange watermark.
-            while (next < records.Length && session.ExchangeWatermark >= edge)
+            bool complete = cursor.Advance(update);
+            publication.Apply(update, complete);
+            if (!complete) continue;
+            while (next < records.Length && publication.Watermark >= edge)
             {
                 records[next++] = previous;
                 edge = checked(edge + 15_000_000_000);
             }
-            previous = session.LastComplete!.Value.Record;
-            previousWatermark = session.ExchangeWatermark;
+            previous = update.Position.Record;
+            previousWatermark = publication.Watermark;
         }
-        if (session.Status == DepthStatus.IncompleteEvent)
-            throw new InvalidDataException($"Recording ends inside an unfinished event at record {session.RecordsRead}.");
+        stop.ThrowIfCancellationRequested();
+        if (cursor.InsideEvent)
+            throw new InvalidDataException($"Recording ends inside an unfinished event at record {recording.RecordsRead}.");
         Array.Fill(records, previous, next, records.Length - next);
-        var bars = Enumerable.Range(0, IntervalCount).Select(i => session.ReadCursorBar(midnight + i * Width)).ToArray();
-        return new(revision, session.Symbol, session.InstrumentId, midnight, bars, records, session.ExchangeWatermark, corrections);
+        var bars = Enumerable.Range(0, IntervalCount).Select(i => candles.Read(midnight + i * Width)).ToArray();
+        return new(revision, symbol, instrumentId, midnight, bars, records, publication.Watermark, corrections);
     }
 
     public BarDataset? Project(InstrumentIdentity instrument, DataSourceIdentity source) =>
