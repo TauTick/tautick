@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="../TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs" Link="SyntheticMboFile.cs" />
+    <Compile Include="../TauTick.Adapters.Databento.Tests/SyntheticDefinition.cs" Link="SyntheticDefinition.cs" />
     <Compile Include="../StudyFixtures/SyntheticLevelStudy.cs" Link="SyntheticLevelStudy.cs" />
     <ProjectReference Include="../../src/TauTick.Desktop/TauTick.Desktop.csproj" />
     <ProjectReference Include="../../samples/TauTick.SyntheticData/TauTick.SyntheticData.csproj" />

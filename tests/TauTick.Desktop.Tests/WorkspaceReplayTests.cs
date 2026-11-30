@@ -25,7 +25,7 @@ public sealed class WorkspaceReplayTests
     {
         var stop = TestContext.Current.CancellationToken;
         var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
-        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true);
+        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true, symbol: "ESZ3");
         fixture.Row('R', eventTime: ticks - Second);
         fixture.Row('T', price: 98, size: 1, eventTime: ticks - Second);
         fixture.Row('A', 'B', 1, 99, 4, eventTime: ticks); // book only
@@ -37,6 +37,8 @@ public sealed class WorkspaceReplayTests
         var directory = Directory.CreateTempSubdirectory();
         var path = Path.Combine(directory.FullName, "synthetic.mbo.dbn.zst");
         await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
+        SyntheticDefinition.Write(Path.Combine(directory.FullName, "invented.definition.dbn"), "ESZ3", 7,
+            2023, 12, ticks - Second, 500_000_000);
         var picker = new LocalPicker(path);
         var document = new ChartDocument(Guid.NewGuid(), picker: picker);
         var independent = new ChartDocument(Guid.NewGuid());
@@ -48,6 +50,8 @@ public sealed class WorkspaceReplayTests
             await document.Session.OpenAsync();
             Assert.Null(document.Session.Error);
             var source = document.Session.Source!;
+            Assert.Equal(0.5m, source.Overview!.Instrument.TickSize);
+            Assert.Equal(source.Instrument, view.Chart.Dataset!.Instrument);
             Assert.Contains("Databento · mbo · synthetic.mbo.dbn.zst", source.Summary(source.Intervals));
             Assert.Equal(7, source.Intervals.Single(i => i.StartUtc == Start).CorrectionRecord);
             document.BeginPick(RangePick.First);
@@ -59,6 +63,7 @@ public sealed class WorkspaceReplayTests
             Assert.Equal((Start, Start.AddMinutes(10), 2L, 7L), (range.StartUtc, range.EndUtc, range.BeforeRecord, range.ThroughRecord));
             await independent.RestoreAsync(document.Capture());
             Assert.Equal(document.Session.InputReference, independent.Session.InputReference);
+            Assert.Equal(source.Instrument, independent.Dataset!.Instrument);
             Assert.Null(independent.Selection);
             using var input = File.OpenRead(path);
             using var reference = new MarketDataSession(new DatabentoMboReader(input));
@@ -86,6 +91,8 @@ public sealed class WorkspaceReplayTests
             await Check(7);
             Assert.Equal(2, run.Prepared!.Cursor!.Value.Record);
             Assert.Single(run.Prepared.Dataset!.Bars);
+            Assert.Equal(source.Instrument, run.Prepared.Dataset.Instrument);
+            Assert.Equal(source.Instrument, run.Snapshot().Dataset!.Instrument);
 
             var study = document.Studies.Add(VwapDefinition.Id);
             await document.Studies.Pending;
@@ -344,6 +351,44 @@ public sealed class WorkspaceReplayTests
     }
 
     [AvaloniaTheory]
+    [InlineData(true, false, false, 60, false)]
+    [InlineData(false, false, false, 60, false)]
+    [InlineData(true, true, false, 60, false)]
+    [InlineData(true, true, false, 240, true)]
+    [InlineData(true, false, true, 240, true)]
+    public async Task DefinitionMustCoverAllTradesWhenTheReceiveIndexIsIncomplete(
+        bool firstIndexed, bool lastIndexed, bool declaredEnd, uint changeSeconds, bool verified)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "invented.mbo.dbn.zst");
+            SyntheticDefinition.Write(Path.Combine(dir.FullName, "opening.definition.dbn"), "ESZ3", 7,
+                2023, 12, start, 250_000_000);
+            SyntheticDefinition.Write(Path.Combine(dir.FullName, "update.definition.dbn"), "ESZ3", 7,
+                2023, 12, start + changeSeconds * Second, 500_000_000, action: 'M');
+            using var fixture = new SyntheticMboFile(start, singleContract: true,
+                end: declaredEnd ? start + 181 * Second : null, symbol: "ESZ3");
+            fixture.Row('T', price: 100, size: 2, eventTime: start + Second,
+                receiveTime: firstIndexed ? start + Second : ulong.MaxValue);
+            fixture.Row('T', price: 105, size: 4, eventTime: start + 180 * Second,
+                receiveTime: lastIndexed ? start + 180 * Second : ulong.MaxValue);
+            await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
+            for (int open = 0; open < 2; open++)
+            {
+                using var input = File.OpenRead(path);
+                using var file = new CsvFile(Path.GetFileName(path), () => Task.FromResult<Stream>(input), localPath: path);
+                var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
+                Assert.Equal(verified ? 0.25m : (decimal?)null, source!.Overview!.Instrument.TickSize);
+                Assert.Equal(new Bar(Start, FiveMinuteBars.Width, 100, 105, 100, 105, 6), Assert.Single(source.Overview.Bars));
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(null, 1)]
     [InlineData(300, 1)]
     [InlineData(301, 2)]
@@ -486,6 +531,41 @@ public sealed class WorkspaceReplayTests
     }
 
     [AvaloniaTheory]
+    [InlineData("ESZ3", true)]
+    [InlineData("NQZ3", true)]
+    [InlineData("CLZ3", false)]
+    public async Task DefinitionWithoutExpirationCannotReviveAnOlderDeliveryMonth(string symbol, bool hasProductFallback)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "invented.csv");
+            ulong stale = (ulong)(Start.AddYears(-10) - DateTimeOffset.UnixEpoch).Ticks * 100;
+            SyntheticDefinition.Write(Path.Combine(dir.FullName, "stale.definition.dbn"), symbol, 7,
+                2013, 12, stale, 500_000_000);
+            await File.WriteAllTextAsync(path, FormattableString.Invariant($"""
+                ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+                {Start:O},33,1,7,100,101,99,100,2,{symbol}
+                """), stop);
+            using var input = File.OpenRead(path);
+            using var file = new CsvFile(Path.GetFileName(path), () => Task.FromResult<Stream>(input), localPath: path);
+            var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
+            Assert.Null(source!.Instrument.ContractMonth);
+            Assert.Equal(hasProductFallback ? 0.25m : (decimal?)null, source.Overview!.Instrument.TickSize);
+
+            var current = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+            SyntheticDefinition.Write(Path.Combine(dir.FullName, "current.definition.dbn"), symbol, 7,
+                2023, 12, current - Second, 10_000_000, expiration: current + 86_400 * Second);
+            input.Position = 0;
+            var reopened = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
+            Assert.Equal(new DateOnly(2023, 12, 1), reopened!.Instrument.ContractMonth);
+            Assert.Equal(0.01m, reopened.Overview!.Instrument.TickSize);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(0)]
     [InlineData(4)]
     public async Task CsvContractsWithDisjointMinutesShareTheFileExtent(int lastMinute)
@@ -547,6 +627,60 @@ public sealed class WorkspaceReplayTests
             Assert.Equal("7", document.Dataset.Source.InstrumentId);
         }
         finally { document.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("NQZ2023")]
+    [InlineData("NQZ3")]
+    public async Task RestoringVerifiedCsvPreservesThePreTickStudyBindingWhenDefinitionsChange(string symbol)
+    {
+        string csv = $"""
+            ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+            2023-11-14T12:00:00Z,33,1,7,100,101,99,100,2,{symbol}
+            """;
+        var stop = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(directory.FullName, "invented.csv");
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        var reopened = new ChartDocument(document.Id);
+        try
+        {
+            await File.WriteAllTextAsync(path, csv, stop);
+            await document.Session.OpenAsync();
+            var data = document.Dataset!;
+            Assert.Equal(0.25m, data.Instrument.TickSize);
+            var study = document.Studies.Add(VwapDefinition.Id);
+            await document.Studies.Pending;
+            document.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(
+                AnchorUtcTicks: data.Bars[0].StartUtc.Ticks)), new(), true);
+            await document.Studies.Pending;
+
+            // Recreate the bytes hashed by the previous release, independently of the current fingerprint.
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            var oldIdentity = symbol == "NQZ3" ? new InstrumentIdentity(symbol, "GLBX", InstrumentKind.GenericSymbol)
+                : new InstrumentIdentity(symbol, "GLBX", InstrumentKind.DatedContract, new DateOnly(2023, 12, 1));
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(oldIdentity));
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(data.Source));
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Assert.Single(data.Bars)));
+            Assert.Equal(Convert.ToHexString(hash.GetHashAndReset()), study.Saved.AnchorInput);
+
+            var saved = document.Capture();
+            if (symbol == "NQZ3")
+                SyntheticDefinition.Write(Path.Combine(directory.FullName, "older.definition.dbn"), symbol, 7,
+                    2013, 12, 1, 250_000_000, expiration: 1000);
+            SyntheticDefinition.Write(Path.Combine(directory.FullName, "local.definition.dbn"), symbol, 7,
+                2023, 12, (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100, 10_000_000);
+            await reopened.RestoreAsync(saved);
+            await reopened.Studies.Pending;
+            Assert.Equal(0.01m, reopened.Dataset!.Instrument.TickSize);
+            Assert.Equal(StudyStatus.Ready, Assert.Single(reopened.Studies.Instances).Status);
+            Assert.Equal(new DateOnly(2023, 12, 1), reopened.Dataset.Instrument.ContractMonth);
+            var rebound = reopened.Studies.Instances[0].Saved.AnchorInput;
+            Assert.Equal(ChartStudies.Fingerprint(reopened.Dataset, stop), rebound);
+            Assert.Equal(symbol == "NQZ3", study.Saved.AnchorInput != rebound);
+            Assert.Equal(data.Bars, reopened.Dataset.Bars);
+        }
+        finally { document.Close(); reopened.Close(); directory.Delete(true); }
     }
 
     [AvaloniaFact]

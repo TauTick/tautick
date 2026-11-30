@@ -55,26 +55,29 @@ internal sealed class ChartLayout
     {
         if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width < 120 || size.Height < 100)
             return null;
-        var count = Math.Clamp((int)(size.Height / 72), 2, 8);
-        var values = (dataset is null ? [] : PriceTicks.Create(viewport, count))
-            .Select(price => (Price: price, Text: ChartPalette.Text(price.ToString("G29", CultureInfo.InvariantCulture)))).ToArray();
-        // Size the axis from the fitted data so changing price limits never moves a candle in time.
+        var tick = dataset?.Instrument.TickSize;
+        var format = "G29";
+        if (tick is { } increment)
+        {
+            int digits = increment.Scale;
+            while (digits > 0 && decimal.Round(increment, digits - 1) == increment) digits--;
+            format = $"F{digits}";
+        }
+        string PriceText(decimal price) => price.ToString(format, CultureInfo.InvariantCulture);
+        // Keep the gutter stable during price navigation, including fixed decimal places.
         fitted ??= viewport;
-        double LabelWidth(decimal price) => ChartPalette.Text(price.ToString("G29", CultureInfo.InvariantCulture)).Width;
+        double LabelWidth(decimal price) => ChartPalette.Text(PriceText(price)).Width;
         var gutter = dataset is null ? 80 : Math.Max(80, Math.Max(LabelWidth(fitted.Low), LabelWidth(fitted.High)) + 32);
-        foreach (var value in values) value.Text.MaxTextWidth = gutter - 10;
         var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 66);
         if (plot.Width < 70) return null;
         var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
-        var prices = values.Select(value => new AxisLabel(value.Text,
-            new Point(plot.Right + 8, coordinates.Y(value.Price) - value.Text.Height / 2), coordinates.Y(value.Price),
-            value.Price.ToString("G29", CultureInfo.InvariantCulture))).ToArray();
+        var prices = dataset is null ? [] : CreatePriceLabels(coordinates, plot, gutter, tick, PriceText);
         var times = CreateTimeLabels(viewport, coordinates, plot);
         if (times.Length == 0) return null; // Show the small-control message instead of an unreadable time axis.
         var bars = dataset?.Bars ?? Array.Empty<Bar>();
         var visible = VisibleBarRange.Find(bars, viewport.StartTicks, viewport.EndTicks);
         var pixel = 1 / (double.IsFinite(scaling) && scaling > 0 ? scaling : 1);
-        var width = Math.Max(pixel, Math.Min(coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero) * 0.7, 24));
+        var width = Math.Max(pixel, coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero) * 0.7);
         var candles = new CandleGeometry[visible.Count];
         for (var i = visible.Start; i < visible.End; i++)
         {
@@ -90,6 +93,32 @@ internal sealed class ChartLayout
             candles[i - visible.Start] = new(x, coordinates.Y(bar.High), coordinates.Y(bar.Low), body, bar.Close.CompareTo(bar.Open));
         }
         return new(plot, coordinates, visible, candles, prices, times, pixel);
+    }
+
+    private static AxisLabel[] CreatePriceLabels(ChartCoordinates coordinates, Rect plot, double gutter,
+        decimal? tick, Func<decimal, string> format)
+    {
+        int Intervals(double labelHeight) =>
+            Math.Max(1, (int)(plot.Height * ChartCoordinates.PriceHeightFraction / (labelHeight + 10)));
+
+        int count = Intervals(ChartPalette.Text("0").Height);
+        while (true)
+        {
+            var prices = PriceTicks.Create(coordinates.Viewport, count, tick).Select(price =>
+            {
+                var value = format(price);
+                var text = ChartPalette.Text(value);
+                text.MaxTextWidth = gutter - 10;
+                var y = coordinates.Y(price);
+                return new AxisLabel(text, new Point(plot.Right + 8, y - text.Height / 2), y, value);
+            }).ToArray();
+            if (prices.Length < 2) return prices;
+            // Manual navigation can produce labels longer than the fitted values.
+            // Account for wrapping without changing the horizontal transform.
+            int readable = Intervals(prices.Max(label => label.Text.Height));
+            if (readable >= count) return prices;
+            count = readable;
+        }
     }
 
     private static AxisLabel[] CreateTimeLabels(ChartViewport viewport, ChartCoordinates coordinates, Rect plot)

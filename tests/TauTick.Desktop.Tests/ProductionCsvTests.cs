@@ -35,6 +35,7 @@ public sealed class ProductionCsvTests
             Assert.Equal("Databento", data.Source.Provider);
             Assert.Equal("ESZ5", data.Instrument.Symbol);
             Assert.Null(data.Instrument.ContractMonth);
+            Assert.Equal(0.25m, data.Instrument.TickSize);
             Assert.Equal(TimeSpan.FromMinutes(5), data.Interval);
             Assert.Equal(2, data.Bars.Count);
             Assert.Equal(579, data.Bars[0].Volume);
@@ -90,6 +91,7 @@ public sealed class ProductionCsvTests
             await window.Session.OpenAsync();
             Assert.Null(window.Session.Error);
             Assert.Equal("NQH2027", window.Chart.Dataset!.Instrument.Symbol);
+            Assert.Equal(0.25m, window.Chart.Dataset.Instrument.TickSize);
             Assert.Equal(new DateOnly(2027, 3, 1), window.Chart.Dataset.Instrument.ContractMonth);
             Assert.Equal(window.Chart.Dataset.Coverage.StartUtc.Ticks, window.Chart.Viewport!.StartTicks);
             Assert.Contains("2027-03", Find<TextBlock>(window, "DatasetSummary").Text);

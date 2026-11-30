@@ -13,7 +13,7 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
     ChartTimeRange Extent, Instant CoverageStart, Instant? ExclusiveEnd, Instant? LastIndexedRecord,
     IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, RecordedDay? Day)
 {
-    internal (string Minute, string Overview)? LegacyBinding { get; private init; }
+    internal (string Previous, string Overview)? LegacyBinding { get; private init; }
 
     private string IdentitySummary { get; } = FormattableString.Invariant(
         $"{Instrument.Symbol} · ID {Source.InstrumentId} · {(Instrument.ContractMonth is { } maturity ? maturity.ToString("yyyy-MM") : "contract year unresolved")} · M5\n{FormatCoverage(CoverageStart, ExclusiveEnd, LastIndexedRecord)}\n{Source.Provider} · {Source.Schema} · {Source.SourceName}");
@@ -58,7 +58,7 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         else selected = await Dispatcher.UIThread.InvokeAsync(() => choose(contracts));
         if (selected is null) return null;
         stop.ThrowIfCancellationRequested();
-        var identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop);
+        InstrumentIdentity identity;
         RecordedDay? day = null;
         IReadOnlyList<TimeBarInterval> bars;
         Instant from;
@@ -72,6 +72,8 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
             var cache = new RecordedDayCache(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "TauTick", "RecordedDays"));
             var (recording, _) = await cache.OpenRecordingAsync(input, selected.Symbol, stop, selected.Id).ConfigureAwait(false);
+            identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
+                FuturesContract.RecordingWindow(first, end, recording));
             day = recording.Day;
             from = DbnTime.ToInstant(first);
             exclusiveEnd = end is { } until ? DbnTime.ToInstant(until) : null;
@@ -91,6 +93,8 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         else
         {
             var minutes = csv[Array.IndexOf(contracts, selected)];
+            identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
+                new Interval(Instant.FromDateTimeOffset(minutes.Coverage.StartUtc), Instant.FromDateTimeOffset(minutes.Coverage.EndUtc)));
             bars = FiveMinuteBars.FromMinutes(minutes);
             var fileStart = csv.Min(data => data.Coverage.StartUtc);
             var fileEnd = csv.Max(data => data.Coverage.EndUtc);
@@ -104,6 +108,14 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         }
         var priced = bars.Select(b => b.Values).OfType<Bar>().ToArray();
         var overview = priced.Length == 0 ? null : new BarDataset(identity, source, priced);
+        if (overview is not null && expected is { Symbol: not null, InstrumentId: not null } &&
+            verifiedYear is null && identity.ContractMonth.HasValue &&
+            FuturesContract.TryResolve(selected.Symbol, null, out var previous) && previous.ContractMonth is null)
+        {
+            // The saved input's bytes and selected contract were verified, but
+            // an older overview could not disambiguate this symbol's decade.
+            legacy = ChartStudies.Fingerprint(overview, stop, previous);
+        }
         return new(identity, source, extent, from, exclusiveEnd, lastIndexedRecord, bars, overview, day)
         {
             LegacyBinding = legacy is null ? null : (legacy, ChartStudies.Fingerprint(overview!, stop))

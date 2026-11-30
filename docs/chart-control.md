@@ -82,13 +82,14 @@ Navigation results and the historical renderer evidence are recorded separately 
   on that interval; missing intervals remain gaps. Time-axis ticks denote exact
   UTC instants, not ordinal bar indices. Neither data nor timeframe is changed.
 - Rising bodies/wicks are green, falling ones red, and doji gold. Bodies connect
-  open and close; wicks connect high and low. Body width is 70% of interval width,
-  capped at 24 logical pixels, with a one-device-pixel minimum. At dense scales
-  subpixel intervals inevitably overlap; this is drawing, not aggregation.
+  open and close. Wicks connect high and low. Body width is 70% of the projected
+  interval at every horizontal zoom, with a one-device-pixel minimum. At 40 and
+  100 logical pixels per interval, bodies are 28 and 70 pixels wide. At dense
+  scales a single device pixel can cover several intervals.
 - Minimum-height bodies, including flat doji, cover one complete device pixel.
   This shifts their center by less than one device pixel. Other geometry retains
-  continuous coordinates. Flat datasets have one price tick at the actual price
-  and a centered candle; there is no invented price range in the model.
+  continuous coordinates. A flat dataset centers its candle and shows its single
+  price label when the price lies on the instrument lattice or the tick is unknown.
 - `ChartViewport`, `ChartCoordinates`, and binary visible-range lookup are separate
   from drawing and contain no Avalonia types. Prices remain `decimal`; differences
   are calculated before conversion to drawing coordinates, preserving small price
@@ -101,8 +102,16 @@ Navigation results and the historical renderer evidence are recorded separately 
   An unchanged redraw reuses the layout, brushes and pens. A single control draws
   the content; no bar gets a UI control or per-frame dataset copy. There is no
   continuous animation loop.
-- Prices use 1/2/5-step ticks; dates and time precision adapt to the time span
-  and each tick's actual timestamp, including unaligned fallback ticks.
+- Known instrument ticks anchor regular grid levels to zero. The chart chooses
+  1, 2 or 5 ticks times a power of ten from the plot height and shaped label height.
+  Quarter-point labels keep two decimal places (7350.00, 7350.25, 7350.50).
+  At large offsets the spacing also respects the finest decimal quantum that
+  can represent prices across the view. At a scale finer than one tick, only
+  lattice levels inside the range appear. When a short plot falls between two
+  coarse levels, it can still show one in-range label from a finer spacing.
+  Unknown ticks use generic decimal 1/2/5 spacing. An unpriced chart has a time axis only.
+  Price spacing affects labels and grid lines. OHLC and inspection retain the source precision.
+- Dates and time precision adapt to the time span and each tick's actual timestamp, including unaligned fallback ticks.
   The price gutter is sized from the fitted data so price gestures preserve candle X positions. Overlapping time
   labels are omitted. Candles/grid are clipped to the plot; everything is clipped
   to the control. Layout remains in logical pixels while minimum strokes track DPI.
@@ -171,6 +180,30 @@ identity remains unchanged. These synthetic routed events are a software-work
 measurement, separate from native OS input checks.
 Use separate `--artifacts-path` directories for Windows and WSL builds of the same
 checkout; do not share platform build outputs. No real market files are needed.
+
+## Tick spacing and candle width validation — 2026-11-30
+
+On Ubuntu 24.04.5 x64, the TAU-26 working tree based on `2793954` ran under
+X11/Xvfb with separate profiles at Avalonia scales 1 and 2. Native mouse input
+exercised the price axis, wheel, time axis and diagonal plot pan in both hosts.
+
+- **Workspace.** An invented ESZ6 minute CSV produced 47 priced M5 intervals,
+  including doji, and one empty interval. The fitted axis showed 7350.00
+  through 7351.00 in 0.25 steps. Compressing the price scale produced 1.25
+  steps, and Fit restored 0.25. Measured solid body widths in logical pixels
+  were 16 at Fit, 39–39.5 after five wheel steps and 73 after a time-axis
+  drag. The missing interval stayed empty and edge candles clipped to the plot.
+- **Definition changes.** An invented ESZ3 minute CSV with a 0.50 opening
+  increment showed half-point labels. Adding a variable-tick definition during
+  the recording changed the fitted axis to generic 0.1-point spacing. At each
+  display scale, the price-axis captures matched pixel for pixel before and
+  after appending 64 invalid bytes to the update file.
+- **Shared chart host.** The four-bar Cases fixture declared a 0.25 tick. The
+  price-axis stretch changed spacing from 0.50 to 0.25 while preserving body
+  widths and UTC limits. The wheel and time-axis drag widened a 135-pixel body
+  to 161–161.5 and then 278–278.5 logical pixels with the manual price limits
+  retained. Captures at both scales showed separate bodies, wicks and doji.
+- **Windows.** Native input and rendering for this change await a Windows run.
 
 ## Axis navigation validation — 2026-11-30
 

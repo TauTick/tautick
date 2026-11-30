@@ -1,3 +1,4 @@
+using System.Numerics;
 using TauTick.MarketData;
 
 namespace TauTick.Charting;
@@ -59,32 +60,93 @@ internal sealed record ChartViewport
 
 internal static class PriceTicks
 {
-    public static IReadOnlyList<decimal> Create(ChartViewport viewport, int intervals)
+    public static IReadOnlyList<decimal> Create(ChartViewport viewport, int intervals, decimal? tickSize = null)
     {
-        if (viewport.Low == viewport.High) return [viewport.Low];
-        var raw = viewport.PriceSpan / intervals;
-        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(raw)));
-        var fraction = raw / magnitude;
-        var nice = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * magnitude;
-        if (nice >= (double)decimal.MaxValue) return [viewport.Low, 0, viewport.High];
-        var step = Math.Max(0.0000000000000000000000000001m, (decimal)nice);
-        var ticks = new List<decimal>();
-        try
+        ArgumentOutOfRangeException.ThrowIfLessThan(intervals, 1);
+        if (tickSize is <= 0) throw new ArgumentOutOfRangeException(nameof(tickSize));
+        if (tickSize is null && viewport.Low == viewport.High) return [viewport.Low];
+        // Use exact integer units for the lattice. Both a range across the two
+        // decimal extrema and the tick index at a large offset can overflow decimal.
+        var tick = tickSize ?? 0.0000000000000000000000000001m;
+        byte scale = Math.Max(tick.Scale, Math.Max(viewport.Low.Scale, viewport.High.Scale));
+        var low = Units(viewport.Low, scale);
+        var high = Units(viewport.High, scale);
+        var span = high - low;
+        // Find the finest decimal quantum representable across the viewport.
+        // At decimal.MaxValue a quarter-tick axis must advance in whole units.
+        var magnitude = BigInteger.Max(BigInteger.Abs(low), BigInteger.Abs(high));
+        var quantum = BigInteger.One;
+        byte priceScale = scale;
+        while (magnitude > MaxCoefficient * quantum)
         {
-            // Modulo avoids overflowing low / step for a tiny range at a large price offset.
-            var remainder = viewport.Low % step;
-            var value = viewport.Low - remainder;
-            if (remainder > 0) value += step;
-            while (value <= viewport.High)
+            quantum *= 10;
+            priceScale--;
+        }
+        var increment = Units(tick, scale);
+        var commonStep = CommonStep(increment, quantum);
+        var previousStep = commonStep;
+        for (var decade = commonStep; ; decade *= 10)
+        {
+            foreach (int multiple in Multiples)
             {
-                ticks.Add(value);
-                var next = value + step;
-                if (next <= value) break; // Decimal may round a sub-unit step at its largest magnitudes.
-                value = next;
+                var step = decade * multiple;
+                if (step * intervals < span)
+                {
+                    previousStep = step;
+                    continue;
+                }
+                var first = FirstLevel(low, step);
+                if (first > high)
+                {
+                    // A compact plot can straddle two coarse levels. Keep one
+                    // aligned label from the preceding spacing when it fits.
+                    var single = FirstLevel(low, previousStep);
+                    if (single <= high) return [Price(single / quantum, priceScale)];
+                    // A narrow range may cross a decimal precision boundary.
+                    // Try its finer representable portion before leaving it blank.
+                    while (quantum > 1)
+                    {
+                        quantum /= 10;
+                        priceScale++;
+                        var limit = MaxCoefficient * quantum;
+                        single = FirstLevel(BigInteger.Max(low, -limit), CommonStep(increment, quantum));
+                        if (single <= BigInteger.Min(high, limit)) return [Price(single / quantum, priceScale)];
+                    }
+                    return [];
+                }
+                var levels = new List<decimal>();
+                for (var value = first; value <= high; value += step)
+                    levels.Add(Price(value / quantum, priceScale));
+                return levels;
             }
         }
-        catch (OverflowException) { /* No further representable tick. */ }
-        return ticks.Count > 0 ? ticks : [viewport.Low, viewport.High];
+    }
+
+    private static BigInteger CommonStep(BigInteger increment, BigInteger quantum) =>
+        increment / BigInteger.GreatestCommonDivisor(increment, quantum) * quantum;
+
+    private static BigInteger FirstLevel(BigInteger low, BigInteger step)
+    {
+        var remainder = low % step;
+        return low + (remainder > 0 ? step - remainder : -remainder);
+    }
+
+    private static readonly int[] Multiples = [1, 2, 5];
+    private static readonly BigInteger MaxCoefficient = new(decimal.MaxValue);
+
+    private static BigInteger Units(decimal price, byte scale)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(price, bits);
+        var coefficient = new decimal(bits[0], bits[1], bits[2], price < 0, 0);
+        return new BigInteger(coefficient) * BigInteger.Pow(10, scale - price.Scale);
+    }
+
+    private static decimal Price(BigInteger units, byte scale)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits((decimal)BigInteger.Abs(units), bits);
+        return new decimal(bits[0], bits[1], bits[2], units.Sign < 0, scale);
     }
 }
 

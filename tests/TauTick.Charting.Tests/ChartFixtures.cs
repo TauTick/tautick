@@ -16,11 +16,12 @@ internal static class ChartFixtures
             new DataSourceIdentity("Synthetic", "Invented chart fixtures", "ohlcv", "chart-validation"), bars);
     }
 
-    public static BarDataset Cases() => Dataset(
+    public static BarDataset Cases() => new(new("SYN", "Synthetic", InstrumentKind.GenericSymbol, tickSize: 0.25m),
+        new DataSourceIdentity("Synthetic", "Invented chart fixtures", "ohlcv", "chart-validation"), [
         new(Start, Minute, 100, 105, 98, 103, 12),
         new(Start.AddMinutes(1), Minute, 103, 104, 97, 99, 14),
         new(Start.AddMinutes(2), Minute, 100, 102, 98, 100, 9),
-        new(Start.AddMinutes(4), Minute, 100, 100, 100, 100, 0));
+        new(Start.AddMinutes(4), Minute, 100, 100, 100, 100, 0)]);
 
     public static BarDataset Unaligned() => Dataset(new Bar(Start.AddTicks(150000001),
         TimeSpan.FromSeconds(61), 100, 101, 99, 100, 0));

@@ -6,12 +6,16 @@ using TauTick.MarketData;
 namespace TauTick.Adapters.Databento;
 
 /// <summary>End of observed file indexing is independent of the chosen contract’s published exchange time.</summary>
-public sealed record CachedRecording(RecordedDay Day, ulong? LastFileIndexNanoseconds);
+public sealed record CachedRecording(RecordedDay Day, ulong? LastFileIndexNanoseconds)
+{
+    public ulong? FirstFileIndexNanoseconds { get; init; }
+    public bool AllRecordsIndexed { get; init; }
+}
 
 public sealed class RecordedDayCache(string directory)
 {
-    // Change when bar rules, coverage or the replay-boundary calculation changes.
-    public const int CalculationVersion = 5;
+    // Includes file-index completeness for point-in-time instrument definitions.
+    public const int CalculationVersion = 6;
 
     public async Task<(RecordedDay Day, bool CacheHit)> OpenAsync(Stream input, string? symbol, CancellationToken stop, uint? instrumentId = null)
     {
@@ -55,7 +59,11 @@ public sealed class RecordedDayCache(string directory)
         stop.ThrowIfCancellationRequested();
         var reader = new DatabentoMboReader(input, symbol, cancellation: stop, instrumentId: instrumentId);
         var imported = RecordedDay.Import(reader, reader.DayStartUtc, revision, stop);
-        var entry = new CachedRecording(imported, reader.LastFileIndexNanoseconds);
+        var entry = new CachedRecording(imported, reader.LastFileIndexNanoseconds)
+        {
+            FirstFileIndexNanoseconds = reader.FirstFileIndexNanoseconds,
+            AllRecordsIndexed = reader.AllRecordsIndexed
+        };
         path = reader.HasSingleContract ? singleContract : named!;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

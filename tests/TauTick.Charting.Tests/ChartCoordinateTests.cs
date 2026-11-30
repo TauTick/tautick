@@ -77,6 +77,56 @@ public sealed class ChartCoordinateTests
         Assert.Equal(0.5, adjacent.PriceFraction(decimal.MaxValue - 1));
     }
 
+    [Theory]
+    [InlineData("0.25", "7350.03")]
+    [InlineData("0.01", "-10.006")]
+    [InlineData("0.5", "70000000000000000000000000.03")]
+    public void InstrumentGridAdaptsToSpanAndStaysAnchoredAcrossPans(string tickText, string offsetText)
+    {
+        var tick = decimal.Parse(tickText, System.Globalization.CultureInfo.InvariantCulture);
+        var offset = decimal.Parse(offsetText, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var shift in new[] { 0m, tick / 2, -tick / 2 })
+        foreach (var (span, expectedStep) in new[] { (4 * tick, tick), (16 * tick, 5 * tick), (4 * tick, tick) })
+        {
+            var low = offset + shift;
+            var grid = PriceTicks.Create(new(0, 1, low, low + span), 4, tick);
+            Assert.InRange(grid.Count, 3, 5);
+            Assert.All(grid, price => Assert.Equal(0, price % tick));
+            Assert.All(grid.Zip(grid.Skip(1)), pair => Assert.Equal(expectedStep, pair.Second - pair.First));
+        }
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    [InlineData(15)]
+    public void FractionalTicksAtDecimalExtremaUseTheRepresentableLattice(int intervals)
+    {
+        var max = decimal.MaxValue;
+        Assert.Equal([max - 3, max - 2, max - 1],
+            PriceTicks.Create(new(0, 1, max - 3, max - 1), intervals, 0.25m));
+        Assert.Equal([-max + 1, -max + 2, -max + 3],
+            PriceTicks.Create(new(0, 1, -max + 1, -max + 3), intervals, 0.25m));
+    }
+
+    [Fact]
+    public void NarrowViewCrossingAPrecisionBoundaryRetainsItsRepresentableTick()
+    {
+        const decimal lastTenth = 7922816251426433759354395033.5m;
+        Assert.Equal([lastTenth], PriceTicks.Create(new(0, 1, lastTenth, decimal.Ceiling(lastTenth)), 4, 0.3m));
+    }
+
+    [Fact]
+    public void SubTickViewportOnlyShowsActualLatticeLevels()
+    {
+        Assert.Empty(PriceTicks.Create(new(0, 1, 100.05m, 100.10m), 8, 0.25m));
+        Assert.Equal([100.25m], PriceTicks.Create(new(0, 1, 100.24m, 100.26m), 8, 0.25m));
+        Assert.Equal([-1.5m], PriceTicks.Create(new(0, 1, -1.5m, -1.5m), 8, 0.5m));
+        var extreme = PriceTicks.Create(new(0, 1, decimal.MinValue, decimal.MaxValue), 10, 0.03m);
+        Assert.InRange(extreme.Count, 1, 11);
+        Assert.All(extreme, price => Assert.Equal(0m, price % 0.03m));
+    }
+
     private sealed class CountingBars(IReadOnlyList<Bar> bars) : IReadOnlyList<Bar>
     {
         public int Reads { get; private set; }

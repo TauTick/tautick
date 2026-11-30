@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs" Link="SyntheticMboFile.cs" />
     <ProjectReference Include="../../src/TauTick.ReplayInspector/TauTick.ReplayInspector.csproj" />
     <ProjectReference Include="../../src/TauTick.Replay/TauTick.Replay.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" />
