@@ -85,6 +85,23 @@ public sealed class ChartNavigationTests
     }
 
     [Fact]
+    public void PriceNavigationPreservesDecimalsAtLargeOffsetsAndHandlesExtremeSpans()
+    {
+        var view = new ChartViewport(10, 20, decimal.MaxValue - 30, decimal.MaxValue - 10);
+        var scaled = ChartNavigation.ScalePrice(view, 0.5);
+        Assert.Equal(new ChartPriceRange(decimal.MaxValue - 25, decimal.MaxValue - 15), scaled.ManualPriceRange);
+        var panned = ChartNavigation.PanPrice(scaled, 5);
+        Assert.Equal(new ChartPriceRange(decimal.MaxValue - 10, decimal.MaxValue), panned.ManualPriceRange);
+        var tiny = new ChartViewport(10, 20, 1m, 1.0000000000000000000000000001m);
+        var smallest = ChartNavigation.ScalePrice(tiny, 0.125);
+        Assert.True(smallest.Low < smallest.High);
+        var whole = new ChartViewport(10, 20, decimal.MinValue, decimal.MaxValue);
+        var inner = ChartNavigation.ScalePrice(whole, 0.5);
+        Assert.True(inner.High < whole.High && inner.Low > whole.Low && inner.High == -inner.Low);
+        Assert.Equal((10L, 20L), (inner.StartTicks, inner.EndTicks));
+    }
+
+    [Fact]
     public void InspectionUsesHalfOpenBoundariesAndGapsIncludingCalendarExtremes()
     {
         foreach (var start in new[] { ChartFixtures.Start, DateTimeOffset.MinValue, DateTimeOffset.MaxValue.AddTicks(-50) })

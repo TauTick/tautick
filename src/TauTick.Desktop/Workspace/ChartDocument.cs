@@ -67,6 +67,7 @@ public sealed partial class ChartDocument : IChartDocument
     private Task<RecordedContract?> ChooseContract(IReadOnlyList<RecordedContract> contracts, CancellationToken stop) => WindowOwner?.Invoke() is { } window ? ContractPicker.Choose(window, contracts, stop)
             : throw new InvalidOperationException("Contract selection requires a chart window.");
     public ChartTimeRange? VisibleTimeRange => _range;
+    internal ChartPriceRange? ManualPriceRange { get; private set; }
     public bool IsClosed => Session.IsClosed;
     public bool IsRestoring { get; private set; }
     public CsvViewerSession Session { get; }
@@ -92,10 +93,13 @@ public sealed partial class ChartDocument : IChartDocument
 
     internal void SurfaceCreated(BarChart chart) => LatestChart = chart;
 
-    internal void SetVisibleTimeRange(ChartTimeRange? range)
+    internal void SetVisibleTimeRange(ChartTimeRange? range) => SetViewport(range, ManualPriceRange);
+
+    internal void SetViewport(ChartTimeRange? range, ChartPriceRange? price)
     {
         VerifyAccess();
-        if (IsClosed || Equals(_range, range)) return;
+        if (IsClosed || (Equals(_range, range) && ManualPriceRange == price)) return;
+        ManualPriceRange = price;
         _range = range;
         Changed?.Invoke();
     }
@@ -104,7 +108,7 @@ public sealed partial class ChartDocument : IChartDocument
     {
         VerifyAccess();
         if (IsClosed || Extent is not { } extent) return;
-        SetVisibleTimeRange(extent);
+        SetViewport(extent, null);
         FitRequested?.Invoke();
     }
 
@@ -145,7 +149,7 @@ public sealed partial class ChartDocument : IChartDocument
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
             Session.InputReference ?? _unresolvedInput, _range,
-            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal));
+            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange);
     }
 
     internal void PrepareRestore(ChartState state)
@@ -161,6 +165,7 @@ public sealed partial class ChartDocument : IChartDocument
         _unresolvedInput = state.Input;
         _restoreYear = _unresolvedYear = state.InputContractYear;
         _range = state.TimeRange;
+        ManualPriceRange = state.ManualPriceRange;
         Changed?.Invoke();
     }
 
@@ -185,6 +190,11 @@ public sealed partial class ChartDocument : IChartDocument
                 && range.EndUtcTicks <= extent.EndUtcTicks && range.EndUtcTicks > range.StartUtcTicks
                 && range.EndUtcTicks - range.StartUtcTicks >= (Session.Dataset?.Interval ?? FiveMinuteBars.Width).Ticks) _range = range;
             else if (state.TimeRange is not null) Notice = "The saved viewport was invalid; the verified data was fitted.";
+            if (state.ManualPriceRange is { } price)
+            {
+                if (price.High > price.Low) ManualPriceRange = price;
+                else Notice = "The saved price range was invalid; automatic price fitting resumed.";
+            }
         }
         // Keep unresolved reference/year/range for a future restart instead of forgetting missing data.
         _restoreYear = null;
@@ -203,6 +213,7 @@ public sealed partial class ChartDocument : IChartDocument
         IsRestoring = false;
         _accepted = null;
         _range = null;
+        ManualPriceRange = null;
         _unresolvedInput = null;
         LatestChart.ClearDataset();
         Changed?.Invoke();
@@ -235,6 +246,7 @@ public sealed partial class ChartDocument : IChartDocument
             _unresolvedInput = null;
             _unresolvedYear = null;
             _range = Extent;
+            ManualPriceRange = null;
             DatasetChanged?.Invoke();
         }
         Changed?.Invoke();

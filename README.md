@@ -41,7 +41,7 @@ Linux Bash:
 bash ./run.sh
 ```
 
-Download the public minute CSV outside the checkout. Choose **Open Databento file…** on the first chart and select the CSV. The 960 supplied minutes form 192 five-minute candles. For event replay, open a daily MBO recording, choose **Select range**, click its first and last candles, then choose **Play**. Hover to inspect a candle, drag to pan, use the wheel to zoom and choose **Fit** to return to the full range. [Sample download and verification](docs/sample-data/README.md#download-the-bars-locally)
+Download the public minute CSV outside the checkout. Choose **Open Databento file…** on the first chart and select the CSV. The 960 supplied minutes form 192 five-minute candles. For event replay, open a daily MBO recording, choose **Select range**, click its first and last candles, then choose **Play**. Hover to inspect a candle. Drag the price labels to stretch its height, wheel to zoom around its time, or drag the plot to pan. Choose **Fit** to return to the full overview. [Sample download and verification](docs/sample-data/README.md#download-the-bars-locally)
 
 ## Explore the project
 

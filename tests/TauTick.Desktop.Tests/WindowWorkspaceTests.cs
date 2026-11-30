@@ -71,7 +71,7 @@ public sealed partial class WorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task RepeatedTabSwitchesPresentBothDockLayoutsAndPreserveTheirDatasets()
+    public async Task RepeatedTabSwitchesRestoreEachChartDatasetAndIndependentPriceView()
     {
         var window = new MainWindow(picker: new TextPicker(Csv));
         window.Show();
@@ -81,9 +81,14 @@ public sealed partial class WorkspaceTests
             var owner = window.Controller;
             var first = owner.SelectedTab!;
             await owner.InitialChart.Session.OpenAsync();
+            var firstPrice = new ChartPriceRange(80, 120);
+            Assert.True(owner.InitialChart.LatestChart.TryRestorePriceRange(firstPrice));
             var second = owner.AddTab(window.Model);
             var other = owner.AddChart(second, picker: new TextPicker(Csv.Replace("ESZ5", "NQH2027")));
             await other.Session.OpenAsync();
+            await WorkspaceTestUi.Ready(window);
+            var secondPrice = new ChartPriceRange(150, 170);
+            Assert.True(other.LatestChart.TryRestorePriceRange(secondPrice));
             foreach (var tab in new[] { first, second, first, second })
             {
                 window.UpdateLayout();
@@ -95,7 +100,9 @@ public sealed partial class WorkspaceTests
                 var chart = tab.Charts.Values.Single();
                 Assert.Same(chart, owner.ActiveChart);
                 Assert.NotNull(chart.Dataset);
-                Assert.Same(chart.Dataset, window.GetVisualDescendants().OfType<BarChart>().Single().Dataset);
+                var surface = window.GetVisualDescendants().OfType<BarChart>().Single();
+                Assert.Same(chart.Dataset, surface.Dataset);
+                Assert.Equal(tab == first ? firstPrice : secondPrice, surface.ManualPriceRange);
             }
         }
         finally { window.Controller.Close(); window.Close(); }
@@ -260,7 +267,7 @@ public sealed partial class WorkspaceTests
             owner.Rename(tab, "Research"); owner.Name = "Named research";
             first.ContractYearText = "2025"; await first.Session.OpenAsync(); first.RegisterSettings(new Settings());
             var range = new ChartTimeRange(first.Dataset!.Bars[1].StartUtc.Ticks, first.Dataset.Bars[1].EndUtc.Ticks);
-            first.SetVisibleTimeRange(range);
+            first.SetViewport(range, new(35.1m, 61.75m));
             var second = owner.AddChart(tab); owner.SplitChart(tab, second.Id, true);
             ((IDockable)tab.Views[first.Id].Owner!).Proportion = .35;
             ((IDockable)tab.Views[second.Id].Owner!).Proportion = .65;
@@ -274,6 +281,7 @@ public sealed partial class WorkspaceTests
             Assert.Equal(2, owner.Windows.Count); Assert.Equal(2, owner.Windows[1].Tabs.Count);
             Assert.Equal(empty.Id, owner.Windows[1].Tabs[1].Id); Assert.Empty(owner.Windows[1].Tabs[1].Charts);
             var restored = (ChartDocument)owner.Charts.Single(c => c.Id == first.Id);
+            Assert.Equal(new ChartPriceRange(35.1m, 61.75m), restored.ManualPriceRange);
             Assert.Equal(range, restored.VisibleTimeRange); Assert.Equal("2025", restored.ContractYearText);
             Assert.Equal(saved.Windows[1].Tabs[0].Charts[0].Input, restored.Session.InputReference);
             var settings = new Settings(); restored.RegisterSettings(settings);

@@ -3,7 +3,7 @@ using TauTick.MarketData;
 
 namespace TauTick.Charting;
 
-/// <summary>Bounded time navigation; prices and the immutable bar intervals are unchanged.</summary>
+/// <summary>Viewport transformations in relative UTC ticks and decimal prices.</summary>
 internal static class ChartNavigation
 {
     public static ChartViewport Zoom(ChartViewport viewport, ChartViewport bounds, TimeSpan interval, double fraction, double factor)
@@ -30,12 +30,67 @@ internal static class ChartNavigation
         return Range(viewport, bounds, start, Math.Min(span, coverage));
     }
 
+    // A flat snapshot has no market range. Start manual navigation with one display unit.
+    private static ChartPriceRange MovablePrices(ChartViewport view)
+    {
+        if (view.Low < view.High) return new(view.Low, view.High);
+        var price = view.Low;
+        if (price == decimal.MaxValue) return new(price - 1, price);
+        if (price == decimal.MinValue) return new(price, price + 1);
+        var low = price - 0.5m;
+        var high = price + 0.5m;
+        return low < high ? new(low, high) : new(price - 1, price + 1);
+    }
+
+    public static ChartViewport ScalePrice(ChartViewport view, double factor)
+    {
+        if (!double.IsFinite(factor) || factor <= 0 || factor == 1) return view;
+        var range = MovablePrices(view);
+        var scale = (decimal)Math.Clamp(factor, 1.0 / 1024, 1024);
+        decimal low, high;
+        do
+        {
+            var growth = (scale - 1) / 2;
+            low = Offset(range.Low, range, -growth);
+            high = Offset(range.High, range, growth);
+            // At decimal resolution, back off until the two grid bounds are distinct.
+            scale = Math.Min(1, scale * 2);
+        } while (low == high);
+        return view.Low == low && view.High == high ? view : new(view.StartTicks, view.EndTicks, low, high, true);
+    }
+
+    public static ChartViewport PanPrice(ChartViewport view, double fraction)
+    {
+        if (!double.IsFinite(fraction) || fraction == 0) return view;
+        var range = MovablePrices(view);
+        var shift = (decimal)Math.Clamp(fraction, -1e20, 1e20);
+        var low = Offset(range.Low, range, shift);
+        var high = Offset(range.High, range, shift);
+        if (high == decimal.MaxValue) low = Offset(high, range, -1);
+        if (low == decimal.MinValue) high = Offset(low, range, 1);
+        return high <= low || (view.Low == low && view.High == high) ? view
+            : new(view.StartTicks, view.EndTicks, low, high, true);
+    }
+
+    private static decimal Offset(decimal origin, ChartPriceRange range, decimal spans)
+    {
+        try { return origin + (range.High - range.Low) * spans; }
+        catch (OverflowException)
+        {
+            // Opposite decimal extremes can span more than decimal.MaxValue.
+            var result = (double)origin + ((double)range.High - (double)range.Low) * (double)spans;
+            if (result >= (double)decimal.MaxValue) return decimal.MaxValue;
+            if (result <= (double)decimal.MinValue) return decimal.MinValue;
+            return (decimal)result;
+        }
+    }
+
     private static ChartViewport Range(ChartViewport viewport, ChartViewport bounds, decimal start, long span)
     {
         var first = (long)Math.Clamp(decimal.Round(start), bounds.StartTicks,
             bounds.EndTicks - span);
         return first == viewport.StartTicks && first + span == viewport.EndTicks ? viewport
-            : new(first, first + span, viewport.Low, viewport.High);
+            : viewport.WithTime(first, first + span);
     }
 }
 

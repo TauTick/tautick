@@ -35,6 +35,7 @@ internal static class NativeInputTrace
             size = new[] { chart.Bounds.Width, chart.Bounds.Height },
             plot = layout is null ? null : new[] { layout.Plot.X, layout.Plot.Y, layout.Plot.Width, layout.Plot.Height },
             start = chart.Viewport?.StartTicks, end = chart.Viewport?.EndTicks,
+            low = chart.Viewport?.Low, high = chart.Viewport?.High, manualPrice = chart.ManualPriceRange.HasValue,
             loaded = chart.Dataset?.Bars.Count, visible = layout?.Visible.Count,
             layout = layout is null ? 0 : RuntimeHelpers.GetHashCode(layout),
             dragging = chart.IsDragging, inspection = chart.InspectionReadout,

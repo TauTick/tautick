@@ -1,4 +1,7 @@
 using System.Text;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
 using System.Text.Json;
 using TauTick.Studies;
 using Avalonia.Headless.XUnit;
@@ -37,6 +40,9 @@ public sealed class WorkspaceReplayTests
         var picker = new LocalPicker(path);
         var document = new ChartDocument(Guid.NewGuid(), picker: picker);
         var independent = new ChartDocument(Guid.NewGuid());
+        var view = new ChartView(document);
+        var window = new Window { Width = 1000, Height = 750, Content = view };
+        window.Show();
         try
         {
             await document.Session.OpenAsync();
@@ -86,10 +92,33 @@ public sealed class WorkspaceReplayTests
             document.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(AnchorUtcTicks: Start.Ticks)), new(), true);
             await document.Studies.Pending;
             Assert.Equal(StudyStatus.Ready, study.Status);
+            window.UpdateLayout();
+            var chart = view.Chart;
+            var plot = chart.PreparedLayout!.Plot;
+            var priceAxis = chart.TranslatePoint(new(plot.Right + 8, plot.Center.Y), window)!.Value;
+            window.MouseDown(priceAxis, MouseButton.Left);
+            window.MouseMove(priceAxis + new Vector(0, -60), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(priceAxis + new Vector(0, -60), MouseButton.Left);
+            var manual = chart.ManualPriceRange;
+            Assert.NotNull(manual);
+            Assert.Equal(range, document.Selection);
             document.Play();
             await Until(() => document.Frame?.Cursor?.Record == 3);
             document.Pause();
             var first = document.Frame!;
+            Assert.Equal(manual, chart.ManualPriceRange);
+            var barsBefore = first.Dataset!.Bars.ToArray();
+            window.UpdateLayout();
+            var center = chart.TranslatePoint(chart.PreparedLayout!.Plot.Center, window)!.Value;
+            window.MouseWheel(center, new(0, 2), RawInputModifiers.Control);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseMove(center + new Vector(20, 30), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(center + new Vector(20, 30), MouseButton.Left);
+            var shifted = chart.ManualPriceRange;
+            Assert.NotEqual(manual, shifted);
+            Assert.Equal(first.Cursor, document.Frame!.Cursor);
+            Assert.Equal(barsBefore, chart.Dataset!.Bars);
+            Assert.Equal(range, document.Selection);
             await document.Studies.Pending;
             Assert.Equal(StudyStatus.WaitingForData, study.Status);
             Assert.Empty(document.Studies.Visuals);
@@ -109,6 +138,8 @@ public sealed class WorkspaceReplayTests
             Assert.Contains("unavailable", anchor.SelectedItem!.ToString());
             document.Play();
             await Until(() => document.Frame?.Cursor?.Record == 5);
+            Assert.Equal(shifted, chart.ManualPriceRange);
+            Assert.Equal(document.Frame!.Dataset!.Bars, chart.Dataset!.Bars);
             await document.Studies.Pending;
             Assert.Equal(StudyStatus.Ready, study.Status);
             Assert.Equal(100, Assert.IsType<VwapResult>(study.Result).Values[^1]);
@@ -139,7 +170,7 @@ public sealed class WorkspaceReplayTests
                 Assert.Equal(new BookLevel(99_000_000_000, 4), actual.Bid);
             }
         }
-        finally { independent.Close(); document.Close(); directory.Delete(true); }
+        finally { window.Close(); independent.Close(); document.Close(); directory.Delete(true); }
     }
 
     [AvaloniaFact]

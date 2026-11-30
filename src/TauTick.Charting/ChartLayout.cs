@@ -51,14 +51,18 @@ internal sealed class ChartLayout
     public IPen FallingPen { get; }
     public IPen DojiPen { get; }
 
-    public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling)
+    public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling, ChartViewport? fitted = null)
     {
         if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width < 120 || size.Height < 100)
             return null;
         var count = Math.Clamp((int)(size.Height / 72), 2, 8);
         var values = (dataset is null ? [] : PriceTicks.Create(viewport, count))
             .Select(price => (Price: price, Text: ChartPalette.Text(price.ToString("G29", CultureInfo.InvariantCulture)))).ToArray();
-        var gutter = values.Length == 0 ? 64 : Math.Max(64, values.Max(value => value.Text.Width) + 18);
+        // Size the axis from the fitted data so changing price limits never moves a candle in time.
+        fitted ??= viewport;
+        double LabelWidth(decimal price) => ChartPalette.Text(price.ToString("G29", CultureInfo.InvariantCulture)).Width;
+        var gutter = dataset is null ? 80 : Math.Max(80, Math.Max(LabelWidth(fitted.Low), LabelWidth(fitted.High)) + 32);
+        foreach (var value in values) value.Text.MaxTextWidth = gutter - 10;
         var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 66);
         if (plot.Width < 70) return null;
         var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
