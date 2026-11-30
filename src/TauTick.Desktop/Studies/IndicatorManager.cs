@@ -23,7 +23,7 @@ internal sealed class IndicatorManager : Window
     private object? _editorSource;
     private ComboBox? _anchorEditor;
     private IReadOnlyList<Bar> _anchorBars = [];
-    private object? Source => (object?)_document.Session.Source ?? _document.Session.Dataset;
+    private object? Source => (object?)_document.Source ?? _document.Session.Dataset;
     public IndicatorManager(ChartDocument document)
     {
         _document = document;

@@ -2,7 +2,7 @@ namespace TauTick.MarketData;
 
 /// <summary>Incremental exchange-time buckets for the forward-only inspector. A late
 /// record can revisit any bucket. Only a completed event publishes a new observation.</summary>
-internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong to = ulong.MaxValue)
+internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong to = ulong.MaxValue, bool footprints = false)
 {
     private readonly ulong width = checked((ulong)interval.Ticks * 100);
     private readonly Dictionary<ulong, Bucket> buckets = [];
@@ -23,6 +23,15 @@ internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong
         return At(checked((ulong)(start - DateTimeOffset.UnixEpoch).Ticks * 100));
     }
 
+    public PriceLevels ReadLevels(DateTimeOffset start)
+    {
+        if (!footprints) throw new InvalidOperationException("Footprint collection is disabled.");
+        if (start.Offset != TimeSpan.Zero || start < DateTimeOffset.UnixEpoch || start.Ticks % interval.Ticks != 0)
+            throw new ArgumentException("Expected a UTC-aligned footprint interval.", nameof(start));
+        return buckets.TryGetValue(checked((ulong)(start - DateTimeOffset.UnixEpoch).Ticks * 100), out var bucket)
+            ? bucket.Levels : PriceLevels.Empty;
+    }
+
     public void Publish(ReplayPosition cursor, List<TradePrint> trades, List<TradeCoverageRange> ranges,
         ulong previousWatermark, ulong watermark)
     {
@@ -41,6 +50,7 @@ internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong
             end = Math.Max(end, End(start));
             if (!buckets.TryGetValue(start, out var bucket))
                 buckets.Add(start, bucket = new Bucket(interval));
+            if (footprints) bucket.Levels = bucket.Levels.Add(FootprintLevel.From(trade));
             bucket.Add(trade, start, previousWatermark >= End(start) ? cursor.Record : null);
         }
         foreach (var range in ranges)
@@ -74,6 +84,7 @@ internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong
 
     private sealed class Bucket(TimeSpan interval)
     {
+        public PriceLevels Levels { get; set; } = PriceLevels.Empty;
         public Bar? Values { get; private set; }
         public long? Correction { get; private set; }
         private ulong earliest, latest;

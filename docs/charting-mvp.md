@@ -4,27 +4,13 @@ The original viewer design (2026-11-06) established a native .NET/Avalonia chart
 
 ## Delivered viewer
 
-The public ESZ5 sample supplies 960 minute bars from part of a session. The viewer displays contract, timeframe and UTC coverage, preserves gaps and rejects invalid replacements. See the [sample guide](sample-data/README.md) and the dated [integration](mvp-validation.md) and [navigation](chart-control.md#navigation-validation--2026-11-07) checks. Footprint presentation and presented-frame measurements remain open.
+The public ESZ5 sample supplies 960 minute bars from part of a session. The viewer displays contract, timeframe and UTC coverage, preserves gaps and rejects invalid replacements. See the [sample guide](sample-data/README.md) and the dated [integration](mvp-validation.md) and [navigation](chart-control.md#navigation-validation--2026-11-07) checks. Presented-frame measurements remain open.
 
 ## One chart, multiple representations
 
-A bar is the underlying market summary. A candle and a footprint are representations of that bar. The proposed footprint renderer would share the candle chart's viewport, transforms, axes, crosshair and hit testing. Both representations should preserve interval selection.
+A candle and a Bid × Ask footprint represent the same bar in the desktop workspace. Both use the same time and price transforms, inspection and selection. Zoom reveals executed volume at its original prices when the rows and columns are legible. The workspace reads a UTC minute basis on demand in Overview and uses the published replay frame during playback. CSV supplies candles. [Delivered zoom rule](chart-control.md#bid--ask-footprints) · [Calculation and synthetic fixture](time-bars.md#footprint-for-one-time-bar)
 
-The intended interaction is semantic zoom:
-
-- At a compact scale, display candles.
-- When bars have enough horizontal room and price rows are readable, reveal footprint detail if the corresponding data is available.
-- Keep the same instrument, bar boundaries, timeframe, selected interval and cursor anchor across the transition. Zooming changes presentation, not the aggregation period or calculation results.
-- Use distinct entry/exit thresholds to avoid flickering between representations near the transition. Exact thresholds, vertical scaling behavior and a manual mode override remain UI decisions to validate.
-- Treat grouping several price ticks into one displayed footprint row as a separate presentation setting. Preserve the underlying per-price data and make the displayed row size clear.
-
-ATAS documents switching from candles to footprints by stretching the time scale. Its price-level scale setting is a separate form of grouping. These are interaction references, not claims about TauTick's implementation. [ATAS footprint guide](https://atas.net/blog/how-to-read-footprint/), [ATAS scale function](https://help.atas.net/en/support/solutions/articles/72000602462-scale-function).
-
-Footprints require executed volume by price within each bar, with aggressor classification for a bid/ask breakdown. Individual trades or a validated precomputed footprint can supply it; full MBO is not required. OHLCV alone cannot recover that distribution. Resting-order additions and cancellations must not be counted as executed volume. Unknown aggressor side stays explicit.
-
-The headless session supplies ascending price levels for one candle's exact UTC interval and replay cursor. The synthetic fixture gives a future renderer two rows, with two bought and three sold at 100 and one unknown at 101. [Calculation contract](time-bars.md#footprint-for-one-time-bar) · [Reusable fixture](../samples/TauTick.SyntheticData/SyntheticFootprint.cs)
-
-Availability is specific to the recording, instrument and interval. Distinguish unsupported detail, not-yet-loaded detail and incomplete coverage from known zero volume. For CSV input, the proposed interaction should keep candles visible and explain that footprint detail is unavailable. A future detail request runs outside drawing callbacks; a superseded request cannot replace the current view.
+ATAS documents automatic candle/footprint transitions and separately configurable price-level grouping. TauTick delivers exact-price Bid × Ask. Grouping, manual overrides and other footprint content remain possible extensions. [ATAS chart modes](https://help.atas.net/en/support/solutions/articles/72000602349-chart-display-modes) · [ATAS scale function](https://help.atas.net/en/support/solutions/articles/72000602462-scale-function)
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.
 
@@ -38,7 +24,7 @@ This table records the original design boundaries. The current [project graph](a
 | Source adapters | Reading provider files or connecting to a source, decoding, mapping identities and preserving source semantics | Produce supported data plus provenance, coverage and errors. Do not draw or choose chart modes. The first adapter reads Databento minute CSVs. |
 | Market calculations | Bar aggregation, footprint aggregation, VWAP and eventually order-book state | Consume market data independently of Avalonia; preserve ordering and declared calculation rules. Add each calculation when required. |
 | Chart presentation | Viewport, shared scales, visible-range lookup, hit testing and representation selection | Read prepared data. No file reads, provider calls or market-state reconstruction during drawing. |
-| Chart drawing | Candles, later footprints, axes and interaction overlays | Draw the visible prepared content through Avalonia/Skia. Keep expensive content separate from frequently changing overlays. |
+| Chart drawing | Candles, Bid × Ask footprints, axes and interaction overlays | Draw the visible prepared content through Avalonia/Skia. Keep expensive content separate from frequently changing overlays. |
 | Desktop application | Windows, commands, file selection, progress, cancellation and component wiring | Compose adapters and chart components; keep market rules out of window code. |
 
 Dependency direction: adapters and calculations depend on the market-data contracts; chart presentation consumes those contracts and prepared results; Avalonia drawing depends on chart presentation; the application wires them together. Adapters and calculation code must build and run without Avalonia.
@@ -49,7 +35,7 @@ A historical file reader and a live connection have different lifecycles. Share 
 
 For the first CSV viewer, the importer and chart needed a common contract for instrument identity, bar boundaries, coverage, errors and dataset lifetime. A small synthetic fixture let each component exercise that contract independently. The [CSV integration check](mvp-validation.md) then tested the remaining question: could the desktop publish the reader's accepted dataset to the chart and retain it after a failed replacement?
 
-The same approach can support a proposed footprint renderer with synthetic per-price volumes. Scope the check to the behavior under change. A calculation can be verified without a window. When delivering a workflow across components, exercise their handoffs in the host that delivers it. Follow the [repository verification guidance](../AGENTS.md#market-data-and-validation) and [developer verification routes](development.md#plan-whole-project-verification).
+The same approach exercises the native footprint renderer with synthetic per-price volumes. Scope the check to the behavior under change. A calculation can be verified without a window. When delivering a workflow across components, exercise their handoffs in the host that delivers it. Follow the [repository verification guidance](../AGENTS.md#market-data-and-validation) and [developer verification routes](development.md#plan-whole-project-verification).
 
 Useful contract cases include duplicate/out-of-order bars, missing intervals, partial coverage, unknown trade side, cancellation during loading, and different data availability across intervals. Start with cases applicable to the implemented capability; no placeholder implementations are required for later features.
 
@@ -70,8 +56,8 @@ MBO will require separate correctness, sustained-throughput and burst tests with
 ## Remaining proposals and acceptance
 
 - Measure presented-frame time, input latency and lifetime across repeated opens on named target machines. Use the earlier CSV and software redraw records as workload-specific baselines.
-- Validate per-price trade inputs, coverage and chart interaction before adding footprint rendering and semantic zoom. Open choices include transition thresholds, row grouping and vertical scaling.
+- The exact-price Bid × Ask renderer uses fixed thresholds. Price grouping and additional representations remain open.
 - Define session boundaries and adequate trade coverage before offering exact session VWAP. The desktop's current study uses loaded bars.
-- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. The [workspace](workspace.md#replay-an-m5-range) replays selected five-minute ranges independently per chart. Linked charts and repeatable experiments remain proposed. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
+- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. The [workspace](workspace.md#replay-a-recorded-range) replays selected UTC ranges independently per chart. Linked charts and repeatable experiments remain proposed. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
 
 Supported OS versions, future source contracts and quantitative performance targets beyond the initial workload still need validation.

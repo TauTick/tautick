@@ -83,15 +83,14 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
     public TimeBarSeries ReadBars(TimeSpan interval, DateTimeOffset startUtc, DateTimeOffset endUtc,
         long? asOfRecord, bool rollupFromMinutes, Action<TradePrint>? collectTrade = null)
     {
-        if (interval != TimeSpan.FromSeconds(15) && interval != TimeSpan.FromMinutes(1)
-            && interval != TimeSpan.FromMinutes(5) && interval != TimeSpan.FromMinutes(15))
+        if (interval != RecordedDay.Width && interval != TimeSpan.FromMinutes(15) && !ChartTimeframes.Supports(interval))
             throw new ArgumentOutOfRangeException(nameof(interval));
         if (startUtc.Offset != TimeSpan.Zero || endUtc.Offset != TimeSpan.Zero
             || startUtc < DateTimeOffset.UnixEpoch || endUtc <= startUtc
             || startUtc.Ticks % interval.Ticks != 0 || endUtc.Ticks % interval.Ticks != 0)
             throw new ArgumentException("Request aligned, nonempty UTC intervals after the Unix epoch.");
         if (rollupFromMinutes && interval < TimeSpan.FromMinutes(5))
-            throw new ArgumentException("Minute rollups require a five- or fifteen-minute interval.");
+            throw new ArgumentException("Minute rollups require an interval of at least five minutes.");
         var visible = VisibleEvents(asOfRecord);
         ulong through = visible.Count == 0 ? 0 : visible[^1].Watermark;
         var ranges = MergeCoverage(visible.SelectMany(e => e.Coverage));

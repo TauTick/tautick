@@ -6,6 +6,46 @@ namespace TauTick.Adapters.Databento.Tests;
 public sealed class RecordedDayCacheTests
 {
     [Fact]
+    public async Task EarlierCacheIsRetainedAndRebuiltWithTheEventThatClosesEachParent()
+    {
+        const ulong start = 1_699_920_000_000_000_000;
+        const ulong minute = 60_000_000_000;
+        using var fixture = new SyntheticMboFile(start, singleContract: true);
+        fixture.Row('T', 'B', price: 99, size: 1, eventTime: start);
+        fixture.Row('N', eventTime: start + 2 * minute);
+        fixture.Row('T', 'A', price: 100, size: 2, flags: 0, eventTime: start);
+        fixture.Row('N', eventTime: start + 240 * minute);
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var input = new MemoryStream(fixture.Compress());
+            var stop = TestContext.Current.CancellationToken;
+            var revision = await RecordedDayCache.IdentifyAsync(input, stop);
+            // V6 had the preceding boundary positions, but no crossing position for H4.
+            string oldPath = Path.Combine(directory.FullName, $"v6-{revision}-single.json");
+            var cache = new RecordedDayCache(directory.FullName);
+            await cache.OpenAsync(input, null, stop);
+            var current = Assert.Single(directory.GetFiles());
+            var prior = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(current.FullName, stop))!;
+            prior["Day"]!.AsObject().Remove("ClosingRecords");
+            await File.WriteAllTextAsync(oldPath, prior.ToJsonString(), stop);
+            current.Delete();
+            foreach (bool expectedHit in new[] { false, true })
+            {
+                var (day, hit) = await cache.OpenAsync(input, null, stop);
+                Assert.Equal(expectedHit, hit);
+                Assert.Equal(4, ChartTimeframe.M1.Project(day)[0].CorrectionRecord);
+                var h4 = ChartTimeframe.H4.Project(day)[0];
+                Assert.True(h4.IsClosed);
+                Assert.Null(h4.CorrectionRecord);
+                Assert.Equal(3, h4.Volume);
+            }
+            Assert.True(File.Exists(oldPath));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task FreshAndCachedDayMatchEverySlotAndReplayBoundaryOfSequentialReplay()
     {
         const ulong midnight = 1_699_920_000_000_000_000; // 2023-11-14 UTC
@@ -68,6 +108,25 @@ public sealed class RecordedDayCacheTests
                 Assert.Null(day.Bars[4].Volume);
                 Assert.Equal(TradeCoverageStatus.Partial, day.Bars[8].Coverage);
                 Assert.True(day.Bars[9].IsKnownQuiet); // Coverage resumes while depth is still unavailable.
+
+                input.Position = 0;
+                var minutes = day.PrepareFootprints(new DatabentoMboReader(input, "SYN"), day.Revision, TestContext.Current.CancellationToken);
+                foreach (var timeframe in ChartTimeframes.Choices)
+                {
+                    var width = timeframe.Width();
+                    var direct = replay.ReadTimeBars(width, start, start.AddDays(1));
+                    var projected = timeframe.Project(day);
+                    var detail = minutes.Rollup(timeframe, TestContext.Current.CancellationToken);
+                    Assert.Equal(direct.Bars, projected);
+                    Assert.Equal(direct.AsOf, detail.AsOf);
+                    Assert.Equal(day.Revision, detail.Revision);
+                    foreach (var bar in projected)
+                    {
+                        var rows = detail.At(bar.StartUtc).Rows;
+                        if (bar.Values is null) Assert.Empty(rows);
+                        else Assert.Equal(replay.ReadFootprint(width, bar.StartUtc).Levels, rows);
+                    }
+                }
 
                 var range = day.SelectRange(start.AddSeconds(15), start.AddSeconds(60));
                 Assert.Equal((2L, 6L), (range.BeforeRecord, range.ThroughRecord));

@@ -1,0 +1,83 @@
+using TauTick.Adapters.Databento;
+using TauTick.MarketData;
+
+namespace TauTick.Desktop.Workspace;
+
+public sealed partial class ChartDocument
+{
+    private readonly Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>> prepareFootprints;
+    private CancellationTokenSource? detailLifetime;
+    private readonly Dictionary<ChartTimeframe, Task<FootprintSeries>> projections = [];
+    private Task<FootprintSeries>? CurrentDetail => Source is { } source ? projections.GetValueOrDefault(source.Timeframe) : null;
+
+    internal FootprintSeries? Footprints => Frame is { } frame ? frame.Footprints
+        : CurrentDetail is { IsCompletedSuccessfully: true } ready ? ready.Result : null;
+
+    internal string? FootprintError => Frame is null && CurrentDetail?.Exception is { } failure
+        ? failure.GetBaseException() is InvalidDataException invalid ? invalid.Message : "Could not read footprint detail."
+        : null;
+
+    internal void SetTimeframe(ChartTimeframe timeframe)
+    {
+        VerifyAccess();
+        if (IsClosed || Frame is not null || Session.IsBusy || IsRestoring || Source?.Day is null ||
+            !Enum.IsDefined(timeframe) || timeframe == Source.Timeframe) return;
+        if (Picking != RangePick.None) Selection = previousSelection;
+        Picking = RangePick.None;
+        TimeframePreference = timeframe;
+        Source = Session.Source!.WithTimeframe(timeframe);
+        _range = Source.Extent;
+        DatasetChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
+    internal void RequestFootprints()
+    {
+        VerifyAccess();
+        if (IsClosed || Frame is not null || Source?.Day is not { } day || Session.InputReference is not { } input ||
+            CurrentDetail is not null) return;
+        var lifetime = detailLifetime ??= new CancellationTokenSource();
+        var token = lifetime.Token;
+        if (!projections.TryGetValue(ChartTimeframe.M1, out var minutes))
+        {
+            minutes = Task.Run(() => prepareFootprints(day, input.Path, token), token);
+            projections.Add(ChartTimeframe.M1, minutes);
+            _ = Observe(minutes);
+        }
+        var timeframe = Source.Timeframe;
+        if (timeframe != ChartTimeframe.M1)
+        {
+            var task = Task.Run(async () =>
+                (await minutes.ConfigureAwait(false)).Rollup(timeframe, token), token);
+            projections.Add(timeframe, task);
+            _ = Observe(task);
+        }
+
+        async Task Observe(Task<FootprintSeries> task)
+        {
+            try { await task; }
+            catch (Exception) { /* CurrentDetail exposes the error for this recording. */ }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(lifetime, detailLifetime) && ReferenceEquals(task, CurrentDetail) && Frame is null)
+                    Changed?.Invoke();
+            });
+        }
+    }
+
+    private static async Task<FootprintSeries> ReadFootprintsAsync(RecordedDay day, string path, CancellationToken token)
+    {
+        await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
+        await CsvInputSnapshot.CopyVerifiedRecordingAsync(path, day.Revision, snapshot, token).ConfigureAwait(false);
+        var reader = new DatabentoMboReader(snapshot, day.Symbol, cancellation: token, instrumentId: day.InstrumentId);
+        return day.PrepareFootprints(reader, day.Revision, token);
+    }
+
+    private void RetireFootprints()
+    {
+        detailLifetime?.Cancel();
+        detailLifetime?.Dispose();
+        detailLifetime = null;
+        projections.Clear();
+    }
+}

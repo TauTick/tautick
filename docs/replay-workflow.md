@@ -1,6 +1,6 @@
 # TauTick replay and research workflow
 
-Use the command and session contract below to inspect resting liquidity at a completed event. The [workspace](workspace.md#replay-an-m5-range) replays a selected M5 range at 1× exchange time. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
+Use the command and session contract below to inspect resting liquidity at a completed event. The [workspace](workspace.md#replay-a-recorded-range) replays a selected timeframe range at 1× exchange time. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
 
 ## Offline replay command
 
@@ -226,7 +226,7 @@ recording, including loads already in progress.
 
 ## Indicators, strategies, and future chart trading
 
-Today the main workspace runs each chart’s studies against its historical or cursor-visible M5 bars. The standalone Inspector separately supports event stepping. The proposed workspace integration would let a trader add or reconfigure
+Today the main workspace runs each chart’s studies on the bars it displays. For a recorded MBO day, studies use the selected timeframe and see only bars available at the published cursor during replay. The standalone Inspector separately supports event stepping. The proposed workspace integration would let a trader add or reconfigure
 a study while the chart and book keep advancing. During warmup, the manager should
 show progress as the study reads the required shared history and catches up in event
 order. Its result must use only information available at the current replay position.

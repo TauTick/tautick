@@ -18,14 +18,7 @@ public static class FiveMinuteBars
     }
 
     public static IReadOnlyList<TimeBarInterval> FromDay(RecordedDay day) =>
-        day.Bars.Chunk((int)(Width / RecordedDay.Width)).Select((group, index) =>
-        {
-            var start = group[0].StartUtc;
-            var coverage = group.All(b => b.Coverage == TradeCoverageStatus.Complete) ? TradeCoverageStatus.Complete
-                : group.All(b => b.Coverage == TradeCoverageStatus.Missing) ? TradeCoverageStatus.Missing : TradeCoverageStatus.Partial;
-            return new TimeBarInterval(start, Width, Aggregate(start, group.Select(b => b.Values).OfType<Bar>()),
-                coverage, group[^1].IsClosed, day.FiveMinuteCorrections[index]);
-        }).ToArray();
+        ChartTimeframe.M5.Project(day);
 
     private static Bar? Aggregate(DateTimeOffset start, IEnumerable<Bar> ordered)
     {

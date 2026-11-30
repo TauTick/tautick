@@ -20,6 +20,205 @@ public sealed class WorkspaceReplayTests
     private static readonly DateTimeOffset Start = new(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
     private const ulong Second = 1_000_000_000;
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RetiringTheRecordingDiscardsAnOutstandingDetailPublication(bool close)
+    {
+        using var fixture = new SyntheticMboFile(singleContract: true);
+        fixture.Row('T', price: 99, size: 2);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "invented.mbo.dbn.zst");
+        var token = TestContext.Current.CancellationToken;
+        var bytes = fixture.Compress();
+        await File.WriteAllBytesAsync(path, bytes, token);
+        var picker = new ReplacePicker();
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doc = new ChartDocument(Guid.NewGuid(), picker: picker, prepareFootprints: async (day, _, stop) =>
+        {
+            using var stream = new MemoryStream(bytes);
+            var result = day.PrepareFootprints(new DatabentoMboReader(stream), day.Revision, stop);
+            started.SetResult(stop);
+            await finish.Task;
+            returned.SetResult();
+            return result;
+        });
+        try
+        {
+            var reference = new CsvInputReference(path, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+                bytes.Length, "SYN", 7);
+            await doc.RestoreAsync(doc.Capture() with { Input = reference });
+            doc.RequestFootprints();
+            var lifetime = await started.Task.WaitAsync(token);
+            picker.Text = "invalid";
+            await doc.Session.OpenAsync();
+            Assert.NotNull(doc.Session.Error);
+            Assert.False(lifetime.IsCancellationRequested);
+            if (close) doc.Close();
+            else
+            {
+                picker.Text = "ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol\n" +
+                    "2026-11-02T13:30:00Z,33,1,9,3,3,3,3,1,ESH2027";
+                await doc.Session.OpenAsync();
+                Assert.Null(doc.Session.Error);
+            }
+            Assert.True(lifetime.IsCancellationRequested);
+            finish.SetResult();
+            await returned.Task.WaitAsync(token);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+            Assert.Null(doc.Footprints);
+            Assert.Null(doc.Source?.Day);
+        }
+        finally { finish.TrySetResult(); doc.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ReprojectSelectedRangeAndReplayAFormingH4BeforePreparingHistoricalDetail()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true, end: start + 8 * 3600 * Second);
+        fixture.Row('T', 'B', price: 100, size: 2, eventTime: start);
+        fixture.Row('T', 'A', price: 100, size: 3, flags: 0, eventTime: start);
+        fixture.Row('F', price: 100, size: 1, flags: 0, eventTime: start);
+        fixture.Row('F', price: 100, size: 2, eventTime: start);
+        fixture.Row('T', price: 101, size: 1, eventTime: start + Second);
+        fixture.Row('N', eventTime: start + 300 * Second);
+        fixture.Row('T', 'A', price: 100, size: 8, eventTime: start + Second);
+        fixture.Row('T', 'B', price: 102, size: 16, eventTime: start + 600 * Second);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "invented.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), TestContext.Current.CancellationToken);
+        var doc = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        var independent = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await doc.Session.OpenAsync();
+            await independent.Session.OpenAsync();
+            Assert.Equal(ChartTimeframe.M5, doc.Source!.Timeframe);
+            doc.BeginPick(RangePick.First);
+            doc.Pick(doc.Dataset!.Bars[0]);
+            doc.Pick(doc.Dataset.Bars[0]);
+            var range = doc.Selection!;
+            Assert.Equal((Start, Start.AddMinutes(5)), (range.StartUtc, range.EndUtc));
+            foreach (var next in new[] { RangePick.First, RangePick.AdjustStart, RangePick.AdjustEnd })
+            {
+                doc.SetTimeframe(ChartTimeframe.M5);
+                doc.BeginPick(RangePick.First);
+                doc.Pick(doc.Dataset!.Bars[^1]);
+                Assert.NotEqual(range, doc.Selection);
+                doc.BeginPick(RangePick.AdjustEnd);
+                doc.BeginPick(next);
+                doc.SetTimeframe(ChartTimeframe.H4);
+                Assert.Equal(RangePick.None, doc.Picking);
+                Assert.Equal(range, doc.Selection);
+            }
+            Assert.Null(doc.Footprints);
+            Assert.Equal(ChartTimeframe.M5, independent.Source!.Timeframe);
+
+            var study = independent.Studies.Add(VwapDefinition.Id);
+            await independent.Studies.Pending;
+            independent.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(AnchorUtcTicks: Start.Ticks)), new(), true);
+            await independent.Studies.Pending;
+            var binding = study.Saved.AnchorInput;
+            independent.SetTimeframe(ChartTimeframe.H4);
+            await independent.Studies.Pending;
+            Assert.Equal(StudyStatus.Error, study.Status);
+            Assert.Equal(binding, study.Saved.AnchorInput);
+            independent.SetTimeframe(ChartTimeframe.M5);
+            await independent.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, study.Status);
+
+            var clock = new ManualClock();
+            using var run = new ChartReplay(doc.Source, path, range, clock);
+            await clock.FirstWait.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var opening = run.Prepared!;
+            var zero = opening.Footprints!;
+            Assert.Null(zero.AsOf);
+            Assert.Empty(zero.At(Start).Rows);
+            run.Pause();
+            var paused = run.Snapshot();
+            Assert.Equal(4, paused.Footprints!.AsOf?.Record);
+            Assert.Equal(5, paused.Dataset!.Bars[0].Volume);
+            Assert.Equal(new FootprintLevel(100_000_000_000, 2, 3, 0), Assert.Single(paused.Footprints.At(Start).Rows));
+            run.Resume();
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await run.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            var ended = run.Snapshot();
+            Assert.Equal(5, ended.Cursor?.Record);
+            Assert.False(ended.Intervals!.Single().IsClosed);
+            Assert.Equal(6, ended.Dataset!.Bars[0].Volume);
+            Assert.Equal(1, ended.Footprints!.At(Start).Rows[1].UnknownVolume);
+            Assert.Single(paused.Footprints.At(Start).Rows);
+            Assert.Empty(zero.At(Start).Rows);
+            doc.Play();
+            await Until(() => doc.Frame?.Cursor?.Record >= 4);
+            doc.Pause();
+            doc.RequestFootprints();
+            Assert.Equal(doc.Frame!.Cursor, doc.Footprints!.AsOf);
+            doc.SetTimeframe(ChartTimeframe.M1);
+            Assert.Equal(ChartTimeframe.H4, doc.Source.Timeframe);
+            doc.Stop();
+            Assert.Empty(doc.Footprints!.At(Start).Rows);
+            doc.Overview();
+            doc.RequestFootprints();
+            await Until(() => doc.Footprints is not null);
+            var history = doc.Footprints!;
+            Assert.Equal(8, history.AsOf?.Record);
+            Assert.Equal(30, doc.Dataset!.Bars[0].Volume);
+            Assert.Equal(11, history.At(Start).Rows[0].SellVolume);
+            foreach (var tf in ChartTimeframes.Choices)
+            {
+                doc.SetTimeframe(tf);
+                doc.RequestFootprints();
+                await Until(() => doc.Footprints is not null);
+                Assert.Equal(range, doc.Selection);
+                Assert.Equal(tf.Width(), doc.Dataset!.Interval);
+                Assert.Equal(tf.Width(), doc.Footprints!.Interval);
+            }
+            Assert.Same(history, doc.Footprints);
+            await independent.RestoreAsync(doc.Capture());
+            Assert.Equal(ChartTimeframe.H4, independent.Source!.Timeframe);
+            Assert.Null(independent.Selection);
+        }
+        finally { doc.Close(); independent.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task NarrowWorkspaceKeepsItsPlotSizeWhenFootprintStatusChanges()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true, end: start + 8 * 3600 * Second);
+        fixture.Row('T', 'B', price: 100, size: 2, eventTime: start, receiveTime: start);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "narrow.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), TestContext.Current.CancellationToken);
+        var doc = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        var view = new ChartView(doc);
+        var window = new Window { Width = 350, Height = 550, Content = view };
+        try
+        {
+            window.Show();
+            await doc.Session.OpenAsync();
+            Assert.Null(doc.Session.Error);
+            Assert.Single(doc.Dataset!.Bars);
+            window.UpdateLayout();
+            var plotSize = view.Chart.Bounds.Size;
+            var status = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FootprintStatus");
+            Assert.True(string.IsNullOrEmpty(status.Text));
+            doc.SetViewport(new(Start.Ticks, Start.AddMinutes(5).Ticks), new(99.95m, 100.05m));
+            await Until(() => view.Chart.ShowingFootprints && status.Text?.Contains("Bid × Ask") == true);
+            window.UpdateLayout();
+            Assert.Equal(plotSize, view.Chart.Bounds.Size);
+            doc.FitToData();
+            await Until(() => string.IsNullOrEmpty(status.Text));
+            window.UpdateLayout();
+            Assert.Equal(plotSize, view.Chart.Bounds.Size);
+        }
+        finally { window.Close(); doc.Close(); dir.Delete(true); }
+    }
+
     [AvaloniaFact]
     public async Task ChartRangeTransportPublishesOnlyDueCompleteEventsAndMatchesHeadlessBars()
     {
@@ -174,6 +373,10 @@ public sealed class WorkspaceReplayTests
                 Assert.Equal(direct.Bars.Select(i => i.Values).OfType<Bar>(), actual.Dataset!.Bars);
                 Assert.Equal(direct.Bars, actual.Intervals!.Where(i => i.StartUtc >= Start.AddMinutes(-5)));
                 Assert.Equal(direct.AsOf, actual.Cursor);
+                Assert.Equal(direct.AsOf, actual.Footprints!.AsOf);
+                foreach (var bar in direct.Bars)
+                    Assert.Equal(reference.ReadFootprint(direct.Interval, bar.StartUtc, record).Levels,
+                        actual.Footprints.At(bar.StartUtc).Rows);
                 Assert.Equal(new BookLevel(99_000_000_000, 4), actual.Bid);
             }
         }

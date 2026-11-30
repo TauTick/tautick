@@ -18,10 +18,20 @@ public sealed class MarketDataSession : IDisposable
     public static MarketDataSession ForCursorInspection(IOrderBookSource source, TimeSpan? interval = null)
     {
         var width = interval ?? RecordedDay.Width;
-        if (width != RecordedDay.Width && width != FiveMinuteBars.Width)
+        if (width != RecordedDay.Width && !ChartTimeframes.Supports(width))
             throw new ArgumentOutOfRangeException(nameof(interval));
         return new(source, false, new CursorCandleIndex(width));
     }
+
+    public static MarketDataSession ForChartReplay(IOrderBookSource source, ChartTimeframe timeframe, DateTimeOffset midnight)
+    {
+        ulong start = checked((ulong)(midnight - DateTimeOffset.UnixEpoch).Ticks * 100);
+        return new(source, false, new CursorCandleIndex(timeframe.Width(), start,
+            checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true));
+    }
+
+    public PriceLevels ReadCursorLevels(DateTimeOffset startUtc) => (candleIndex
+        ?? throw new InvalidOperationException("Expected a chart replay session.")).ReadLevels(startUtc);
 
     private MarketDataSession(IOrderBookSource source, bool retainHistory, CursorCandleIndex? candleIndex)
     {

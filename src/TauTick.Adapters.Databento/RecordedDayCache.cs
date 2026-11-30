@@ -14,8 +14,8 @@ public sealed record CachedRecording(RecordedDay Day, ulong? LastFileIndexNanose
 
 public sealed class RecordedDayCache(string directory)
 {
-    // Includes file-index completeness for point-in-time instrument definitions.
-    public const int CalculationVersion = 6;
+    // Stores the crossing cursor for each boundary to distinguish higher-timeframe corrections.
+    public const int CalculationVersion = 7;
 
     public async Task<(RecordedDay Day, bool CacheHit)> OpenAsync(Stream input, string? symbol, CancellationToken stop, uint? instrumentId = null)
     {

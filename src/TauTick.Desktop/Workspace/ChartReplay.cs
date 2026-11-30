@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
@@ -6,7 +7,7 @@ namespace TauTick.Desktop.Workspace;
 internal enum PlaybackState { Preparing, Playing, Paused, Stopped, Ended, Failed }
 
 internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, ReplayPosition? Cursor,
-    DepthStatus Depth, BookLevel? Bid, BookLevel? Ask, BarDataset? Dataset, IReadOnlyList<TimeBarInterval>? Intervals = null, string? Error = null)
+    DepthStatus Depth, BookLevel? Bid, BookLevel? Ask, BarDataset? Dataset, IReadOnlyList<TimeBarInterval>? Intervals = null, string? Error = null, FootprintSeries? Footprints = null)
 {
     private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
     internal static string LocalClock(DateTimeOffset utc)
@@ -26,6 +27,7 @@ internal sealed class ChartReplay : IDisposable
     private readonly RecordedInterval range;
     private readonly TimeProvider time;
     private TimeBarInterval[] intervals = [];
+    private PriceLevels[] levels = [];
     private bool pricesChanged;
     private ReplayFrame frame;
     private long started;
@@ -53,22 +55,22 @@ internal sealed class ChartReplay : IDisposable
             using var wake = time.CreateTimer(_ => { lock (gate) Monitor.PulseAll(gate); },
                 null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
-            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-            {
-                if (await CsvInputSnapshot.CopyAndHashAsync(file, snapshot, token).ConfigureAwait(false) != range.Revision)
-                    throw new InvalidDataException("The recording changed. Open the file again.");
-            }
-            using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(snapshot, source.Instrument.Symbol,
-                cancellation: token, instrumentId: range.InstrumentId), FiveMinuteBars.Width);
+            await CsvInputSnapshot.CopyVerifiedRecordingAsync(path, range.Revision, snapshot, token).ConfigureAwait(false);
+            using var session = MarketDataSession.ForChartReplay(new DatabentoMboReader(snapshot, source.Instrument.Symbol,
+                cancellation: token, instrumentId: range.InstrumentId), source.Timeframe, source.Day!.StartUtc);
             var replay = new IntervalReplay(session, range, token);
             var firstBar = source.Intervals[0].StartUtc;
-            var width = FiveMinuteBars.Width;
+            var width = source.Timeframe.Width();
             var from = checked((ulong)(firstBar - DateTimeOffset.UnixEpoch).Ticks * 100);
             var to = checked((ulong)(range.EndUtc - DateTimeOffset.UnixEpoch).Ticks * 100);
             var widthNanos = (ulong)width.Ticks * 100;
-            intervals = new TimeBarInterval[(int)((range.EndUtc - firstBar).Ticks / width.Ticks)];
+            intervals = new TimeBarInterval[(int)(((range.EndUtc - firstBar).Ticks + width.Ticks - 1) / width.Ticks)];
+            levels = new PriceLevels[intervals.Length];
             for (int i = 0; i < intervals.Length; i++)
+            {
                 intervals[i] = session.ReadCursorBar(firstBar + i * width);
+                levels[i] = session.ReadCursorLevels(intervals[i].StartUtc);
+            }
             lock (gate)
             {
                 token.ThrowIfCancellationRequested();
@@ -99,6 +101,7 @@ internal sealed class ChartReplay : IDisposable
                             var next = session.ReadCursorBar(prior.StartUtc);
                             if (prior == next) continue;
                             intervals[i] = next;
+                            levels[i] = session.ReadCursorLevels(prior.StartUtc);
                             dirty = true;
                             pricesChanged |= prior.Values != next.Values;
                         }
@@ -156,11 +159,16 @@ internal sealed class ChartReplay : IDisposable
                 {
                     var priced = intervals.Select(i => i.Values).OfType<Bar>().ToArray();
                     frame = frame with { Dataset = priced.Length == 0 ? null : new(source.Instrument, source.Source, priced) };
+                    frame = frame with { Footprints = new(source.Day!.Revision, source.Instrument.Symbol,
+                        source.Day.InstrumentId, intervals[0].StartUtc, source.Timeframe.Width(), hasEvent ? cursor : frame.Cursor,
+                        levels.ToImmutableArray()) };
                     pricesChanged = false;
                 }
                 dirty = false;
             }
             if (hasEvent) frame = frame with { Cursor = cursor, Bid = bid, Ask = ask, Depth = depth };
+            if (frame.Footprints is { } detail && detail.AsOf != frame.Cursor)
+                frame = frame with { Footprints = detail.WithCursor(frame.Cursor) };
             if (frame.State == PlaybackState.Playing)
                 frame = frame with { Clock = range.StartUtc + TimeSpan.FromTicks(Math.Min((range.EndUtc - range.StartUtc).Ticks, Elapsed.Ticks)) };
             return frame;

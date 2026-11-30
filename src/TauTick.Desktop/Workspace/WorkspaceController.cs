@@ -158,7 +158,7 @@ internal sealed class WorkspaceController : IChartHost
         document.IsWorkspaceHosted = true;
         document.WindowOwner = () => _windows.FirstOrDefault(w => w.Tabs.Contains(tab))?.Host;
         document.Activate = () => ActivateChart(document.Id);
-        document.Changed += () => view.Title = (document.Session.Source?.Instrument ?? document.Dataset?.Instrument) is { } instrument ? $"{label} · {instrument.Symbol}" : label;
+        document.Changed += () => view.Title = (document.Session.Source?.Instrument ?? document.Dataset?.Instrument) is { } instrument ? (document.Source is { } source ? $"{label} · {instrument.Symbol} · {source.Timeframe}" : $"{label} · {instrument.Symbol}") : label;
         tab.Charts.Add(document.Id, document);
         tab.Views.Add(document.Id, view);
     }

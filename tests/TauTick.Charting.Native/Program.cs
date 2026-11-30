@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using TauTick.Charting;
 using TauTick.Charting.Tests;
 using TauTick.SyntheticData;
+using TauTick.MarketData;
 
 namespace TauTick.Charting.Native;
 
@@ -93,7 +94,8 @@ internal sealed class FixtureWindow : Window
         };
         Opened += (_, _) =>
         {
-            Load(unaligned ? "unaligned" : "cases");
+            if (_args.Contains("--footprints")) LoadFootprints();
+            else Load(unaligned ? "unaligned" : "cases");
             Console.WriteLine($"Native host: {RuntimeInformation.OSDescription}; {RuntimeInformation.ProcessArchitecture}; .NET {Environment.Version}; scale={RenderScaling}; pid={Environment.ProcessId}");
             if (_args.Contains("--measure")) Dispatcher.UIThread.Post(async () => await MeasureAsync());
         };
@@ -108,6 +110,22 @@ internal sealed class FixtureWindow : Window
         panel.Children.Add(button);
     }
 
+    private void LoadFootprints()
+    {
+        var start = SyntheticFootprint.StartUtc;
+        var day = RecordedDay.Import(SyntheticFootprint.CreateSource(), new DateTimeOffset(start.UtcDateTime.Date),
+            "synthetic", CancellationToken.None);
+        var detail = day.PrepareFootprints(SyntheticFootprint.CreateSource(), day.Revision, CancellationToken.None);
+        var bars = ChartTimeframe.M1.Project(day);
+        var data = new BarDataset(new("SYN", "Synthetic", InstrumentKind.GenericSymbol, tickSize: 0.25m),
+            new("Synthetic", "Invented chart fixtures", "mbo", "footprint", "7"), bars.Select(b => b.Values).OfType<Bar>());
+        _chart.SetDataset(data, new(start.AddMinutes(-8).Ticks, start.AddMinutes(9).Ticks));
+        _chart.SetIntervals(bars);
+        _chart.SetFootprints(true, detail);
+        _chart.Highlight(data.Bars[0]);
+        _status.Text = "12:00 UTC · Bid × Ask · ? unknown · * partial coverage";
+    }
+
     private void Load(string name)
     {
         var data = name switch
@@ -119,6 +137,7 @@ internal sealed class FixtureWindow : Window
             "large" => ChartFixtures.History(100_000),
             _ => ChartFixtures.Cases()
         };
+        _chart.SetFootprints(false, null);
         _chart.SetDataset(data);
         if (name == "large") _chart.SetVisibleTimeRange(data.Bars[50_000].StartUtc, data.Bars[51_000].StartUtc);
         _status.Text = $"{name} · {data.Bars.Count:N0} invented bars · UTC · scale {RenderScaling:G3}";

@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace TauTick.MarketData;
 
 /// <summary>The final historical bars and the completed record immediately preceding each
@@ -13,11 +15,12 @@ public sealed class RecordedDay
     public IReadOnlyList<TimeBarInterval> Bars { get; }
     public ulong? ExchangeWatermark { get; }
     public IReadOnlyList<long?> FiveMinuteCorrections { get; }
+    public IReadOnlyList<long?> ClosingRecords { get; }
     public IReadOnlyList<long> BoundaryRecords { get; }
 
     public RecordedDay(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
         IReadOnlyList<TimeBarInterval> bars, IReadOnlyList<long> boundaryRecords,
-        ulong? exchangeWatermark = null, IReadOnlyList<long?>? fiveMinuteCorrections = null)
+        ulong? exchangeWatermark = null, IReadOnlyList<long?>? fiveMinuteCorrections = null, IReadOnlyList<long?>? closingRecords = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(revision);
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
@@ -38,6 +41,9 @@ public sealed class RecordedDay
         (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
         Bars = Array.AsReadOnly(intervals);
         BoundaryRecords = Array.AsReadOnly(records);
+        if (closingRecords is not null && closingRecords.Count != IntervalCount + 1)
+            throw new ArgumentException("Expected one crossing cursor per day boundary.");
+        ClosingRecords = Array.AsReadOnly(closingRecords?.ToArray() ?? new long?[IntervalCount + 1]);
         ExchangeWatermark = exchangeWatermark;
         int count = (int)(TimeSpan.FromDays(1) / FiveMinuteBars.Width);
         if (fiveMinuteCorrections is not null && fiveMinuteCorrections.Count != count)
@@ -50,7 +56,7 @@ public sealed class RecordedDay
         using var recording = source;
         var symbol = recording.Symbol;
         uint instrumentId = recording.InstrumentId;
-        var cursor = new SourceEventCursor(instrumentId);
+        var closingRecords = new long?[IntervalCount + 1];
         var records = new long[IntervalCount + 1];
         int next = 0;
         long previous = 0;
@@ -69,26 +75,52 @@ public sealed class RecordedDay
             if (index < (ulong)corrections.Length && previousWatermark >= midnightNs + (index + 1) * m5Width)
                 corrections[index] = trade.VisibleAt.Record;
         };
+        StreamEvents(recording, publication, stop, position =>
+        {
+            while (next < records.Length && publication.Watermark >= edge)
+            {
+                closingRecords[next] = position.Record;
+                records[next++] = previous;
+                edge = checked(edge + 15_000_000_000);
+            }
+            previous = position.Record;
+            previousWatermark = publication.Watermark;
+        });
+        Array.Fill(records, previous, next, records.Length - next);
+        var bars = Enumerable.Range(0, IntervalCount).Select(i => candles.Read(midnight + i * Width)).ToArray();
+        return new(revision, symbol, instrumentId, midnight, bars, records, publication.Watermark, corrections, closingRecords);
+    }
+
+    /// <summary>Second streaming pass on the verified recording. Only minute aggregates survive the read.</summary>
+    public FootprintSeries PrepareFootprints(IOrderBookSource source, string revision, CancellationToken stop)
+    {
+        using var recording = source;
+        if (Revision != revision || Symbol != source.Symbol || InstrumentId != source.InstrumentId)
+            throw new InvalidDataException("Footprint input differs from the accepted recording or contract.");
+        var width = TimeSpan.FromMinutes(1);
+        ulong start = checked((ulong)(StartUtc - DateTimeOffset.UnixEpoch).Ticks * 100);
+        var minutes = new CursorCandleIndex(width, start, checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true);
+        var publication = new SessionTradeHistory(Symbol, InstrumentId, minutes);
+        var cursor = StreamEvents(source, publication, stop);
+        var levels = Enumerable.Range(0, 1440).Select(i => minutes.ReadLevels(StartUtc + i * width)).ToImmutableArray();
+        return new(Revision, Symbol, InstrumentId, StartUtc, width, cursor, levels);
+    }
+
+    private static ReplayPosition? StreamEvents(IOrderBookSource recording, SessionTradeHistory publication,
+        CancellationToken stop, Action<ReplayPosition>? completed = null)
+    {
+        var cursor = new SourceEventCursor(recording.InstrumentId);
         while (recording.TryRead(out var update))
         {
             stop.ThrowIfCancellationRequested();
             bool complete = cursor.Advance(update);
             publication.Apply(update, complete);
-            if (!complete) continue;
-            while (next < records.Length && publication.Watermark >= edge)
-            {
-                records[next++] = previous;
-                edge = checked(edge + 15_000_000_000);
-            }
-            previous = update.Position.Record;
-            previousWatermark = publication.Watermark;
+            if (complete) completed?.Invoke(update.Position);
         }
         stop.ThrowIfCancellationRequested();
         if (cursor.InsideEvent)
             throw new InvalidDataException($"Recording ends inside an unfinished event at record {recording.RecordsRead}.");
-        Array.Fill(records, previous, next, records.Length - next);
-        var bars = Enumerable.Range(0, IntervalCount).Select(i => candles.Read(midnight + i * Width)).ToArray();
-        return new(revision, symbol, instrumentId, midnight, bars, records, publication.Watermark, corrections);
+        return cursor.LastComplete;
     }
 
     public BarDataset? Project(InstrumentIdentity instrument, DataSourceIdentity source) =>

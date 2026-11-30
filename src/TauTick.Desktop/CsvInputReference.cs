@@ -25,6 +25,13 @@ internal static class CsvInputSnapshot
         return (await read(snapshot).ConfigureAwait(false), reference);
     }
 
+    internal static async Task CopyVerifiedRecordingAsync(string path, string revision, FileStream snapshot, CancellationToken token)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (await CopyAndHashAsync(file, snapshot, token).ConfigureAwait(false) != revision)
+            throw new InvalidDataException("The recording changed. Open the file again.");
+    }
+
     internal static FileStream CreateTemporaryFile()
     {
         var options = new FileStreamOptions

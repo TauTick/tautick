@@ -5,7 +5,7 @@ This reference owns production responsibilities, direct project dependencies and
 [![TauTick architecture: .NET runtime, Avalonia UI, providers, source adapters and future capabilities](assets/architecture.png)](assets/architecture.png)
 
 The repository's [Excalidraw file](assets/architecture.excalidraw) is the editable
-source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-29. The
+source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-30. The
 [Excalidraw working copy](https://app.excalidraw.com/s/UnTIZtN2ge/aOZqqdjwmI)
 can also be used for editing. Keep repository copies current when editing online.
 
@@ -31,10 +31,7 @@ the Charting project.
 
 The right panel is dimmed with dashed outlines and arrows. It shows **unimplemented
 capabilities and proposed data flow**, not existing projects or agreed interfaces.
-Since the diagram's snapshot, MarketData has added a one-bar footprint query over
-normalized trades. OHLCV bars alone lack the executed quantities at each price.
-The proposed chart display and semantic zoom retain the candle's boundaries and
-timeframe. [Headless footprint contract](time-bars.md#footprint-for-one-time-bar)
+MarketData aggregates executions by price and side. Charting presents Bid × Ask rows on the candle viewport. Additional footprint views and exact trade VWAP remain proposals. [Footprint contract](time-bars.md#recorded-day-and-replay-footprints)
 
 ## Current ownership
 
@@ -43,13 +40,13 @@ timeframe. [Headless footprint contract](time-bars.md#footprint-for-one-time-bar
 | [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV and MBO loading, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
 | [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures and simulated live input. Owns playback controls, worker lifetime and display frames. |
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
-| [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
+| [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles, per-price levels and study results. |
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs, decodes compressed MBO records and owns recorded-day cache I/O and input revision checks. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay. Reports depth and optional candle and trade observations at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
 | [TauTick.MarketData](../src/TauTick.MarketData) | Owns bars, identity, coverage and the sequential session that publishes the book, trades and time bars. Builds the recorded-day intervals and their replay boundaries. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
-Desktop verifies the local input and builds an M5 overview from minute CSV bars or a cached MBO day on a worker. Range replay warms a fresh MarketData session from the verified recording. The chart document publishes the book, clock and cursor-visible bars together. Charting draws the prepared dataset and Desktop's studies consume the same bars.
+Desktop verifies the local input and builds the initial candle overview from minute CSV bars or a cached MBO day on a worker. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. The chart document publishes the book, clock, cursor-visible bars and price levels together. Charting draws the prepared dataset and Desktop's studies consume the same bars.
 Failed replacement keeps the accepted chart; closed or superseded work cannot
 publish into the current document. Drawing does no provider I/O or market-state
 reconstruction. See the [workspace](workspace.md), [chart](chart-control.md) and
@@ -70,7 +67,7 @@ MarketData streams completed-event trades and coverage to build interval aggrega
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.
-Linked replay across charts, footprint rendering, detector warmup and saved experiments remain future work. Entry Trigger
+Linked replay across charts, detector warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or
