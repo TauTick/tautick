@@ -158,7 +158,7 @@ internal sealed class WorkspaceController : IChartHost
         document.IsWorkspaceHosted = true;
         document.WindowOwner = () => _windows.FirstOrDefault(w => w.Tabs.Contains(tab))?.Host;
         document.Activate = () => ActivateChart(document.Id);
-        document.Changed += () => view.Title = document.Dataset is { } data ? $"{label} · {data.Instrument.Symbol}" : label;
+        document.Changed += () => view.Title = (document.Session.Source?.Instrument ?? document.Dataset?.Instrument) is { } instrument ? $"{label} · {instrument.Symbol}" : label;
         tab.Charts.Add(document.Id, document);
         tab.Views.Add(document.Id, view);
     }
@@ -358,7 +358,7 @@ internal sealed class WorkspaceWindow(Guid id)
 
 internal sealed class ContentTab
 {
-    private Control? _surface;
+    private Dock.Avalonia.Controls.DockControl? _surface;
     internal ContentTab(WorkspaceController owner, Guid id, string name)
     {
         Id = id; Name = name;
@@ -378,7 +378,13 @@ internal sealed class ContentTab
     internal void HostChanged()
     {
         foreach (var chart in Charts.Values) chart.HostChanged();
-        if (_surface is Dock.Avalonia.Controls.DockControl dock) dock.Layout = null;
+    }
+
+    // Dock document presenters lose their logical parent on detach. Keep the layout
+    // and chart documents, then build a new attached presentation on the next visit.
+    internal void ReleaseSurface()
+    {
+        if (_surface is { } dock) dock.Layout = null;
         _surface = null;
     }
     internal void Close()
@@ -388,7 +394,6 @@ internal sealed class ContentTab
         Factory.ActivatedView = null;
         Factory.CloseFloating(Root);
         Charts.Clear(); Views.Clear();
-        if (_surface is Dock.Avalonia.Controls.DockControl dock) dock.Layout = null;
-        _surface = null;
+        ReleaseSurface();
     }
 }

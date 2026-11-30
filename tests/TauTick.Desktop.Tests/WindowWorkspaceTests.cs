@@ -71,6 +71,37 @@ public sealed partial class WorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task RepeatedTabSwitchesPresentBothDockLayoutsAndPreserveTheirDatasets()
+    {
+        var window = new MainWindow(picker: new TextPicker(Csv));
+        window.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(window);
+            var owner = window.Controller;
+            var first = owner.SelectedTab!;
+            await owner.InitialChart.Session.OpenAsync();
+            var second = owner.AddTab(window.Model);
+            var other = owner.AddChart(second, picker: new TextPicker(Csv.Replace("ESZ5", "NQH2027")));
+            await other.Session.OpenAsync();
+            foreach (var tab in new[] { first, second, first, second })
+            {
+                window.UpdateLayout();
+                var button = window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == tab.Id.ToString());
+                var point = button.TranslatePoint(new(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await WorkspaceTestUi.Ready(window);
+                var chart = tab.Charts.Values.Single();
+                Assert.Same(chart, owner.ActiveChart);
+                Assert.NotNull(chart.Dataset);
+                Assert.Same(chart.Dataset, window.GetVisualDescendants().OfType<BarChart>().Single().Dataset);
+            }
+        }
+        finally { window.Controller.Close(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task ActiveTargetFitAndFailedReplacementAreLocalToTheSelectedChart()
     {
         var picker = new TextPicker(Csv);

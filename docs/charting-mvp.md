@@ -70,6 +70,6 @@ MBO will require separate correctness, sustained-throughput and burst tests with
 - Measure presented-frame time, input latency and lifetime across repeated opens on named target machines. Use the earlier CSV and software redraw records as workload-specific baselines.
 - Validate per-price trade inputs, coverage and chart interaction before adding footprint rendering and semantic zoom. Open choices include transition thresholds, row grouping and vertical scaling.
 - Define session boundaries and adequate trade coverage before offering exact session VWAP. The desktop's current study uses loaded bars.
-- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. Adopting those capabilities in the main workspace and supporting repeatable experiments remain separate proposals with their own data, clock and performance requirements. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
+- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. The [workspace](workspace.md#replay-an-m5-range) replays selected five-minute ranges independently per chart. Linked charts and repeatable experiments remain proposed. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
 
 Supported OS versions, future source contracts and quantitative performance targets beyond the initial workload still need validation.

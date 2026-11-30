@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using TauTick.MarketData;
 
 namespace TauTick.Charting.Tests;
 
@@ -110,6 +111,28 @@ public sealed class ChartInteractionTests
         Assert.Equal(day, chart.VisibleTimeRange);
         chart.ClearDataset();
         Assert.Null(chart.VisibleTimeRange);
+    }
+
+    [AvaloniaFact]
+    public void PointerInspectsQuietPartialAndMissingCoverageWithoutPrices()
+    {
+        var chart = new BarChart();
+        var start = ChartFixtures.Start;
+        var width = TimeSpan.FromMinutes(5);
+        chart.SetEmptyTimeRange(new(start.Ticks, (start + width * 3).Ticks), width);
+        chart.SetIntervals([
+            new(start, width, null, TradeCoverageStatus.Complete, true, null),
+            new(start + width, width, null, TradeCoverageStatus.Partial, false, null),
+            new(start + width * 2, width, null, TradeCoverageStatus.Missing, false, null)]);
+        using var host = new Host(chart);
+        var layout = chart.PreparedLayout!;
+        void Hover(int i) => host.Window.MouseMove(new(layout.Coordinates.X((start + i * width).AddMinutes(1).Ticks), layout.Plot.Center.Y));
+        Hover(0);
+        Assert.Contains("V 0\nQuiet · complete coverage", chart.InspectionReadout);
+        Hover(1);
+        Assert.Contains("V unknown\nPartial coverage", chart.InspectionReadout);
+        Hover(2);
+        Assert.Contains("V unknown\nMissing coverage", chart.InspectionReadout);
     }
 
     [AvaloniaFact]

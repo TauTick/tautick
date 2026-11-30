@@ -20,7 +20,8 @@ public sealed class StudyInstance(SavedStudy saved)
     internal IStudyRenderer? Renderer { get; set; }
     internal CancellationTokenSource? Cancellation { get; set; }
     internal long Generation { get; set; }
-    public override string ToString() => $"{(Saved.Descriptor.Visible ? "●" : "○")} {Saved.Descriptor.TypeId.Replace("builtin.", "")} · {Saved.Descriptor.Id.ToString()[..6]} · {Status}";
+    internal string Label => $"{(Saved.Descriptor.Visible ? "●" : "○")} {Saved.Descriptor.TypeId.Replace("builtin.", "")} · {Saved.Descriptor.Id.ToString()[..6]}";
+    public override string ToString() => $"{Label} · {Status}";
 }
 
 /// <summary>UI-thread owner, registered with the document. Workers only receive immutable inputs.
@@ -35,6 +36,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
     private readonly Dictionary<string, StudyRegistration> _catalog;
     private BarDataset? _dataset;
     private Task<string>? _fingerprint;
+    private BarDataset? _fingerprintData;
     private CancellationTokenSource? _fingerprintCancellation;
     private bool _disposed;
     public ChartStudies(IChartDocument document, IEnumerable<StudyRegistration>? catalog = null)
@@ -115,13 +117,20 @@ public sealed class ChartStudies : IChartSettingsParticipant
     }
     private void DatasetChanged()
     {
-        if (_disposed || ReferenceEquals(_dataset, _document.Dataset)) return;
-        _dataset = _document.Dataset;
-        var data = _dataset;
-        CancelFingerprint();
-        _fingerprintCancellation = data is null ? null : new();
-        var source = _fingerprintCancellation;
-        _fingerprint = data is null ? null : Task.Run(() => Fingerprint(data, source!.Token));
+        var workspace = (_document as ChartDocument)?.Session.Source;
+        var data = _document.Dataset;
+        var input = workspace?.Overview ?? data;
+        if (_disposed || (ReferenceEquals(_dataset, data) && ReferenceEquals(input, _fingerprintData))) return;
+        _dataset = data;
+        if (!ReferenceEquals(input, _fingerprintData))
+        {
+            CancelFingerprint();
+            _fingerprintData = input;
+            _fingerprintCancellation = input is null ? null : new();
+            var source = _fingerprintCancellation;
+            _fingerprint = workspace?.LegacyBinding is { } binding ? Task.FromResult(binding.Overview) :
+                input is null ? null : Task.Run(() => Fingerprint(input, source!.Token));
+        }
         // Clear every old result before any subscriber sees the replacement dataset.
         foreach (var instance in _instances) Release(instance);
         foreach (var instance in _instances) Start(instance);
@@ -145,6 +154,13 @@ public sealed class ChartStudies : IChartSettingsParticipant
         { instance.Status = StudyStatus.Unsupported; instance.Message = $"Required input unavailable: {registration.Definition.RequiredInput}."; Changed?.Invoke(); return; }
         if (_dataset is not { } data)
         { instance.Status = StudyStatus.WaitingForData; instance.Message = "Waiting for OHLCV bars."; Changed?.Invoke(); return; }
+        var overview = _fingerprintData!;
+        var descriptor = instance.Saved.Descriptor;
+        var anchor = descriptor.TypeId == VwapDefinition.Id ? descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks : null;
+        if (anchor.HasValue && (_document as ChartDocument)?.Session.Source?.LegacyBinding is { } legacy
+            && instance.Saved.AnchorInput == legacy.Minute && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
+            instance.Saved = instance.Saved with { AnchorInput = legacy.Overview };
+
         var cancellation = instance.Cancellation = new();
         var generation = instance.Generation;
         var saved = instance.Saved;
@@ -164,9 +180,11 @@ public sealed class ChartStudies : IChartSettingsParticipant
                 {
                     var identity = await fingerprint.ConfigureAwait(false);
                     cancellation.Token.ThrowIfCancellationRequested();
-                    if (saved.Descriptor.TypeId == VwapDefinition.Id && saved.Descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks is not null
-                        && saved.AnchorInput != identity)
+                    if (anchor.HasValue && saved.AnchorInput != identity)
                         throw new ArgumentException("Anchor belongs to a different or unverified input. Choose a different loaded bar, or explicitly bind the selected anchor to this dataset, then Apply.");
+                    if (anchor.HasValue && !ReferenceEquals(data, overview)
+                        && !data.Bars.Any(b => b.StartUtc.Ticks == anchor) && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
+                        return null;
                     return registration.Definition.Calculate(data, saved.Descriptor.Settings, cancellation.Token);
                 });
             }
@@ -179,8 +197,9 @@ public sealed class ChartStudies : IChartSettingsParticipant
             }
             if (_disposed || instance.Generation != generation || !ReferenceEquals(data, _dataset) || !_instances.Contains(instance)) return;
             instance.Result = result;
-            instance.Status = error is null ? StudyStatus.Ready : StudyStatus.Error;
-            instance.Message = error ?? "Ready · accumulation over available data; gaps preserved.";
+            instance.Status = error is not null ? StudyStatus.Error : result is null ? StudyStatus.WaitingForData : StudyStatus.Ready;
+            instance.Message = error ?? (result is null ? "Waiting for the anchor candle to publish."
+                : "Ready · accumulation over available data; gaps preserved.");
             RecreateRenderer(instance);
             Changed?.Invoke();
         }
@@ -226,6 +245,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         _document.DatasetChanged -= DatasetChanged;
         foreach (var instance in _instances) { Release(instance); instance.Status = StudyStatus.Disposed; }
         _dataset = null;
+        _fingerprintData = null;
         CancelFingerprint();
         _fingerprint = null;
         Changed?.Invoke();
@@ -247,7 +267,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         if (task is null || task.IsCompleted) source.Dispose();
         else _ = task.ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
     }
-    private static string Fingerprint(BarDataset data, CancellationToken token)
+    internal static string Fingerprint(BarDataset data, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(data.Instrument));

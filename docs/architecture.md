@@ -5,7 +5,7 @@ This reference owns production responsibilities, direct project dependencies and
 [![TauTick architecture: .NET runtime, Avalonia UI, providers, source adapters and future capabilities](assets/architecture.png)](assets/architecture.png)
 
 The repository's [Excalidraw file](assets/architecture.excalidraw) is the editable
-source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-28. The
+source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-29. The
 [Excalidraw working copy](https://app.excalidraw.com/s/UnTIZtN2ge/aOZqqdjwmI)
 can also be used for editing. Keep repository copies current when editing online.
 
@@ -39,7 +39,7 @@ same bar boundaries and timeframe.
 
 | Project | Responsibility |
 | --- | --- |
-| [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV loading, study lifecycle, cancellation, UI publication and local layout persistence. |
+| [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV and MBO loading, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
 | [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures and simulated live input. Owns playback controls, worker lifetime and display frames. |
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
@@ -48,10 +48,7 @@ same bar boundaries and timeframe.
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
 | [TauTick.MarketData](../src/TauTick.MarketData) | Owns bars, identity, coverage and the sequential session that publishes the book, trades and time bars. Builds the recorded-day intervals and their replay boundaries. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
-At runtime, Desktop opens a local CSV and runs snapshot verification and parsing on
-a worker. The adapter returns an accepted immutable `BarDataset`; Desktop publishes
-it on the UI thread. Charting consumes those bars, while Desktop's `ChartStudies`
-runs study calculations on workers and publishes prepared results for rendering.
+Desktop verifies the local input and builds an M5 overview from minute CSV bars or a cached MBO day on a worker. Range replay warms a fresh MarketData session from the verified recording. The chart document publishes the book, clock and cursor-visible bars together. Charting draws the prepared dataset and Desktop's studies consume the same bars.
 Failed replacement keeps the accepted chart; closed or superseded work cannot
 publish into the current document. Drawing does no provider I/O or market-state
 reconstruction. See the [workspace](workspace.md), [chart](chart-control.md) and
@@ -59,7 +56,7 @@ reconstruction. See the [workspace](workspace.md), [chart](chart-control.md) and
 
 Current VWAP is an explicitly anchored **bar-based approximation**, not exact trade
 or session VWAP. Exact calculations need suitable trade data and verified coverage.
-Workspace JSON stores layouts, settings and verified CSV references, not market
+Workspace JSON stores layouts, settings and verified input references and contract identity, not market
 data or experiments. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
@@ -71,7 +68,7 @@ MarketData supplies interval aggregates and boundaries. Selecting a candle stops
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.
-Workspace replay, footprints, warmup and saved experiments remain future work. Entry Trigger
+Linked replay across charts, footprints, detector warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or

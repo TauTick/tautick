@@ -1,6 +1,6 @@
 # TauTick replay and research workflow
 
-Use the command and session contract below to inspect resting liquidity at a completed event. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
+Use the command and session contract below to inspect resting liquidity at a completed event. The [workspace](workspace.md#replay-an-m5-range) replays a selected M5 range at 1× exchange time. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
 
 ## Offline replay command
 
@@ -164,7 +164,7 @@ decoded history alone cannot bound total process memory.
 
 ## Replay, live viewing, and recording
 
-The following are requirements for proposed workspace integration. Use the same chart and indicator manager across historical browsing, replay, and
+The workspace implements single-chart historical replay. The following requirements also cover proposed linked charts and live viewing. Use the same chart and indicator manager across historical browsing, replay, and
 future live viewing. Historical replay works offline with a local dataset.
 **Play** advances the recording, **Pause** holds the chart and book at the current
 position, and **Step** advances through recorded events. TauTick prepares the book
@@ -204,8 +204,7 @@ recording, including loads already in progress.
 
 ## Indicators, strategies, and future chart trading
 
-Today the main workspace manages studies on loaded bars, and the standalone Inspector
-runs replay. The proposed workspace integration would let a trader add or reconfigure
+Today the main workspace runs each chart’s studies against its historical or cursor-visible M5 bars. The standalone Inspector separately supports event stepping. The proposed workspace integration would let a trader add or reconfigure
 a study while the chart and book keep advancing. During warmup, the manager should
 show progress as the study reads the required shared history and catches up in event
 order. Its result must use only information available at the current replay position.

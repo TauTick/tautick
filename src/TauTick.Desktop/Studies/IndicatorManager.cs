@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using TauTick.Desktop.Workspace;
+using TauTick.MarketData;
 using TauTick.Studies;
 
 namespace TauTick.Desktop.Studies;
@@ -19,6 +20,10 @@ internal sealed class IndicatorManager : Window
     private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap };
     private StudyInstance? _selected;
     private bool _refreshing;
+    private object? _editorSource;
+    private ComboBox? _anchorEditor;
+    private IReadOnlyList<Bar> _anchorBars = [];
+    private object? Source => (object?)_document.Session.Source ?? _document.Session.Dataset;
     public IndicatorManager(ChartDocument document)
     {
         _document = document;
@@ -51,8 +56,8 @@ internal sealed class IndicatorManager : Window
         _added.SelectionChanged += (_, _) => { if (!_refreshing) { _selected = _added.SelectedItem as StudyInstance; Edit(); } };
         _studies.Changed += Refresh;
         document.Closed += Close;
-        document.DatasetChanged += Edit;
-        Closed += (_, _) => { _studies.Changed -= Refresh; document.Closed -= Close; document.DatasetChanged -= Edit; };
+        document.DatasetChanged += DatasetChanged;
+        Closed += (_, _) => { _studies.Changed -= Refresh; document.Closed -= Close; document.DatasetChanged -= DatasetChanged; };
         Opened += (_, _) => search.Focus();
         Refresh();
     }
@@ -66,8 +71,36 @@ internal sealed class IndicatorManager : Window
         _message.Text = _selected?.Message;
         _refreshing = false;
     }
+    private void DatasetChanged()
+    {
+        if (!ReferenceEquals(_editorSource, Source)) { Edit(); return; }
+        if (_anchorEditor is not { } anchor) return;
+        var bars = _document.Dataset?.Bars ?? [];
+        // A forming candle usually changes only its values. Leave the open menu and draft intact.
+        if (bars.Count == _anchorBars.Count && bars.Select(b => b.StartUtc).SequenceEqual(_anchorBars.Select(b => b.StartUtc))) return;
+        SetAnchors(anchor, (anchor.SelectedItem as AnchorItem)?.Ticks, bars);
+    }
+
+    private void SetAnchors(ComboBox editor, long? selectedTicks, IReadOnlyList<Bar> bars)
+    {
+        _anchorBars = bars;
+        var anchors = new List<AnchorItem> { new(null, "Dataset start") };
+        anchors.AddRange(bars.Select(b => new AnchorItem(b.StartUtc.Ticks, b.StartUtc.ToString("yyyy-MM-dd HH:mm:ss.fffffff 'UTC'"))));
+        var selected = anchors.FirstOrDefault(a => a.Ticks == selectedTicks);
+        if (selected is null)
+        {
+            selected = new(selectedTicks, "Anchor unavailable at this cursor");
+            anchors.Add(selected);
+        }
+        editor.ItemsSource = anchors;
+        editor.SelectedItem = selected;
+    }
+
     private void Edit()
     {
+        _editorSource = Source;
+        _anchorEditor = null;
+        _anchorBars = [];
         _settings.Children.Clear();
         _message.Text = _selected?.Message;
         if (_selected is not { } instance) return;
@@ -95,11 +128,8 @@ internal sealed class IndicatorManager : Window
         if (value is null) return;
         _settings.Children.Add(Label("Calculation · bar-based approximation"));
         var price = new ComboBox { Name = "VwapPrice", ItemsSource = Enum.GetValues<VwapPrice>(), SelectedItem = value.Price, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var anchors = new List<AnchorItem> { new(null, "Dataset start") };
-        if (_document.Dataset is { } data) anchors.AddRange(data.Bars.Select(b => new AnchorItem(b.StartUtc.Ticks, b.StartUtc.ToString("yyyy-MM-dd HH:mm:ss.fffffff 'UTC'"))));
-        var selection = anchors.FirstOrDefault(a => a.Ticks == value.AnchorUtcTicks);
-        if (selection is null) { selection = new(value.AnchorUtcTicks, "Saved anchor unavailable — select a loaded bar"); anchors.Add(selection); }
-        var anchor = new ComboBox { Name = "VwapAnchor", ItemsSource = anchors, SelectedItem = selection, MaxDropDownHeight = 300, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var anchor = _anchorEditor = new ComboBox { Name = "VwapAnchor", MaxDropDownHeight = 300, HorizontalAlignment = HorizontalAlignment.Stretch };
+        SetAnchors(anchor, value.AnchorUtcTicks, _document.Dataset?.Bars ?? []);
         _settings.Children.Add(Label("Price convention")); _settings.Children.Add(price);
         _settings.Children.Add(Label("Anchor (inclusive, bar-aligned UTC)")); _settings.Children.Add(anchor);
         var rebind = new CheckBox { Name = "RebindVwapAnchor", Content = "Bind selected anchor to this dataset on Apply" };
@@ -122,7 +152,7 @@ internal sealed class IndicatorManager : Window
             }
             catch (Exception e) { _message.Text = e.Message; }
         }));
-        _settings.Children.Add(Label("Apply saves these fields. Changing selection or closing discards unapplied fields. Add, visibility, order and remove take effect immediately.\n\nUses available completed OHLCV bars, including the anchor. Missing intervals remain missing. This is not exact trade or session VWAP."));
+        _settings.Children.Add(Label("Apply saves these fields. Changing selection or closing discards unapplied fields. Add, visibility, order and remove take effect immediately.\n\nUses available OHLCV bars through the chart cursor, including the anchor. Missing intervals remain missing. This is not exact trade or session VWAP."));
     }
     private static TextBlock Label(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
     private static Button Button(string text, string name, Action action)

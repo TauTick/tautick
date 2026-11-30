@@ -21,6 +21,8 @@ Example: select a few minutes around a reversal near VWAP, start watching before
 
 ## Existing work and reuse boundary
 
+The [workspace](workspace.md#replay-an-m5-range) can now browse an M5 day and replay a selected interval on the original exchange clock. Manual arming, detector execution and saved experiments remain proposed.
+
 The planning draft dated 2026-11-06 recorded the following source and issue observations at TradingLab revision [`1209cd8`](https://github.com/mitjasiska/TradingLab/tree/1209cd863bbd0eb9459c2754512ec329961ae911). That pass inspected source only. A build and native ATAS acceptance were outside its scope.
 
 - [`EntryTrigger.Core.csproj`](https://github.com/mitjasiska/TradingLab/blob/1209cd863bbd0eb9459c2754512ec329961ae911/apps/atas-indicators/src/EntryTrigger.Core/EntryTrigger.Core.csproj) targets plain `net10.0` and declares no package/project/vendor references. Root build properties only supply an ATAS installation path. This makes core reuse a credible starting point; cross-repository packaging and an offline build still require validation.

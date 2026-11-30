@@ -3,7 +3,7 @@
 `DatabentoMboReader` streams one local Zstandard-compressed GLBX.MDP3 MBO daily
 file through the managed DBN codec. It resolves the contract from dated symbol
 mappings and translates CME records into ordered updates for the shared resting
-order book. The recorded-day cache verifies the compressed revision and stores prepared 15-second intervals for the standalone Inspector. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
+order book. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. The recorded-day cache stores the latest observed index timestamp across all instruments, the compressed revision and the selected contract’s 15-second intervals. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
 
 ## Minute CSV
 
@@ -31,14 +31,7 @@ if (result is BarReadResult.Success accepted)
 }
 ```
 
-The constructor requires the **full contract year**. Short raw symbols such as
-`ESZ5` do not distinguish 2025 from 2035. The reader checks that the supplied year
-matches the symbol's year suffix and derives the contract month from its futures
-month code. The recording date comes exclusively from the rows. It makes no
-assumption that recording year equals contract year, or that the filename describes
-either. Callers must supply a known year; resolving it from instrument definitions
-or a future UI is outside this adapter. The reference sample's documented year is
-2025. This explicit configuration is permitted by the foundation reader contract.
+The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Conflicting matching years leave the decade unresolved. The recording date and the contract month are independent.
 
 The input stream belongs to the caller and remains open on success, failure and
 cancellation. Reading starts at its current position; nonseekable readable streams
@@ -75,11 +68,10 @@ ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
   [OHLCV schema](https://databento.com/docs/schemas/ohlcv) and
   [publisher definitions](https://github.com/databento/dbn/blob/main/rust/dbn/src/publishers.rs).
 * `instrument_id` is an unsigned 32-bit decimal integer. Its original text is
-  retained; every row must have the identical identifier text and symbol. `symbol`
+  retained. The single-dataset reader requires the same identifier text and symbol throughout. `ReadContractsAsync` groups multiple contracts for selection and validates each contract’s source order. `symbol`
   is an uppercase alphanumeric root, a standard futures month letter
   (`FGHJKMNQUVXZ`), and one, two or four year digits. Generic/continuous symbols,
-  spreads and options are unsupported. The resulting identity is a dated contract,
-  with a first-of-month `DateOnly`; tick size remains unknown (`null`).
+  spreads and options are unsupported. A resolved maturity uses the first day of the contract month. Tick size remains unknown.
 * `ts_event` is an ISO UTC timestamp (`yyyy-MM-ddTHH:mm:ss`, optional 1–9 fractional
   digits, then `Z` or `+00:00`). Fractions finer than 100 ns must be zero beyond
   the seventh digit; no precision is rounded away. One-minute bars must start on

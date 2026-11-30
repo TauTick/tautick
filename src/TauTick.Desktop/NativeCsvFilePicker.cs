@@ -11,8 +11,8 @@ public sealed class NativeCsvFilePicker(Window owner) : ICsvFilePicker
             throw new NotSupportedException("File selection is unavailable on this desktop.");
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open a local CSV", AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("CSV files") { Patterns = ["*.csv"], MimeTypes = ["text/csv"] }]
+            Title = "Open Databento file…", AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Databento recording or minute CSV") { Patterns = ["*.dbn.zst", "*.csv"] }]
         });
         if (files.Count == 0) return null;
         var file = files[0];

@@ -1,14 +1,29 @@
 using Avalonia.Threading;
+using TauTick.Desktop.Workspace;
+using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop;
 
 /// <summary>UI-thread-owned orchestration. A failed attempt never changes the accepted dataset.</summary>
-public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, ICsvFilePicker picker)
+public sealed class CsvViewerSession
 {
+    private readonly ICsvFilePicker picker;
+    private readonly Func<IHistoricalBarReader>? createReader;
+    private readonly Func<Stream, CsvFile, CsvInputReference?, CancellationToken, Task<WorkspaceSource?>>? loadWorkspace;
+
+    public CsvViewerSession(Func<IHistoricalBarReader> createReader, ICsvFilePicker picker)
+        => (this.createReader, this.picker) = (createReader, picker);
+
+    internal CsvViewerSession(ICsvFilePicker picker,
+        Func<Stream, CsvFile, CsvInputReference?, CancellationToken, Task<WorkspaceSource?>> loadWorkspace)
+        => (this.picker, this.loadWorkspace) = (picker, loadWorkspace);
+
     public CsvViewerSession(IHistoricalBarReader reader, ICsvFilePicker picker) : this(() => reader, picker) { }
 
     private CancellationTokenSource? _operation;
+
+    internal WorkspaceSource? Source { get; private set; }
 
     public event Action? Changed;
     public BarDataset? Dataset { get; private set; }
@@ -34,12 +49,12 @@ public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, IC
         var token = operation.Token;
         IsBusy = true;
         Error = null;
-        Status = "Choose a CSV file…";
+        Status = "Choose a Databento file…";
         Changed?.Invoke();
         try
         {
             // Capture the UI's import configuration once for this attempt, before any worker work.
-            var reader = createReader();
+            var reader = createReader?.Invoke();
             // Native pickers have no cancellation token. A late selection is disposed and ignored on close.
             using var file = await select();
             if (IsClosed) return;
@@ -52,12 +67,25 @@ public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, IC
             Changed?.Invoke();
             // Move BOTH stream opening and the reader's synchronous prefix/CPU work off the UI thread.
             // Keep the stream alive until the reader really finishes, including after cancellation.
-            var loaded = await Task.Run(async () =>
+            if (loadWorkspace is { } load)
             {
-                token.ThrowIfCancellationRequested();
-                return await CsvInputSnapshot.ReadAsync(file, reader, expected, token).ConfigureAwait(false);
-            }, token);
-            // Finish releasing the selection before committing a new dataset; disposal failures retain the old one.
+                var (source, reference) = await Task.Run(() => CsvInputSnapshot.ReadAsync(file,
+                    stream => load(stream, file, expected, token), expected, token), token);
+                file.Dispose();
+                if (IsClosed || token.IsCancellationRequested) return;
+                if (source is null) { Status = "Selection canceled."; return; }
+                InputReference = reference is null ? null : reference with
+                {
+                    Symbol = source.Instrument.Symbol,
+                    InstrumentId = uint.Parse(source.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture)
+                };
+                Source = source;
+                Dataset = source.Overview;
+                Status = "Loaded.";
+                return;
+            }
+            var loaded = await Task.Run(() => CsvInputSnapshot.ReadAsync(file,
+                stream => reader!.ReadAsync(stream, file.Name, token), expected, token), token);
             file.Dispose();
             if (IsClosed || token.IsCancellationRequested) return;
             switch (loaded.Result)
@@ -85,13 +113,15 @@ public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, IC
             if (IsClosed) return;
             Error = exception switch
             {
-                ChangedCsvInputException => "The saved CSV has changed. Its saved chart was not loaded. Use Open CSV to explicitly accept the current file.",
+                ChangedCsvInputException => "The saved file has changed. Open the Databento file again to accept its current contents.",
                 FileNotFoundException or DirectoryNotFoundException => "The selected file no longer exists. Choose it again or select another file.",
                 UnauthorizedAccessException => "The selected file cannot be read. Check its access permissions.",
+                CsvInputException csv => FormatError(csv.Error),
+                InvalidDataException invalid => invalid.Message,
                 IOException => "The selected file could not be read. It may be unavailable or in use.",
                 NotSupportedException => "File selection or reading is unavailable on this desktop.",
                 // Unexpected reader errors are distinct from format failures; do not expose paths or file contents.
-                _ => $"An unexpected error occurred while opening the CSV ({exception.GetType().Name})."
+                _ => $"An unexpected error occurred while opening the file ({exception.GetType().Name})."
             };
             Status = RetainedStatus;
         }
@@ -114,6 +144,7 @@ public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, IC
         IsBusy = false;
         Dataset = null;
         InputReference = null;
+        Source = null;
         // CancelAsync marks the token immediately and executes reader callbacks off the UI thread.
         if (_operation is { } operation) _ = ObserveCancellationAsync(operation);
     }
@@ -124,7 +155,7 @@ public sealed class CsvViewerSession(Func<IHistoricalBarReader> createReader, IC
         catch (AggregateException) { /* A reader's faulty cancellation callback cannot crash a closed window. */ }
     }
 
-    private string RetainedStatus => Dataset is null
+    private string RetainedStatus => Source is null && Dataset is null
         ? "No dataset loaded. Try another file."
         : "The previous chart and its metadata are unchanged.";
 

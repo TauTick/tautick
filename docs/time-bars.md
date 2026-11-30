@@ -58,7 +58,7 @@ The gap remains outstanding through snapshots and older-timestamp events until a
 non-snapshot completed event advances the coverage boundary at or beyond the gap's
 known exchange timestamp. Pre-gap timestamps
 inside an unfinished event cannot establish that recovery boundary.
-Neither metadata's requested end nor EOF proves coverage through the end of a bar.
+Neither metadata's requested end nor EOF proves coverage through the end of a bar. A later receive timestamp from another instrument extends the workspace’s file axis while leaving this instrument’s trade coverage at its observed boundary.
 
 The adapter emits one print for each non-snapshot Trade record, preserves unknown
 aggressor side, and ignores Fill records for trade totals. These are the provider's
@@ -126,4 +126,4 @@ their chart.
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-The [Inspector](replay-inspector.md) separately caches one recorded day and prepares interval replay. Tick bars, footprints, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.
+The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-an-m5-range) share recorded-day replay boundaries. Cursor inspection maintains 15-second buckets for the Inspector or five-minute buckets for the workspace, including late corrections at the closing cursor. Tick bars, footprints, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.

@@ -9,7 +9,7 @@
              AutomationProperties.Name="Full contract year" ToolTip.Tip="Full contract year (for example 2025)"
              IsVisible="{Binding ShowContractYear, ElementName=Root}"
              Text="{Binding ContractYearText, ElementName=Root, Mode=TwoWay}" />
-    <Button x:Name="OpenCsv" Classes="tau tauCompact" Margin="4,0" AutomationProperties.AutomationId="OpenCsv" Content="Open CSV…" ToolTip.Tip="Open CSV (Ctrl+O)"
+    <Button x:Name="OpenCsv" Classes="tau tauCompact" Margin="4,0" AutomationProperties.AutomationId="OpenCsv" Content="Open Databento file…" ToolTip.Tip="Open Databento file (Ctrl+O)"
             Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}" />
     <Button x:Name="FitData" Classes="tau tauCompact" Margin="0" AutomationProperties.AutomationId="FitData" Content="Fit" ToolTip.Tip="Fit the full accepted range (Ctrl+0)"
             Command="{Binding FitCommand, ElementName=Root}" IsEnabled="{Binding CanFit, ElementName=Root}" />

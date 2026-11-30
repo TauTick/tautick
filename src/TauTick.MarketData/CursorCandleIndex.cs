@@ -2,37 +2,52 @@ namespace TauTick.MarketData;
 
 /// <summary>Incremental exchange-time buckets for the forward-only inspector. A late
 /// record can revisit any bucket. Only a completed event publishes a new observation.</summary>
-internal sealed class CursorCandleIndex
+internal sealed class CursorCandleIndex(TimeSpan interval)
 {
-    private const ulong Width = 15_000_000_000;
-    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
+    private readonly ulong width = checked((ulong)interval.Ticks * 100);
     private readonly Dictionary<ulong, Bucket> buckets = [];
     // Disjoint, non-adjacent half-open ranges, sorted by both start and end.
     private readonly List<(ulong Start, ulong End)> coverage = [];
     private ulong watermark;
     private ulong currentTime = ulong.MaxValue;
     private TimeBarInterval? current;
+    // Half-open exchange times whose prices, coverage or closed state may have changed
+    // at the last completed event. Consumers clip this bound to their displayed period.
+    public (ulong Start, ulong End) Changes { get; private set; }
     public TimeBarInterval? Current => currentTime == ulong.MaxValue ? null : current ??= At(Start(currentTime));
 
     public TimeBarInterval Read(DateTimeOffset start)
     {
-        if (start.Offset != TimeSpan.Zero || start < DateTimeOffset.UnixEpoch || start.Ticks % Interval.Ticks != 0)
-            throw new ArgumentException("Expected a UTC-aligned 15-second interval.", nameof(start));
+        if (start.Offset != TimeSpan.Zero || start < DateTimeOffset.UnixEpoch || start.Ticks % interval.Ticks != 0)
+            throw new ArgumentException("Expected a UTC-aligned cursor interval.", nameof(start));
         return At(checked((ulong)(start - DateTimeOffset.UnixEpoch).Ticks * 100));
     }
 
     public void Publish(ReplayPosition cursor, List<TradePrint> trades, List<TradeCoverageRange> ranges,
         ulong previousWatermark, ulong watermark)
     {
+        ulong first = ulong.MaxValue, end = 0;
+        if (Start(previousWatermark) < Start(watermark))
+        {
+            first = Start(previousWatermark);
+            end = Start(watermark);
+        }
         foreach (var trade in trades)
         {
             ulong start = Start(trade.Position.EventNanoseconds);
+            first = Math.Min(first, start);
+            end = Math.Max(end, End(start));
             if (!buckets.TryGetValue(start, out var bucket))
-                buckets.Add(start, bucket = new Bucket());
+                buckets.Add(start, bucket = new Bucket(interval));
             bucket.Add(trade, start, previousWatermark >= End(start) ? cursor.Record : null);
         }
         foreach (var range in ranges)
+        {
+            first = Math.Min(first, range.StartNanoseconds);
+            end = Math.Max(end, range.EndNanoseconds);
             Include(range.StartNanoseconds, range.EndNanoseconds);
+        }
+        Changes = first < end ? (first, end) : default;
 
         current = null;
         currentTime = cursor.EventNanoseconds;
@@ -43,16 +58,16 @@ internal sealed class CursorCandleIndex
     {
         ulong to = End(from);
         buckets.TryGetValue(from, out var current);
-        return new TimeBarInterval(Utc(from), Interval, current?.Values, CoverageAt(from, to),
+        return new TimeBarInterval(Utc(from), interval, current?.Values, CoverageAt(from, to),
             watermark >= to, current?.Correction);
     }
 
-    private static ulong Start(ulong time) => time - time % Width;
+    private ulong Start(ulong time) => time - time % width;
     // MaxValue is reserved for missing clock values and cannot be an observed watermark.
-    private static ulong End(ulong start) => start > ulong.MaxValue - Width ? ulong.MaxValue : start + Width;
+    private ulong End(ulong start) => start > ulong.MaxValue - width ? ulong.MaxValue : start + width;
     private static DateTimeOffset Utc(ulong start) => DateTimeOffset.UnixEpoch.AddTicks((long)(start / 100));
 
-    private sealed class Bucket
+    private sealed class Bucket(TimeSpan interval)
     {
         public Bar? Values { get; private set; }
         public long? Correction { get; private set; }
@@ -64,14 +79,14 @@ internal sealed class CursorCandleIndex
             ulong time = trade.Position.EventNanoseconds;
             if (Values is not { } prior)
             {
-                Values = new Bar(Utc(start), Interval, price, price, price, price, trade.Quantity);
+                Values = new Bar(Utc(start), interval, price, price, price, price, trade.Quantity);
                 earliest = latest = time;
             }
             else
             {
                 // For equal exchange times the first print keeps the open; the later
                 // source record sets the close. Prints arrive in source order.
-                Values = new Bar(prior.StartUtc, Interval, time < earliest ? price : prior.Open,
+                Values = new Bar(prior.StartUtc, interval, time < earliest ? price : prior.Open,
                     Math.Max(prior.High, price), Math.Min(prior.Low, price), time >= latest ? price : prior.Close,
                     checked(prior.Volume + trade.Quantity));
                 earliest = Math.Min(earliest, time);

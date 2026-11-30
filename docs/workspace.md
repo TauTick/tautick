@@ -19,9 +19,7 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-1. The initial content tab contains an unloaded candle chart. Enter the full
-   contract year before **Open CSV…**; use **2025** for the public ESZ5 reference in
-   the [sample-data guide](sample-data/README.md). Pan by dragging, wheel to zoom,
+1. On the empty chart choose **Open Databento file…**, then a local daily GLBX.MDP3 MBO recording or a supported OHLCV-1m CSV. Choose a contract if the file contains several. The [sample-data guide](sample-data/README.md) describes available inputs. Pan by dragging, wheel to zoom,
    hover to inspect UTC/OHLCV and choose **Fit** to restore the accepted range.
    **Ctrl+O**, **Ctrl+0** and **Ctrl+I** target the focused chart's picker, Fit and
    indicator manager. Indicators use the [existing study capabilities](indicators.md).
@@ -66,15 +64,23 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    close/exit; **Close without saving** completes that same close/exit intent.
 8. With the app closed, move or alter a referenced CSV. Restart with the saved
    layout: that chart explains the unavailable/changed input without silently
-   accepting replacement bytes. Restore the original input or explicitly Open CSV
-   with the intended full year. Check absent monitors on physical hardware when
+   accepting replacement bytes. Restore the original input or use **Open Databento file…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
+
+## Replay an M5 range
+
+Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol year or a matching local instrument definition supplies the contract month. Short symbols can open with an unresolved decade. The initial view fits the M5 intervals spanned by the file. MBO file bounds use Databento’s receive-time index. When metadata omits the exclusive end, the summary labels the latest receive timestamp across all contracts as **Last indexed record**. The chart includes that record’s M5 interval in its fit. Tooltips report trade coverage for the selected instrument. Candle membership uses exchange time, so a trade received just after midnight can belong to the previous exchange date. A CSV chart fits from the earliest supplied minute across all contracts through the M5 interval containing the last minute. Its candles aggregate only the selected contract’s minute bars on their source timestamp convention. Missing minutes leave partial coverage, and a completely missing M5 interval leaves a gap. Event replay requires MBO input.
+
+1. Open a daily recording and use **Select range**. Click the first and last priced M5 candles. The highlight covers both, and the UTC readout shows the exclusive right edge. Clicking 16:50 and 16:55 selects [16:50, 17:00). Choose **Play** after the first click for a single candle.
+2. Use **Adjust start** or **Adjust end** and click the replacement candle. Drag to pan, use the wheel to zoom or choose **Fit**. The selected UTC times stay anchored to the recording.
+3. **Play** copies the recording to a private temporary file on a worker and verifies its SHA-256 against the selected revision. The worker prepares the opening book and replays from that copy, so editing the original during playback keeps the active run on the verified revision. A new run verifies the file again. The clock starts after warmup, follows exchange time at 1× and displays New York local time with EST or EDT. An event between two 100 ns playback ticks becomes eligible on the later tick. The cursor and quotes identify the last complete event. The plotted OHLCV and studies use trades published through that cursor, including corrections to preceding candles. Hover over an interval to inspect its coverage and closed state at that cursor. A fully covered quiet interval shows zero volume. Partial or missing coverage with no prints shows unknown volume.
+4. **Pause** holds the clock, book and candles. **Play** resumes. The exclusive end holds the last eligible event. **Stop** restores the prepared opening frame. **Overview** returns to the historical M5 chart with the range available. Each chart has its own transport.
 
 ## Ownership, commands and close policy
 
 A workspace window owns content tabs; a content tab owns its chart documents and
 restricted Dock layout. A move transfers the same tab and chart documents, with
-stable identities, accepted dataset references, explicit year, viewport, settings,
+stable identities, accepted source and contract, replay cursor, viewport, settings,
 indicators and any pending imports. Native host controls may be rebuilt. Moving
 never imports again, cancels work, disposes studies or emits a final chart close.
 Window targeting comes from current workspace ownership, independently of a
@@ -126,10 +132,10 @@ a same-directory temporary file and atomic replacement; the prior file becomes
 `.backup`. Corrupt/unsupported layouts retain their source and produce a recoverable
 explanation; a named load failure keeps the current arrangement.
 
-Saved CSV references contain an absolute local path, byte length and SHA-256.
+Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview. The replay position and selection last for the lifetime of the chart document. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
 Verification and parsing use the same private temporary snapshot on a worker.
 Missing/changed inputs retain the saved reference, accepted year and range for
-recovery; explicit Open CSV accepts replacement input. Unknown study settings are
+recovery. Opening the file explicitly accepts replacement input. Unknown study settings are
 retained until the feature can restore them. Unsupported chart types are skipped
 with an explanation while supported content remains usable. Invalid viewport
 ranges fit verified data with a notice. Layout files include personal local paths.

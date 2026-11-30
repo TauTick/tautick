@@ -43,16 +43,20 @@ public sealed class BarChart : Control
     private IPointer? _dragPointer;
     private ChartViewport? _dragViewport;
     private bool _dragged;
-    private Bar? _selectedBar;
+    private ChartTimeRange? _selection;
     private (DateTimeOffset Time, decimal Price)? _priceMarker;
     private TimeSpan _interval;
     private static readonly IBrush SelectionBrush = Brush.Parse("#5069AAFF").ToImmutable();
     public event Action<Bar>? BarClicked;
+    public bool PickingBars { get; set; }
 
-    public void Highlight(Bar? bar)
+    public void Highlight(Bar? bar) => HighlightRange(bar is null ? null : new(bar.StartUtc.Ticks, bar.EndUtc.Ticks));
+
+    public void HighlightRange(ChartTimeRange? range)
     {
         VerifyAccess();
-        _selectedBar = bar;
+        if (_selection == range) return;
+        _selection = range;
         InvalidateVisual();
     }
 
@@ -68,6 +72,8 @@ public sealed class BarChart : Control
     private double _dragWidth;
     private Point? _inspectionPosition;
     private int _inspectedIndex = -1;
+    private IReadOnlyList<TimeBarInterval>? _intervals;
+    private TimeBarInterval? _inspectedInterval;
     private FormattedText? _inspectionText;
     private readonly FormattedText _empty = ChartPalette.Text("No bar data");
     private readonly FormattedText _small = ChartPalette.Text("Enlarge chart to show axes");
@@ -105,7 +111,29 @@ public sealed class BarChart : Control
     internal bool IsDragging => _dragPointer is not null;
     internal Point? InspectionPosition => _inspectionPosition;
     internal Bar? InspectedBar => _inspectedIndex >= 0 ? _dataset?.Bars[_inspectedIndex] : null;
-    internal string? InspectionReadout => InspectedBar is { } bar ? BarInspection.Format(bar) : null;
+    internal string? InspectionReadout
+    {
+        get
+        {
+            string? price = InspectedBar is { } bar ? BarInspection.Format(bar) : null;
+            if (_inspectedInterval is not { } interval)
+                return price ?? (_intervals is not null && _inspectionPosition.HasValue ? "No published coverage · V unknown" : null);
+            string header = price ?? $"{interval.StartUtc:yyyy-MM-dd HH:mm:ss} UTC\nV {interval.Volume?.ToString() ?? "unknown"}";
+            string coverage = interval.IsKnownQuiet ? "Quiet · complete coverage" : $"{interval.Coverage} coverage";
+            string correction = interval.CorrectionRecord is { } record ? $" · corrected at record {record}" : "";
+            return $"{header}\n{coverage} · {(interval.IsClosed ? "closed" : "open")}{correction}";
+        }
+    }
+
+    /// <summary>Prepared interval observations accompanying the current plotted snapshot, including unpriced intervals.</summary>
+    public void SetIntervals(IReadOnlyList<TimeBarInterval>? intervals)
+    {
+        VerifyAccess();
+        if (ReferenceEquals(_intervals, intervals)) return;
+        _intervals = intervals;
+        _inspectionText = null;
+        if (_inspectionPosition is { } pointer) UpdateInspection(pointer);
+    }
 
     /// <summary>The current immutable snapshot. Access this control only on the UI thread.</summary>
     public BarDataset? Dataset
@@ -121,7 +149,7 @@ public sealed class BarChart : Control
     public void SetDataset(BarDataset dataset) => SetDataset(dataset, null);
 
     /// <summary>Optionally fit a wider time range so leading and trailing empty intervals remain visible.</summary>
-    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange)
+    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange, bool preserveNavigation = false)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(dataset);
@@ -131,6 +159,19 @@ public sealed class BarChart : Control
             if (timeRange.StartUtcTicks > viewport.StartTicks || timeRange.EndUtcTicks < viewport.EndTicks)
                 throw new ArgumentException("The overview must include all supplied bars.", nameof(timeRange));
             viewport = new(timeRange.StartUtcTicks, timeRange.EndUtcTicks, viewport.Low, viewport.High);
+        }
+        if (preserveNavigation && _viewport is { } current && _interval == dataset.Interval
+            && _fittedViewport?.StartTicks == viewport.StartTicks && _fittedViewport.EndTicks == viewport.EndTicks)
+        {
+            _intervals = null;
+            _dataset = dataset;
+            _studies = [];
+            _fittedViewport = viewport;
+            _viewport = new(current.StartTicks, current.EndTicks, viewport.Low, viewport.High);
+            if (_dragViewport is { } drag) _dragViewport = new(drag.StartTicks, drag.EndTicks, viewport.Low, viewport.High);
+            InvalidateLayout();
+            if (_inspectionPosition is { } pointer) UpdateInspection(pointer);
+            return;
         }
         ReplaceDataset(dataset, viewport, dataset.Interval);
     }
@@ -156,8 +197,9 @@ public sealed class BarChart : Control
     {
         ResetInteraction();
         _studies = Array.Empty<StudyVisual>();
-        _selectedBar = null;
+        _selection = null;
         _priceMarker = null;
+        _intervals = null;
         _dataset = dataset;
         _interval = interval;
         _viewport = _fittedViewport = viewport;
@@ -254,9 +296,9 @@ public sealed class BarChart : Control
         var layout = PrepareLayout();
         if (layout is null) return;
         for (var i = _studies.Count - 1; i >= 0; i--)
-            if (_studies[i].Renderer.PointerPressed(position, StudyContext(layout, i))) { e.Handled = true; return; }
+            if (!PickingBars && _studies[i].Renderer.PointerPressed(position, StudyContext(layout, i))) { e.Handled = true; return; }
         if (!InsidePlot(layout, position)) return;
-        if (e.ClickCount == 2)
+        if (e.ClickCount == 2 && !PickingBars)
         {
             FitToData();
             UpdateInspection(position);
@@ -364,6 +406,7 @@ public sealed class BarChart : Control
     {
         _inspectionPosition = null;
         _inspectedIndex = -1;
+        _inspectedInterval = null;
         _inspectionText = null;
         ToolTip.SetTip(this, null);
         InvalidateVisual();
@@ -376,14 +419,18 @@ public sealed class BarChart : Control
     private void UpdateInspection(Point position)
     {
         var layout = PrepareLayout();
-        if (layout is null || _dataset is null || !InsidePlot(layout, position))
+        if (layout is null || (_dataset is null && _intervals is null) || !InsidePlot(layout, position))
         {
             HideInspection();
             return;
         }
         _inspectionPosition = position;
-        var index = BarInspection.Find(_dataset.Bars, layout.Coordinates, position.X);
-        if (index != _inspectedIndex) _inspectionText = null;
+        var index = _dataset is null ? -1 : BarInspection.Find(_dataset.Bars, layout.Coordinates, position.X);
+        var observation = _intervals is null ? -1 : BarInspection.Find(_intervals, layout.Coordinates, position.X,
+            b => b.StartUtc.Ticks, b => b.StartUtc.Ticks + b.Interval.Ticks);
+        var interval = observation < 0 ? null : _intervals![observation];
+        if (index != _inspectedIndex || interval != _inspectedInterval) _inspectionText = null;
+        _inspectedInterval = interval;
         _inspectedIndex = index;
         // Pointer-only invalidation reuses the prepared candles, axes and pens.
         InvalidateVisual();
@@ -406,11 +453,12 @@ public sealed class BarChart : Control
                 context.DrawLine(ChartPalette.Grid, new(layout.Plot.Left, label.Coordinate), new(layout.Plot.Right, label.Coordinate));
             foreach (var label in layout.Times)
                 context.DrawLine(ChartPalette.Grid, new(label.Coordinate, layout.Plot.Top), new(label.Coordinate, layout.Plot.Bottom));
-            if (_selectedBar is { } selected)
+            if (_selection is { } selected)
             {
-                double left = layout.Coordinates.X(selected.StartUtc.Ticks);
-                double right = layout.Coordinates.X(selected.EndUtc.Ticks);
-                context.DrawRectangle(SelectionBrush, null, new Rect(left, layout.Plot.Top, Math.Max(2, right - left), layout.Plot.Height));
+                double left = layout.Coordinates.X(selected.StartUtcTicks);
+                double right = layout.Coordinates.X(selected.EndUtcTicks);
+                if (right > left)
+                    context.DrawRectangle(SelectionBrush, null, new Rect(left, layout.Plot.Top, right - left, layout.Plot.Height));
             }
             foreach (var candle in layout.Candles)
             {
@@ -440,11 +488,11 @@ public sealed class BarChart : Control
             context.DrawLine(ChartPalette.Crosshair, new(position.X, layout.Plot.Top), new(position.X, layout.Plot.Bottom));
             context.DrawLine(ChartPalette.Crosshair, new(layout.Plot.Left, position.Y), new(layout.Plot.Right, position.Y));
         }
-        if (InspectedBar is not { } bar) return;
         if (_inspectionText is null)
         {
-            var studyValues = _studies.Select(s => s.Renderer.Inspect(_inspectedIndex) is { } value ? $"{s.InstanceId.ToString()[..6]} · {value}" : null).Where(s => s is not null);
-            _inspectionText = ChartPalette.Text(BarInspection.Format(bar) + string.Concat(studyValues.Select(s => "\n" + s)));
+            if (InspectionReadout is not { } readout) return;
+            var studyValues = _studies.Where(_ => _inspectedIndex >= 0).Select(s => s.Renderer.Inspect(_inspectedIndex) is { } value ? $"{s.InstanceId.ToString()[..6]} · {value}" : null).Where(s => s is not null);
+            _inspectionText = ChartPalette.Text(readout + string.Concat(studyValues.Select(s => "\n" + s)));
             _inspectionText.MaxTextWidth = Math.Max(1, layout.Plot.Width - 20);
             // On a short/narrow chart, use the control's available space before giving up detail.
             if (_inspectionText.Height + 16 > layout.Plot.Height)

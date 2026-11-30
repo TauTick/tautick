@@ -1,0 +1,603 @@
+using System.Text;
+using System.Text.Json;
+using TauTick.Studies;
+using Avalonia.Headless.XUnit;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using TauTick.Desktop.Studies;
+using TauTick.Adapters.Databento;
+using TauTick.Adapters.Databento.Tests;
+using TauTick.Desktop.Workspace;
+using TauTick.MarketData;
+
+namespace TauTick.Desktop.Tests;
+
+public sealed class WorkspaceReplayTests
+{
+    private static readonly DateTimeOffset Start = new(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
+    private const ulong Second = 1_000_000_000;
+
+    [AvaloniaFact]
+    public async Task ChartRangeTransportPublishesOnlyDueCompleteEventsAndMatchesHeadlessBars()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true);
+        fixture.Row('R', eventTime: ticks - Second);
+        fixture.Row('T', price: 98, size: 1, eventTime: ticks - Second);
+        fixture.Row('A', 'B', 1, 99, 4, eventTime: ticks); // book only
+        fixture.Row('T', price: 100, size: 3, flags: 0, eventTime: ticks + 2 * Second);
+        fixture.Row('N', eventTime: ticks + 2 * Second, receiveTime: ticks + 60 * Second);
+        fixture.Row('T', price: 101, size: 1, eventTime: ticks + 300 * Second);
+        fixture.Row('T', price: 96, size: 2, eventTime: ticks + Second); // late correction
+        fixture.Row('T', price: 999, size: 40, eventTime: ticks + 600 * Second); // exclusive end
+        var directory = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(directory.FullName, "synthetic.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
+        var picker = new LocalPicker(path);
+        var document = new ChartDocument(Guid.NewGuid(), picker: picker);
+        var independent = new ChartDocument(Guid.NewGuid());
+        try
+        {
+            await document.Session.OpenAsync();
+            Assert.Null(document.Session.Error);
+            var source = document.Session.Source!;
+            Assert.Contains("Databento · mbo · synthetic.mbo.dbn.zst", source.Summary(source.Intervals));
+            Assert.Equal(7, source.Intervals.Single(i => i.StartUtc == Start).CorrectionRecord);
+            document.BeginPick(RangePick.First);
+            document.Pick(source.Overview!.Bars[1]);
+            var single = document.Selection!;
+            Assert.Equal(TimeSpan.FromMinutes(5), single.EndUtc - single.StartUtc);
+            document.Pick(source.Overview.Bars[2]);
+            var range = document.Selection!;
+            Assert.Equal((Start, Start.AddMinutes(10), 2L, 7L), (range.StartUtc, range.EndUtc, range.BeforeRecord, range.ThroughRecord));
+            await independent.RestoreAsync(document.Capture());
+            Assert.Equal(document.Session.InputReference, independent.Session.InputReference);
+            Assert.Null(independent.Selection);
+            using var input = File.OpenRead(path);
+            using var reference = new MarketDataSession(new DatabentoMboReader(input));
+            reference.RunToEnd();
+            var clock = new ManualClock();
+            using var run = new ChartReplay(source, path, range, clock);
+            await Check(3);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            run.Pause();
+            var held = run.Snapshot();
+            Assert.Equal(Start.AddSeconds(1), held.Clock);
+            clock.Advance(TimeSpan.FromSeconds(59));
+            Assert.Equal(held, run.Snapshot());
+            run.Resume();
+            clock.Advance(TimeSpan.FromMilliseconds(999));
+            Assert.Equal(3, run.Snapshot().Cursor!.Value.Record);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await Check(5);
+            Assert.Equal(3, run.Snapshot().Dataset!.Bars[^1].Volume);
+            clock.Advance(TimeSpan.FromSeconds(298));
+            await Check(7);
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await run.Completion.WaitAsync(TimeSpan.FromSeconds(5), stop);
+            Assert.Equal(PlaybackState.Ended, run.Snapshot().State);
+            await Check(7);
+            Assert.Equal(2, run.Prepared!.Cursor!.Value.Record);
+            Assert.Single(run.Prepared.Dataset!.Bars);
+
+            var study = document.Studies.Add(VwapDefinition.Id);
+            await document.Studies.Pending;
+            document.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(AnchorUtcTicks: Start.Ticks)), new(), true);
+            await document.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, study.Status);
+            document.Play();
+            await Until(() => document.Frame?.Cursor?.Record == 3);
+            document.Pause();
+            var first = document.Frame!;
+            await document.Studies.Pending;
+            Assert.Equal(StudyStatus.WaitingForData, study.Status);
+            Assert.Empty(document.Studies.Visuals);
+            document.Stop();
+            Assert.Equal(2, document.Frame!.Cursor!.Value.Record);
+            document.Play();
+            await Until(() => document.Frame?.Cursor?.Record == 3);
+            document.Pause();
+            Assert.Equal(first.Cursor, document.Frame!.Cursor);
+            var manager = new IndicatorManager(document);
+            manager.Show();
+            manager.Select(study);
+            manager.UpdateLayout();
+            var color = manager.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "VwapColor");
+            color.Text = "#123456";
+            var anchor = manager.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "VwapAnchor");
+            Assert.Contains("unavailable", anchor.SelectedItem!.ToString());
+            document.Play();
+            await Until(() => document.Frame?.Cursor?.Record == 5);
+            await document.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, study.Status);
+            Assert.Equal(100, Assert.IsType<VwapResult>(study.Result).Values[^1]);
+            Assert.Same(color, manager.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "VwapColor"));
+            Assert.Equal("#123456", color.Text);
+            Assert.NotEqual(color.Text, study.Saved.Appearance.Color);
+            Assert.Contains("12:00:00", anchor.SelectedItem!.ToString());
+            manager.Close();
+            document.BeginPick(RangePick.AdjustEnd);
+            document.Pick(source.Overview.Bars[1]);
+            Assert.Equal(single, document.Selection);
+            Assert.Null(document.Frame);
+            Assert.Same(source.Overview, document.Dataset);
+            Assert.Null(independent.Frame);
+            document.Play();
+            document.Close();
+            Assert.Null(document.Dataset);
+            Assert.Null(document.Frame);
+
+            async Task Check(long record)
+            {
+                await Until(() => run.Snapshot().Cursor?.Record == record);
+                var actual = run.Snapshot();
+                var direct = reference.ReadTimeBars(FiveMinuteBars.Width, Start.AddMinutes(-5), range.EndUtc, record);
+                Assert.Equal(direct.Bars.Select(i => i.Values).OfType<Bar>(), actual.Dataset!.Bars);
+                Assert.Equal(direct.Bars, actual.Intervals!.Where(i => i.StartUtc >= Start.AddMinutes(-5)));
+                Assert.Equal(direct.AsOf, actual.Cursor);
+                Assert.Equal(new BookLevel(99_000_000_000, 4), actual.Bid);
+            }
+        }
+        finally { independent.Close(); document.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task FractionalTickWatermarkPublishesOnFirstDuePlaybackTick()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true);
+        fixture.Row('R', eventTime: start);
+        fixture.Row('T', price: 100, size: 4, eventTime: start + 99);
+        fixture.Row('T', price: 101, size: 2, eventTime: start + 100);
+        var dir = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(dir.FullName, "fractional.dbn.zst");
+        var stop = TestContext.Current.CancellationToken;
+        await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await document.Session.OpenAsync();
+            var source = document.Session.Source!;
+            var range = source.Day!.SelectRange(Start, Start.AddMinutes(5));
+            var clock = new ManualClock();
+            using var replay = new ChartReplay(source, path, range, clock);
+            await clock.FirstWait.Task.WaitAsync(TimeSpan.FromSeconds(5), stop);
+            Assert.Equal(1, replay.Snapshot().Cursor?.Record);
+            Assert.Null(replay.Snapshot().Dataset);
+            clock.Advance(TimeSpan.FromTicks(1));
+            await Until(() => replay.Snapshot().Cursor?.Record == 3);
+            Assert.Equal(6, replay.Snapshot().Dataset!.Bars.Single().Volume);
+            clock.Advance(FiveMinuteBars.Width);
+            await replay.Completion.WaitAsync(TimeSpan.FromSeconds(5), stop);
+        }
+        finally { document.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ReplayKeepsVerifiedBytesWhenTheOriginalFileIsRewrittenInPlace()
+    {
+        var token = TestContext.Current.CancellationToken;
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        byte[] Recording(uint tradeSize)
+        {
+            using var fixture = new SyntheticMboFile(start, singleContract: true);
+            fixture.Row('R', eventTime: start, receiveTime: start);
+            // Keep the final trade beyond the decoder's compressed read-ahead.
+            var random = new Random(2026);
+            for (int i = 0; i < 50_000; i++)
+                fixture.Row('N', order: (ulong)random.NextInt64(), eventTime: start + Second, receiveTime: start + Second);
+            fixture.Row('T', price: 123, size: tradeSize, eventTime: start + 2 * Second, receiveTime: start + 2 * Second);
+            return fixture.Compress();
+        }
+
+        var dir = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(dir.FullName, "rewritten.mbo.dbn.zst");
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await File.WriteAllBytesAsync(path, Recording(1), token);
+            await document.Session.OpenAsync();
+            var source = document.Session.Source!;
+            Assert.Equal(1L, Assert.Single(source.Overview!.Bars).Volume);
+            var range = source.Day!.SelectRange(Start, Start.AddMinutes(5));
+            var clock = new ManualClock();
+            using var replay = new ChartReplay(source, path, range, clock);
+            await clock.FirstWait.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            replay.Pause();
+            Assert.Equal(1, replay.Snapshot().Cursor!.Value.Record);
+            await File.WriteAllBytesAsync(path, Recording(9), token);
+            replay.Resume();
+            clock.Advance(FiveMinuteBars.Width);
+            await replay.Completion.WaitAsync(TimeSpan.FromSeconds(10), token);
+            var frame = replay.Snapshot();
+            Assert.Equal(PlaybackState.Ended, frame.State);
+            Assert.Equal(50_002, frame.Cursor!.Value.Record);
+            Assert.Equal(source.Overview.Bars[0], Assert.Single(frame.Dataset!.Bars));
+
+            using var reopened = new ChartReplay(source, path, range, clock);
+            await reopened.Completion.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Equal(PlaybackState.Failed, reopened.Snapshot().State);
+            Assert.Contains("recording changed", reopened.Snapshot().Error);
+            Assert.Null(reopened.Prepared);
+        }
+        finally { document.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task MidnightArrivalKeepsItsExchangeDateAndDoesNotInflateTheOpeningCandle()
+    {
+        var midnight = new DateTimeOffset(Start.UtcDateTime.Date, TimeSpan.Zero);
+        ulong start = (ulong)(midnight - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true, end: start + 86_400 * Second);
+        fixture.Row('R', eventTime: start, receiveTime: start);
+        fixture.Row('T', price: 100, size: 1, eventTime: start - 25, receiveTime: start + 100);
+        fixture.Row('T', price: 110, size: 3, eventTime: start + 1_000, receiveTime: start + 1_100);
+        using var input = new MemoryStream(fixture.Compress());
+        using var file = new CsvFile("midnight.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
+            localPath: Path.Combine(Path.GetTempPath(), "midnight.mbo.dbn.zst"));
+        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
+            TestContext.Current.CancellationToken);
+        var candle = Assert.Single(source!.Overview!.Bars);
+        Assert.Equal((midnight, 3L, 110m), (candle.StartUtc, candle.Volume, candle.Close));
+        input.Position = 0;
+        using var replay = new MarketDataSession(new DatabentoMboReader(input));
+        replay.RunToEnd();
+        var prior = replay.ReadTimeBars(FiveMinuteBars.Width, midnight - FiveMinuteBars.Width, midnight);
+        Assert.Equal(1, prior.Bars.Single().Volume);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, 60, 60, "[2023-11-14T12:00:00Z, 2023-11-14T13:00:00Z) UTC")]
+    [InlineData(false, 60, 65, "Last indexed record 2023-11-14T13:00:00Z · exclusive end unknown")]
+    [InlineData(false, 0, 5, "Last indexed record 2023-11-14T12:00:00Z · exclusive end unknown")]
+    public async Task RecordingSummaryDistinguishesExclusiveEndFromLastIndexedRecord(
+        bool hasEnd, int boundaryMinutes, int fittedMinutes, string coverageText)
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        ulong boundary = start + (ulong)boundaryMinutes * 60 * Second;
+        using var fixture = new SyntheticMboFile(start, singleContract: true, end: hasEnd ? boundary : null);
+        ulong tradeTime = hasEnd ? boundary - 1 : boundary;
+        fixture.Row('T', price: 100, size: 1, eventTime: tradeTime, receiveTime: tradeTime);
+        using var input = new MemoryStream(fixture.Compress());
+        using var file = new CsvFile("boundary.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
+            localPath: Path.Combine(Path.GetTempPath(), "boundary.mbo.dbn.zst"));
+        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
+            TestContext.Current.CancellationToken);
+        Assert.Contains(coverageText, source!.Summary(source.Intervals));
+        Assert.Equal(Start.AddMinutes(fittedMinutes).Ticks, source.Extent.EndUtcTicks);
+        Assert.Equal(Start.AddMinutes(fittedMinutes - 5), Assert.Single(source.Overview!.Bars).StartUtc);
+    }
+
+    [AvaloniaFact]
+    public async Task ObservedFileEndIncludesOtherContractsWithoutCertifyingSelectedTradeCoverage()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        ulong last = start + 3600 * Second;
+        using var fixture = new SyntheticMboFile(start);
+        fixture.Row('T', price: 100, size: 1, eventTime: start, receiveTime: start);
+        fixture.Row('T', price: 150, size: 7, instrument: 8, eventTime: last - 1, receiveTime: last);
+        using var input = new MemoryStream(fixture.Compress());
+        using var file = new CsvFile("multi.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
+            localPath: Path.Combine(Path.GetTempPath(), "multi.mbo.dbn.zst"));
+        foreach (uint selected in new uint[] { 7, 8, 7 })
+        {
+            input.Position = 0;
+            var source = await WorkspaceSource.LoadAsync(input, file, null, null,
+                choices => Task.FromResult<RecordedContract?>(choices.Single(c => c.Id == selected)), TestContext.Current.CancellationToken);
+            Assert.Null(source!.ExclusiveEnd);
+            Assert.Equal(Start.AddHours(1), source.LastIndexedRecord?.ToDateTimeOffset());
+            Assert.Equal(Start.AddMinutes(65).Ticks, source.Extent.EndUtcTicks);
+            Assert.Equal(TradeCoverageStatus.Missing, source.Intervals[^1].Coverage);
+            var candle = Assert.Single(source.Overview!.Bars);
+            Assert.Equal(selected == 7 ? Start : Start.AddMinutes(55), candle.StartUtc);
+            if (selected == 7) Assert.All(source.Intervals.Skip(1), interval => Assert.Null(interval.Volume));
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MissingFileIndexAndEndLeaveTheEndUnknown()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true);
+        fixture.Row('T', price: 100, size: 2, eventTime: start + Second, receiveTime: ulong.MaxValue);
+        using var input = new MemoryStream(fixture.Compress());
+        using var file = new CsvFile("unindexed.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
+            localPath: Path.Combine(Path.GetTempPath(), "unindexed.mbo.dbn.zst"));
+        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
+            TestContext.Current.CancellationToken);
+        Assert.Null(source!.ExclusiveEnd);
+        Assert.Null(source.LastIndexedRecord);
+        Assert.Contains("end unknown", source.Summary(source.Intervals));
+        Assert.Equal(2, source.Overview!.Bars.Single().Volume);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(null, 1)]
+    [InlineData(300, 1)]
+    [InlineData(301, 2)]
+    public async Task ShortRecordingFitsCoveredM5BucketsAndRetainsNanosecondBoundaries(int? declaredEndSeconds, int count)
+    {
+        ulong at = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        ulong first = at + 20 * Second + 123_456_789;
+        ulong? end = declaredEndSeconds.HasValue ? at + (ulong)declaredEndSeconds.Value * Second : null;
+        using var file = new SyntheticMboFile(first, singleContract: true, end: end);
+        file.Row('R', eventTime: first, receiveTime: first);
+        file.Row('T', price: 100, size: 1, eventTime: first + 25 * Second, receiveTime: first + 25 * Second);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "short.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, file.Compress(), TestContext.Current.CancellationToken);
+        var chart = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await chart.Session.OpenAsync();
+            Assert.Null(chart.Session.Error);
+            var source = chart.Session.Source!;
+            Assert.Equal(count, source.Intervals.Count);
+            Assert.Equal(Start.Ticks, chart.VisibleTimeRange!.StartUtcTicks);
+            Assert.Equal(Start.AddMinutes(5 * count).Ticks, chart.VisibleTimeRange.EndUtcTicks);
+            Assert.Contains("12:00:20.123456789", source.Summary(source.Intervals));
+            if (!end.HasValue) Assert.Contains("12:00:45.123456789", source.Summary(source.Intervals));
+        }
+        finally { chart.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task BookOnlyPublicationClosesAQuietIntervalWithoutInventingPrices()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true);
+        fixture.Row('R', eventTime: start);
+        fixture.Row('N', eventTime: start + 60 * Second);
+        fixture.Row('N', eventTime: start + 300 * Second);
+        var directory = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(directory.FullName, "quiet.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), TestContext.Current.CancellationToken);
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await document.Session.OpenAsync();
+            var source = document.Session.Source!;
+            var range = source.Day!.SelectRange(Start, Start.AddMinutes(10));
+            var clock = new ManualClock();
+            using var replay = new ChartReplay(source, path, range, clock);
+            await Until(() => replay.Snapshot().Cursor?.Record == 1);
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await Until(() => replay.Snapshot().Cursor?.Record == 2);
+            var partial = replay.Snapshot();
+            var first = partial.Intervals![^2];
+            Assert.Equal(TradeCoverageStatus.Partial, first.Coverage);
+            Assert.Null(first.Volume);
+            clock.Advance(TimeSpan.FromMinutes(4));
+            await Until(() => replay.Snapshot().Cursor?.Record == 3);
+            var closed = replay.Snapshot();
+            Assert.Null(closed.Dataset);
+            Assert.True(closed.Intervals![^2].IsKnownQuiet);
+            Assert.True(closed.Intervals[^2].IsClosed);
+            Assert.Equal(0L, closed.Intervals[^2].Volume);
+            Assert.Equal(TradeCoverageStatus.Missing, closed.Intervals[^1].Coverage);
+            Assert.Null(closed.Intervals[^1].Volume);
+            Assert.Equal(first, partial.Intervals[^2]);
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await replay.Completion.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        finally { document.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task IndependentContractAndSupersededWorkersKeepTheirOwnCursorAndSource()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start);
+        fixture.Row('T', price: 100, size: 3, eventTime: start);
+        fixture.Row('T', price: 250, size: 1, instrument: 8, eventTime: start);
+        fixture.Row('T', price: 101, size: 2, eventTime: start + 30 * Second);
+        var dir = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(dir.FullName, "invented.dbn.zst");
+        var bytes = fixture.Compress();
+        await File.WriteAllBytesAsync(path, bytes, stop);
+        var reference = new CsvInputReference(path, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.Length);
+        var picker = new ReplacePicker();
+        var first = new ChartDocument(Guid.NewGuid(), picker: picker);
+        var other = new ChartDocument(Guid.NewGuid());
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            var choice = await WorkspaceSource.LoadAsync(stream, new CsvFile("invented.dbn.zst", () => Task.FromResult<Stream>(stream),
+                localPath: path), null, null, options =>
+                {
+                    Assert.Equal([new("SYN", 7), new RecordedContract("OTHER", 8)], options);
+                    return Task.FromResult<RecordedContract?>(options[1]);
+                }, stop);
+            Assert.Equal(250, choice!.Overview!.Bars.Single().Close);
+            await first.RestoreAsync(first.Capture() with { Input = reference with { Symbol = "SYN", InstrumentId = 7 } });
+            await other.RestoreAsync(other.Capture() with { Input = reference with { Symbol = "OTHER", InstrumentId = 8 } });
+            foreach (var doc in new[] { first, other })
+            {
+                doc.BeginPick(RangePick.First);
+                doc.Pick(doc.Dataset!.Bars.Single());
+                doc.Play();
+                await Until(() => doc.Frame?.Cursor is not null);
+                doc.Pause();
+            }
+            var held = first.Frame;
+            var otherFrame = other.Frame;
+            Assert.Equal(1, held!.Cursor!.Value.Record);
+            Assert.Equal(2, otherFrame!.Cursor!.Value.Record);
+            await first.Session.OpenAsync(); // canceled picker
+            Assert.Same(held, first.Frame);
+            picker.Text = "invalid";
+            await first.Session.OpenAsync();
+            Assert.NotNull(first.Session.Error);
+            Assert.Same(held, first.Frame);
+
+            first.Play();
+            picker.Text = "ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol\n" +
+                "2026-11-02T13:30:00Z,33,1,9,3,3,3,3,1,ESH2027";
+            await first.Session.OpenAsync();
+            Assert.Null(first.Session.Error);
+            await Task.Delay(100, stop);
+            Assert.Null(first.Frame);
+            Assert.Null(first.Selection);
+            Assert.Equal("ESH2027", first.Dataset!.Instrument.Symbol);
+            Assert.Same(otherFrame.Dataset, other.Dataset);
+            Assert.Equal(otherFrame, other.Frame);
+        }
+        finally { first.Close(); other.Close(); dir.Delete(true); }
+    }
+
+    private sealed class ReplacePicker : ICsvFilePicker
+    {
+        internal string? Text { get; set; }
+        public Task<CsvFile?> PickAsync() => Task.FromResult<CsvFile?>(Text is null ? null
+            : new("invented.csv", () => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Text)))));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public async Task CsvContractsWithDisjointMinutesShareTheFileExtent(int lastMinute)
+    {
+        var first = Start.AddMinutes(1);
+        var last = Start.AddHours(1).AddMinutes(lastMinute);
+        var csv = FormattableString.Invariant($"""
+            ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+            {first:O},33,1,7,100,100,100,100,2,ESZ6
+            {last:O},33,1,8,105,105,105,105,3,NQH2027
+            """);
+        foreach (var (id, start, price, volume) in new[] { (7u, Start, 100, 2), (8u, Start.AddHours(1), 105, 3) })
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+            var file = new CsvFile("invented.csv", () => Task.FromResult<Stream>(input));
+            var source = await WorkspaceSource.LoadAsync(input, file, null, null,
+                choices => Task.FromResult<RecordedContract?>(choices.Single(c => c.Id == id)), TestContext.Current.CancellationToken);
+            Assert.NotNull(source);
+            Assert.Contains("Databento · ohlcv-1m · invented.csv", source.Summary(source.Intervals));
+            Assert.Equal(first, source.CoverageStart.ToDateTimeOffset());
+            Assert.Equal(last.AddMinutes(1), source.ExclusiveEnd!.Value.ToDateTimeOffset());
+            Assert.Equal(Start.Ticks, source.Extent.StartUtcTicks);
+            Assert.Equal(Start.AddMinutes(65).Ticks, source.Extent.EndUtcTicks);
+            Assert.Equal(TradeCoverageStatus.Partial, Assert.Single(source.Intervals).Coverage);
+            Assert.Equal(new Bar(start, FiveMinuteBars.Width, price, price, price, price, volume), Assert.Single(source.Overview!.Bars));
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CsvContractChoiceAndLegacyReferenceRestoreUseVerifiedIdentity()
+    {
+        const string csv = """
+            ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+            2026-11-02T13:30:00Z,33,1,7,100,100,100,100,2,ESZ6
+            2026-11-02T13:30:00Z,33,1,8,105,105,105,105,3,NQH2027
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var file = new CsvFile("invented.csv", () => Task.FromResult<Stream>(input));
+        var selected = await WorkspaceSource.LoadAsync(input, file, null, null, choices =>
+        {
+            Assert.Equal([new("ESZ6", 7), new RecordedContract("NQH2027", 8)], choices);
+            return Task.FromResult<RecordedContract?>(choices[1]);
+        }, default);
+        Assert.Equal(new DateOnly(2027, 3, 1), selected!.Instrument.ContractMonth);
+        Assert.Equal(3, selected.Overview!.Bars.Single().Volume);
+        var directory = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(directory.FullName, "legacy.csv");
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        try
+        {
+            await File.WriteAllTextAsync(path, csv[..csv.LastIndexOf('\n')], TestContext.Current.CancellationToken);
+            await document.Session.OpenAsync();
+            Assert.Null(document.Dataset!.Instrument.ContractMonth);
+            var saved = document.Capture();
+            // Shape written before contract choice and automatic identity resolution.
+            var legacy = saved with { Input = saved.Input! with { Symbol = null, InstrumentId = null }, InputContractYear = 2036 };
+            await document.RestoreAsync(legacy);
+            Assert.Equal(new DateOnly(2036, 12, 1), document.Dataset!.Instrument.ContractMonth);
+            Assert.Equal("7", document.Dataset.Source.InstrumentId);
+        }
+        finally { document.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task VerifiedLegacyMinuteAnchorMigratesOnlyAtAnExistingFiveMinuteBoundary()
+    {
+        const string csv = """
+            ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+            2026-11-02T12:00:00Z,33,1,7,100,100,100,100,2,ESZ6
+            2026-11-02T12:01:00Z,33,1,7,103,103,103,103,1,ESZ6
+            """;
+        var dir = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(dir.FullName, "legacy.csv");
+        await File.WriteAllTextAsync(path, csv, TestContext.Current.CancellationToken);
+        var old = new ChartDocument(Guid.NewGuid(), new DatabentoMinuteCsvReader(2036), new LocalPicker(path))
+            { ContractYearText = "2036" };
+        var restored = new ChartDocument(old.Id);
+        var reopened = new ChartDocument(old.Id);
+        try
+        {
+            await old.Session.OpenAsync();
+            foreach (var bar in old.Dataset!.Bars)
+            {
+                var study = old.Studies.Add(VwapDefinition.Id);
+                await old.Studies.Pending;
+                old.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(AnchorUtcTicks: bar.StartUtc.Ticks)), new(), true);
+                await old.Studies.Pending;
+            }
+            await restored.RestoreAsync(old.Capture());
+            var saved = restored.Capture();
+            await restored.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, restored.Studies.Instances[0].Status);
+            Assert.NotEqual(old.Studies.Instances[0].Saved.AnchorInput, restored.Studies.Instances[0].Saved.AnchorInput);
+            Assert.Equal(StudyStatus.Error, restored.Studies.Instances[1].Status);
+            Assert.Equal(old.Studies.Instances[1].Saved.AnchorInput, restored.Studies.Instances[1].Saved.AnchorInput);
+            await reopened.RestoreAsync(saved);
+            var migrated = reopened.Studies.Instances[0];
+            await reopened.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, migrated.Status);
+            Assert.Equal(102, Assert.IsType<VwapResult>(migrated.Result).Values.Single());
+        }
+        finally { old.Close(); restored.Close(); reopened.Close(); dir.Delete(true); }
+    }
+
+    private static async Task Until(Func<bool> test)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        while (!test()) await Task.Delay(5, timeout.Token);
+    }
+
+    private sealed class LocalPicker(string path) : ICsvFilePicker
+    {
+        public Task<CsvFile?> PickAsync() => Task.FromResult<CsvFile?>(new(Path.GetFileName(path),
+            () => Task.FromResult<Stream>(File.OpenRead(path)), localPath: path));
+    }
+
+    // Advancing time wakes the worker so it can recheck the deadline against this clock.
+    private sealed class ManualClock : TimeProvider
+    {
+        private long ticks;
+        private TimerCallback? wake;
+        internal TaskCompletionSource FirstWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref ticks);
+        public void Advance(TimeSpan duration)
+        {
+            Interlocked.Add(ref ticks, duration.Ticks);
+            wake?.Invoke(null);
+        }
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            wake = callback;
+            return new InertTimer(FirstWait);
+        }
+        private sealed class InertTimer(TaskCompletionSource firstWait) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                firstWait.TrySetResult();
+                return true;
+            }
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+}

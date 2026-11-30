@@ -15,8 +15,13 @@ public sealed class MarketDataSession : IDisposable
 
     /// <summary>Stream the latest trade and 15-second candle at each completed position.
     /// Retains interval aggregates and coverage for late events, without retaining historical cursors.</summary>
-    public static MarketDataSession ForCursorInspection(IOrderBookSource source) =>
-        new(source, false, new CursorCandleIndex());
+    public static MarketDataSession ForCursorInspection(IOrderBookSource source, TimeSpan? interval = null)
+    {
+        var width = interval ?? RecordedDay.Width;
+        if (width != RecordedDay.Width && width != FiveMinuteBars.Width)
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        return new(source, false, new CursorCandleIndex(width));
+    }
 
     private MarketDataSession(IOrderBookSource source, bool retainHistory, CursorCandleIndex? candleIndex)
     {
@@ -44,6 +49,11 @@ public sealed class MarketDataSession : IDisposable
         ?? throw new InvalidOperationException("Open a cursor inspection session to read the current candle.")).Current;
     public TimeBarInterval ReadCursorBar(DateTimeOffset startUtc) => (candleIndex
         ?? throw new InvalidOperationException("Open a cursor inspection session to read a selected candle.")).Read(startUtc);
+
+    /// <summary>Half-open nanosecond bounds affected by the most recent cursor inspection step.
+    /// An empty bound has End less than or equal to Start.</summary>
+    public (ulong Start, ulong End) CursorBarChanges => (candleIndex
+        ?? throw new InvalidOperationException("Open a cursor inspection session to track changed candles.")).Changes;
 
     public ulong? ExchangeWatermark => TradePublication.Watermark;
     private SessionTradeHistory TradePublication => trades ?? throw new InvalidOperationException("Trade publication is disabled.");
