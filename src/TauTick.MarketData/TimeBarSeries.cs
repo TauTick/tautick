@@ -26,6 +26,7 @@ public sealed class TimeBarSeries
         Bars = Array.AsReadOnly(bars.ToArray());
     }
 
+    public Guid SessionId { get; internal init; }
     public string Symbol { get; }
     public uint InstrumentId { get; }
     public ReplayPosition? AsOf { get; }

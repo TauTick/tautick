@@ -30,9 +30,11 @@ public sealed class MarketDataSession : IDisposable
         Symbol = source.Symbol;
         book = new(source.InstrumentId);
         if (retainHistory || candleIndex is not null)
-            trades = new(Symbol, source.InstrumentId, candleIndex);
+            trades = new(Symbol, source.InstrumentId, candleIndex, SessionId);
     }
 
+    /// <summary>Identifies results from this session instance, including after replay advances.</summary>
+    public Guid SessionId { get; } = Guid.NewGuid();
     public string Symbol { get; }
     public uint InstrumentId => book.InstrumentId;
     public long RecordsRead { get; private set; }
@@ -72,6 +74,11 @@ public sealed class MarketDataSession : IDisposable
     public TimeBarSeries ReadTimeBars(TimeSpan interval, DateTimeOffset startUtc, DateTimeOffset endUtc,
         long? asOfRecord = null, bool rollupFromMinutes = false) =>
         TradeHistory.ReadBars(interval, startUtc, endUtc, asOfRecord, rollupFromMinutes);
+
+    /// <summary>Read the executed quantities by price and aggressor for one aligned time bar
+    /// at the same completed cursor as its OHLCV and coverage.</summary>
+    public TimeBarFootprint ReadFootprint(TimeSpan interval, DateTimeOffset startUtc, long? asOfRecord = null) =>
+        TradeHistory.ReadFootprint(interval, startUtc, asOfRecord);
 
     private SessionTradeHistory TradeHistory => TradeHistoryEnabled ? trades!
         : throw new InvalidOperationException("This session was opened without trade history.");

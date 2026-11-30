@@ -22,6 +22,8 @@ ATAS documents switching from candles to footprints by stretching the time scale
 
 Footprints require executed volume by price within each bar, with aggressor classification for a bid/ask breakdown. Individual trades or a validated precomputed footprint can supply it; full MBO is not required. OHLCV alone cannot recover that distribution. Resting-order additions and cancellations must not be counted as executed volume. Unknown aggressor side stays explicit.
 
+The headless session supplies ascending price levels for one candle's exact UTC interval and replay cursor. The synthetic fixture gives a future renderer two rows, with two bought and three sold at 100 and one unknown at 101. [Calculation contract](time-bars.md#footprint-for-one-time-bar) · [Reusable fixture](../samples/TauTick.SyntheticData/SyntheticFootprint.cs)
+
 Availability is specific to the recording, instrument and interval. Distinguish unsupported detail, not-yet-loaded detail and incomplete coverage from known zero volume. For CSV input, the proposed interaction should keep candles visible and explain that footprint detail is unavailable. A future detail request runs outside drawing callbacks; a superseded request cannot replace the current view.
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.

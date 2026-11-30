@@ -1,3 +1,5 @@
+using TauTick.SyntheticData;
+
 namespace TauTick.MarketData.Tests;
 
 /// <summary>Invented trades and explicit source coverage; no downloaded market data.</summary>
@@ -6,6 +8,117 @@ public sealed class TimeBarTests
     private static readonly DateTimeOffset Start = new(2025, 1, 1, 12, 0, 0, TimeSpan.Zero);
     private static readonly ulong Origin = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
     private static readonly TimeSpan FifteenSeconds = TimeSpan.FromSeconds(15);
+
+    [Fact]
+    public void FootprintReconcilesAllAggressorSidesAndExcludesFillAttribution()
+    {
+        using var session = new MarketDataSession(SyntheticFootprint.CreateSource());
+        session.RunToEnd();
+        var start = SyntheticFootprint.StartUtc;
+        var width = SyntheticFootprint.Interval;
+        var footprint = session.ReadFootprint(width, start, 4);
+        var series = session.ReadTimeBars(width, start, start + width, 4);
+
+        Assert.Equal("SYN", footprint.Symbol);
+        Assert.Equal(7u, footprint.InstrumentId);
+        Assert.Equal(series.AsOf, footprint.AsOf);
+        Assert.Equal(Assert.Single(series.Bars), footprint.Bar);
+        Assert.Equal(TradeCoverageStatus.Complete, footprint.Bar.Coverage);
+        Assert.Equal([
+            new FootprintLevel(100_000_000_000, 2, 3, 0),
+            new FootprintLevel(101_000_000_000, 0, 0, 1)
+        ], footprint.Levels);
+        Assert.Equal(6, footprint.Bar.Volume);
+        Assert.Equal(footprint.Bar.Volume, footprint.Levels.Sum(l => l.BuyVolume + l.SellVolume + l.UnknownVolume));
+    }
+
+    [Fact]
+    public void EqualCandlesFromDifferentSessionsKeepTheirOwnFootprintIdentity()
+    {
+        var update = Print(1, 0, 100, 5);
+        var trade = update.Trade!;
+        using var buys = Session([update with { Trade = trade with { AggressorSide = OrderSide.Bid } }]);
+        using var sells = Session([update with { Trade = trade with { AggressorSide = OrderSide.Ask } }]);
+        buys.RunToEnd();
+        sells.RunToEnd();
+
+        var buyFootprint = buys.ReadFootprint(FifteenSeconds, Start);
+        var sellFootprint = sells.ReadFootprint(FifteenSeconds, Start);
+        Assert.Equal(buyFootprint.Bar, sellFootprint.Bar);
+        Assert.Equal(buyFootprint.AsOf, sellFootprint.AsOf);
+        Assert.Equal(5, Assert.Single(buyFootprint.Levels).BuyVolume);
+        Assert.Equal(5, Assert.Single(sellFootprint.Levels).SellVolume);
+        Assert.NotEqual(buys.SessionId, sells.SessionId);
+        Assert.Equal(buys.SessionId, buyFootprint.SessionId);
+        Assert.Equal(sells.SessionId, sellFootprint.SessionId);
+        Assert.Equal(buyFootprint.SessionId, Bars(buys).SessionId);
+        Assert.Equal(sellFootprint.SessionId, Bars(sells).SessionId);
+    }
+
+    [Fact]
+    public void FootprintKeepsExactPricesAndUsesExchangeEdgesAndPublicationCursors()
+    {
+        const ulong edge = 15_000_000_000;
+        using var session = Session([
+            Print(1, edge - 1, 100.000000001m, 2),
+            Print(2, edge, 101, 3, complete: false),
+            Update(3, edge) with { TradeCoverage = new(Origin, Origin + edge) },
+            Print(4, 1, 100, 1, complete: false),
+            Update(5, edge),
+            Print(6, 2, 100, 50, complete: false) // Unpublished at EOF.
+        ]);
+        session.RunToEnd();
+        var next = Start + FifteenSeconds;
+        var pending = session.ReadFootprint(FifteenSeconds, next, 2);
+        Assert.Equal(1, pending.AsOf!.Value.Record);
+        Assert.Empty(pending.Levels);
+        Assert.Null(pending.Bar.Volume);
+        var published = session.ReadFootprint(FifteenSeconds, next, 3);
+        Assert.Equal(new FootprintLevel(101_000_000_000, 0, 0, 3), Assert.Single(published.Levels));
+
+        var beforeLate = session.ReadFootprint(FifteenSeconds, Start, 4);
+        Assert.Equal(3, beforeLate.AsOf!.Value.Record);
+        Assert.Null(beforeLate.Bar.CorrectionRecord);
+        Assert.Equal(new FootprintLevel(100_000_000_001, 0, 0, 2), Assert.Single(beforeLate.Levels));
+        var corrected = session.ReadFootprint(FifteenSeconds, Start);
+        Assert.Equal(5, corrected.AsOf!.Value.Record);
+        Assert.Equal(5, corrected.Bar.CorrectionRecord);
+        Assert.Equal(Bars(session, 5).Bars[0], corrected.Bar);
+        Assert.Equal([
+            new FootprintLevel(100_000_000_000, 0, 0, 1),
+            new FootprintLevel(100_000_000_001, 0, 0, 2)
+        ], corrected.Levels);
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.ReadFootprint(FifteenSeconds, Start, 6));
+    }
+
+    [Fact]
+    public void FootprintDistinguishesUncoveredPartialAndQuietAtTheRequestedCursor()
+    {
+        using var session = Session([
+            Update(1, 0) with { TradeCoverage = new(Origin, Origin + 1_000) },
+            Print(2, 5, 100, uint.MaxValue),
+            Print(3, 6, 100, 1),
+            Update(4, 30_000_000_000) with { TradeCoverage = new(Origin + 15_000_000_000, Origin + 30_000_000_000) }
+        ]);
+        session.RunToEnd();
+        var missing = session.ReadFootprint(FifteenSeconds, Start, 0);
+        Assert.Null(missing.AsOf);
+        Assert.Equal(TradeCoverageStatus.Missing, missing.Bar.Coverage);
+        Assert.Null(missing.Bar.Volume);
+        Assert.Empty(missing.Levels);
+        var partial = session.ReadFootprint(FifteenSeconds, Start, 1);
+        Assert.Equal(TradeCoverageStatus.Partial, partial.Bar.Coverage);
+        Assert.Null(partial.Bar.Volume);
+        Assert.Empty(partial.Levels);
+        var observed = session.ReadFootprint(FifteenSeconds, Start, 3);
+        Assert.Equal(TradeCoverageStatus.Partial, observed.Bar.Coverage);
+        Assert.Equal((long)uint.MaxValue + 1, Assert.Single(observed.Levels).UnknownVolume);
+        Assert.Equal(observed.Levels[0].UnknownVolume, observed.Bar.Volume);
+        var quiet = session.ReadFootprint(FifteenSeconds, Start + FifteenSeconds);
+        Assert.True(quiet.Bar.IsKnownQuiet);
+        Assert.Equal(0, quiet.Bar.Volume);
+        Assert.Empty(quiet.Levels);
+    }
 
     [Fact]
     public void EdgePrintsPublishAtSeparateCursorsAndHistoricalQueriesDoNotSeeAhead()
@@ -199,6 +312,7 @@ public sealed class TimeBarTests
         bookOnly.RunToEnd();
         Assert.False(bookOnly.TradeHistoryEnabled);
         Assert.Throws<InvalidOperationException>(() => bookOnly.ReadTrades());
+        Assert.Throws<InvalidOperationException>(() => bookOnly.ReadFootprint(FifteenSeconds, Start));
         using var session = Session([Print(1, 0, 100, 1)]);
         session.RunToEnd();
         var source = new DataSourceIdentity("Synthetic", "Test", "trades", "fixture", "7");
@@ -215,11 +329,11 @@ public sealed class TimeBarTests
     private static OrderBookUpdate Update(long record, ulong time) =>
         new(7, new(record, Origin + time, Origin + time + 1_000, (uint)record, false, false),
             OrderAction.None, OrderSide.None, 0, 0, 0, true, false);
-    private static OrderBookUpdate Print(long record, ulong time, int price, uint quantity,
+    private static OrderBookUpdate Print(long record, ulong time, decimal price, uint quantity,
         bool complete = true, TradeCoverageRange? coverage = null)
     {
         var update = Update(record, time);
         return update with { EndsEvent = complete, TradeCoverage = coverage,
-            Trade = new(7, update.Position, price * 1_000_000_000L, quantity, OrderSide.None) };
+            Trade = new(7, update.Position, (long)(price * 1_000_000_000m), quantity, OrderSide.None) };
     }
 }

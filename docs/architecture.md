@@ -31,9 +31,10 @@ the Charting project.
 
 The right panel is dimmed with dashed outlines and arrows. It shows **unimplemented
 capabilities and proposed data flow**, not existing projects or agreed interfaces.
-It is not a delivery sequence. Footprints can use trades without MBO reconstruction;
-OHLCV bars cannot supply executed volume by price. Semantic zoom must retain the
-same bar boundaries and timeframe.
+Since the diagram's snapshot, MarketData has added a one-bar footprint query over
+normalized trades. OHLCV bars alone lack the executed quantities at each price.
+The proposed chart display and semantic zoom retain the candle's boundaries and
+timeframe. [Headless footprint contract](time-bars.md#footprint-for-one-time-bar)
 
 ## Current ownership
 
@@ -68,7 +69,7 @@ MarketData streams completed-event trades and coverage to build interval aggrega
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.
-Linked replay across charts, footprints, detector warmup and saved experiments remain future work. Entry Trigger
+Linked replay across charts, footprint rendering, detector warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or
