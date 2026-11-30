@@ -143,6 +143,34 @@ public sealed class ChartRenderingTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void SingleCandleShadingStaysWithinItsProjectedRangeInANarrowPane()
+    {
+        var chart = new BarChart();
+        var day = ChartFixtures.Start.Date;
+        var start = day.AddHours(7).AddMinutes(20);
+        var end = start.AddMinutes(5);
+        chart.SetEmptyTimeRange(new(day.Ticks, day.AddDays(1).Ticks), TimeSpan.FromMinutes(5));
+        var window = new Window { Width = 306, Height = 500, Content = chart };
+        try
+        {
+            window.Show();
+            Arrange(chart, 306, 500);
+            var layout = Assert.IsType<ChartLayout>(chart.PreparedLayout);
+            double left = layout.Coordinates.X(start.Ticks), right = layout.Coordinates.X(end.Ticks);
+            Assert.InRange(right - left, 0.5, 1);
+            using var before = Raster(chart);
+            chart.HighlightRange(new(start.Ticks, end.Ticks));
+            using var highlighted = Raster(chart);
+            int y = (int)layout.Plot.Top + 5;
+            var shaded = Enumerable.Range((int)layout.Plot.Left, (int)layout.Plot.Width)
+                .Where(x => highlighted.GetPixel(x, y) != before.GetPixel(x, y)).ToArray();
+            Assert.NotEmpty(shaded);
+            Assert.All(shaded, x => Assert.True(x < right && x + 1 > left, $"Pixel {x} outside [{left}, {right})."));
+        }
+        finally { window.Close(); }
+    }
+
     private static bool IsCandle(SKColor color) => color.Green > 100 && color.Red < 100
         || color.Red > 200 && color.Blue < 170;
 

@@ -14,6 +14,7 @@ public sealed class MainWindow : Window
 {
     private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 11 };
     private readonly ContentControl _content = new();
+    private ContentTab? _presentedTab;
     private readonly WindowHeader _header = new();
     private ContentTabBar _tabs => _header.Tabs;
     private readonly Button _retrySave = new() { Name = "RetryWorkspaceSave", Content = "Retry", IsVisible = false };
@@ -101,7 +102,7 @@ public sealed class MainWindow : Window
             if (e.Key == Key.O)
             {
                 e.Handled = true;
-                if (!chart.IsRestoring && !chart.Session.IsBusy && (!chart.IsProduction || chart.ContractYear is not null))
+                if (!chart.IsRestoring && !chart.Session.IsBusy)
                 { Controller.ActivateChart(id); await chart.Session.OpenAsync(); }
             }
             else if (e.Key == Key.D0) { e.Handled = true; Controller.ActivateChart(id); chart.FitToData(); }
@@ -110,14 +111,24 @@ public sealed class MainWindow : Window
         Refresh();
     }
 
-    internal void ReleaseContent() => _content.Content = null;
+    internal void ReleaseContent()
+    {
+        _content.Content = null;
+        _presentedTab?.ReleaseSurface();
+        _presentedTab = null;
+    }
     internal void CloseForLayout() { _layoutClose = true; _allowClose = true; Close(); }
     private void Refresh()
     {
         if (Controller.IsClosed) return;
         _tabs.SetTabs(Model.Tabs.Select(t => new ContentTabItem(t.Id.ToString(), t.Name)), Model.SelectedTabId?.ToString());
         var selected = Model.SelectedTab;
-        if (selected is not null && !ReferenceEquals(_content.Content, selected.Surface)) _content.Content = selected.Surface;
+        if (!ReferenceEquals(selected, _presentedTab))
+        {
+            ReleaseContent();
+            _presentedTab = selected;
+            _content.Content = selected?.Surface;
+        }
         if (Controller.Notice is { } notice) SetStatus(notice);
         Title = "TauTick — Workspace";
     }

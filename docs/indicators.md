@@ -18,8 +18,9 @@ with the anchor bar. Default anchor is dataset start; explicit anchors select an
 existing loaded bar's UTC start. Before the anchor or with zero cumulative volume,
 there is no value. After positive volume, known-zero-volume bars retain the value.
 Missing intervals contribute nothing, remain missing and break the drawn line.
-The input represents completed historical bars; no live/incomplete-bar semantics
-are inferred. Panning/zooming never changes calculation inputs or anchor.
+In workspace replay, VWAP uses the published OHLCV snapshot, including the forming
+candle. A verified anchor later in the recording waits for its first published trade.
+Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
 
 Arithmetic uses checked .NET decimal operations, including the HLC3 sum, product
 and accumulated totals; division follows decimal's representable precision. Any
@@ -33,7 +34,10 @@ are bound to a SHA-256 of instrument/source identity and the full immutable bars
 A different input produces an anchor error. Select a different loaded bar, or
 check **Bind selected anchor to this dataset on Apply**, then Apply to deliberately
 rebind it. Appearance-only edits preserve an incompatible binding and its error.
-A matching restored input restores the anchor. Failed imports leave the
+A matching restored input restores the anchor. For a legacy minute CSV, the
+workspace verifies the original bytes, contract and minute-bar binding. An anchor
+on an existing M5 start keeps its UTC time and binds to the M5 overview. An
+anchor inside an M5 candle requires a new selection. Failed imports leave the
 previous accepted studies intact. Workspace input verification still checks the
 original file bytes before parsing. The public reference data covers part of a
 session; neither dataset start nor midnight implies a session boundary.
@@ -101,7 +105,7 @@ dotnet build tests/TauTick.Desktop.Native --no-restore
 dotnet run --project tests/TauTick.Desktop.Native --no-build --no-restore -- --study-demo
 ```
 
-Enter the full contract year and open an appropriate CSV. The reserved teal region
+Open an appropriate CSV with **Open Databento file…**. The reserved teal region
 and orange level marker are labeled synthetic; VWAP remains calculated from the
 accepted bars. Hover/click the reserved region: it shows a synthetic level tooltip
 and writes `SYNTHETIC_REGION_PRESSED` to stdout. Chart wheel/drag still operate in

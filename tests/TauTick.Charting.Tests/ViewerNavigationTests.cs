@@ -19,8 +19,8 @@ public sealed class ViewerNavigationTests
         const string csv = """
             ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
             2025-09-22T09:30:00.0000000Z,33,1,42,100.125,105.375,98.25,103.5,123,ESZ5
-            2025-09-22T09:31:00.0000000Z,33,1,42,103,104,97,99,456,ESZ5
-            2025-09-22T09:33:00.0000000Z,33,1,42,100,102,98,100,0,ESZ5
+            2025-09-22T09:35:00.0000000Z,33,1,42,103,104,97,99,456,ESZ5
+            2025-09-22T09:45:00.0000000Z,33,1,42,100,102,98,100,0,ESZ5
             """;
         var picker = new Picker(csv);
         var window = new MainWindow(picker: picker);
@@ -28,14 +28,13 @@ public sealed class ViewerNavigationTests
         try
         {
             var ready = System.Diagnostics.Stopwatch.StartNew();
-            while (!window.GetVisualDescendants().OfType<TextBox>().Any(c => c.Name == "ContractYear"))
+            while (!window.GetVisualDescendants().OfType<Button>().Any(c => c.Name == "OpenCsv"))
             {
                 Assert.True(ready.Elapsed < TimeSpan.FromSeconds(10), "Dock did not present the chart content.");
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 await Task.Delay(10);
             }
-            window.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "ContractYear").Text = "2025";
             await window.Session.OpenAsync();
             Dispatcher.UIThread.RunJobs();
             using var frame = window.CaptureRenderedFrame();

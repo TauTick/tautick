@@ -323,3 +323,31 @@ evidence, not portable fixtures or a dependency of tests.
 
 Use the [acceptance walkthrough](workspace.md#controls-and-acceptance-walkthrough)
 on those environments before declaring complete cross-platform acceptance.
+
+## M5 range replay · 2026-11-29
+
+TAU-22 was exercised on Linux x64 with .NET SDK 10.0.115, Avalonia 12.1.5, Xvfb, D-Bus and Openbox. The desktop and gallery ran natively in isolated profiles. The revision under test was the TAU-22 worktree based on `347b50b`. Native Windows selection, forming candles and transport are deferred to a subsequent Windows review.
+
+- Opened the October 28 and November 2, 2026 ESZ6 daily files through the workspace picker. Both opened without a symbol or year prompt. The 09:30 New York replay clock matched 13:30 UTC (EDT) on October 28 and 14:30 UTC (EST) on November 2.
+- Selected the October 28 16:50 and 16:55 candles by pointer. The highlight covered [16:50, 17:00) UTC. Adjusting the end moved it to 17:05 and back. The same boundaries remained after zoom and drag. Inspected native pixels showed the historical candles and then a forming 16:50 candle with the future part of the chart blank. Exercised Play, Pause, resume, Stop, replay and Overview.
+- Verified the October 28 compressed SHA-256 against the [reference recording](esz6-candle-verification.md). At completed record 6,506,300 the 16:50 M5 volume was 4,157. The four-contract print at 7774.50 in record 6,506,301 published once at completed record 6,506,307 and raised volume to 4,161.
+- The public ESZ5 minute CSV opened as 192 M5 candles. Independent decimal aggregation of all 960 input rows matched every timestamp, OHLC and volume. The workspace displayed the MBO replay requirement. In a synthetic multi-contract CSV, selecting NQH2027 restored instrument ID 8 and March 2027 maturity after restarting the app. Its recording date was November 2, 2026. The native gallery also exercised the shared file-open button.
+- The [desktop replay tests](../tests/TauTick.Desktop.Tests/WorkspaceReplayTests.cs) use an invented compressed recording and a deterministic clock to compare cursor, book and candles with uninterrupted headless replay. They exercise a book-only event, multi-record publication, the next candle, a late correction and the exclusive end. They also compare cursor-limited interval coverage and exercise quiet zero volume, future VWAP anchors and verified minute-anchor migration. A chart pointer test inspects quiet, partial and missing intervals without prices. The [definition tests](../tests/TauTick.Adapters.Databento.Tests/FuturesContractTests.cs) cover matching, unrelated and conflicting local DBN instrument definitions.
+
+A synthetic 25-second MBO extract fitted one five-minute interval in the native Linux chart. The UTC summary preserved the fractional boundaries of 16:50:20.123456789 and 16:50:45.123456789. Regression checks also cover exclusive metadata ends on M5 boundaries, multi-day records with an unspecified end, and draft VWAP appearance edits during replay.
+
+On native Linux, separate tabs paused the October 28 and November 2 recordings at distinct cursors. Six pointer switches retained both selections, books and clocks. Resuming the November chart advanced only its cursor. A deterministic regression holds an event at start + 99 ns until the first 100 ns tick. The workspace frame and uninterrupted headless replay matched on cursor, best quotes, OHLC, volume and interval coverage at both October reference records.
+
+The adapter read all 26 supplied daily MBO files through EOF (515,744,355 source records). Two synthetic files exercised receive-time indexing in the native workspace. A trade exchanged 25 ns before midnight arrived inside the declared day and the opening candle showed only the three contracts exchanged after midnight. In a two-contract file without a declared end, selecting the contract that last traded at 12:00 still fitted through 13:05. Inspecting its 13:00 slot showed missing coverage and unknown volume.
+
+A synthetic CSV contained one ESZ6 minute at 12:00 UTC and one NQH2027 minute at 13:00. On native Linux, opening either contract and using Fit after a wheel zoom showed the full [12:00, 13:05) M5 range. The file summary ended at 13:01. Pointer inspection showed the selected contract’s price and volume at one end and unknown volume at the other. Restart restored NQH2027 and the same viewport.
+
+The native workspace displayed the provider, schema and accepted filename for both input types. During synthetic MBO playback with trades 50 ms apart, 180 ms pointer presses on the VWAP legend’s Hide and Show buttons each changed visibility while the replay cursor advanced.
+
+Three single-trade MBO files exercised the UTC coverage readout on native Linux. With a declared 13:00 exclusive end, the trade 1 ns before the boundary appeared in the 12:55 candle. With an unspecified end and a last indexed trade at 13:00, the readout labeled that record and the chart included the 13:00 candle. When the only trade was at the file start, the readout showed that instant as both start and last indexed record and marked the exclusive end unknown.
+
+On native Linux, playback paused at record 1 while a synthetic file’s unread trade was rewritten in place from one contract to nine. After resume, pointer inspection at completed record 50,002 showed the original one-contract volume. Starting a new run detected the changed recording and offered to reopen it. The October reference comparison also matched both exact cursors using the private replay snapshot.
+
+In two side-by-side 307-DIP chart panes, one fitted M5 interval occupied 0.80 DIP. The October 28 selection from 07:20 to 07:25 UTC shaded only pixels intersecting that interval. Clicking the next pixel selected the 07:25 candle. With both October and November paused, the wrapped readouts visibly retained each chart’s UTC range, New York clock, complete record number, book status, bid and ask.
+
+On native Linux, a synthetic ESH1 CSV with instrument ID 7 opened as March 2031 with one matching uppercase `.DBN.ZST` definition. Adding a lowercase definition for 2021 and reopening the same CSV retained ESH1 and ID 7 and displayed an unresolved year. Adapter tests also exercised a mixed-case, uncompressed definition.

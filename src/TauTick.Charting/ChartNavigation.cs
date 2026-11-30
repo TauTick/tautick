@@ -46,18 +46,22 @@ internal static class BarInspection
     /// makes an exact rendered boundary belong to the next bar, without rounding a time into a gap.
     /// </summary>
     public static int Find(IReadOnlyList<Bar> bars, ChartCoordinates coordinates, double x)
+        => Find(bars, coordinates, x, b => b.StartUtc.Ticks, b => b.EndUtc.Ticks);
+
+    public static int Find<T>(IReadOnlyList<T> intervals, ChartCoordinates coordinates, double x,
+        Func<T, long> start, Func<T, long> end)
     {
         if (!double.IsFinite(x) || x < coordinates.Left || x >= coordinates.Left + coordinates.Width) return -1;
         var left = 0;
-        var right = bars.Count;
+        var right = intervals.Count;
         while (left < right)
         {
             var middle = left + (right - left) / 2;
-            if (coordinates.X(bars[middle].StartUtc.Ticks) <= x) left = middle + 1;
+            if (coordinates.X(start(intervals[middle])) <= x) left = middle + 1;
             else right = middle;
         }
         var index = left - 1;
-        return index >= 0 && x < coordinates.X(bars[index].EndUtc.Ticks) ? index : -1;
+        return index >= 0 && x < coordinates.X(end(intervals[index])) ? index : -1;
     }
 
     public static string Format(Bar bar) => string.Create(CultureInfo.InvariantCulture,

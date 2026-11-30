@@ -15,6 +15,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private readonly CancellationToken cancellation;
     private readonly byte[] buffer;
     private readonly int recordSize;
+    private const ulong NanosecondsPerDay = 86_400_000_000_000;
+    private readonly ulong utcDay;
     private readonly bool tsOut;
     private readonly Dictionary<byte, ReplayPosition> initialChannelGaps = [];
     private byte? selectedChannel;
@@ -27,12 +29,13 @@ public sealed class DatabentoMboReader : IOrderBookSource
 
     public string Symbol { get; }
     internal bool HasSingleContract { get; }
+    internal ulong? LastFileIndexNanoseconds { get; private set; }
     public uint InstrumentId { get; }
     public DateTimeOffset DayStartUtc { get; }
     public long RecordsRead { get; private set; }
 
     public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, uint? instrumentId = null)
     {
         if (bufferRecords <= 0 || bufferRecords > 1_048_576)
             throw new ArgumentOutOfRangeException(nameof(bufferRecords));
@@ -41,8 +44,15 @@ public sealed class DatabentoMboReader : IOrderBookSource
         try
         {
             var metadata = MetadataDecoder.Decode(input);
-            (Symbol, InstrumentId, HasSingleContract) = ResolveInstrument(metadata, symbol);
-            DayStartUtc = DateTimeOffset.UnixEpoch.AddDays(metadata.Start / 86_400_000_000_000UL);
+            var contracts = Contracts(metadata);
+            var selected = contracts.Where(c => (symbol is null || c.Symbol == symbol)
+                && (instrumentId is null || c.Id == instrumentId)).ToArray();
+            if (selected.Length != 1)
+                throw new InvalidDataException("Expected one mapped contract for the UTC day. Select it with --symbol.");
+            (Symbol, InstrumentId) = selected[0];
+            HasSingleContract = contracts.Length == 1;
+            utcDay = metadata.Start / NanosecondsPerDay;
+            DayStartUtc = DateTimeOffset.UnixEpoch.AddDays(utcDay);
             coverageThrough = metadata.Start;
             tsOut = metadata.TsOut;
             recordSize = MboMsg.WireSize + (tsOut ? sizeof(ulong) : 0);
@@ -80,6 +90,14 @@ public sealed class DatabentoMboReader : IOrderBookSource
             RecordsRead++;
             if (mbo.Header.PublisherId != (ushort)Publisher.GlbxMdp3Glbx)
                 throw new InvalidDataException($"Unexpected publisher at record {RecordsRead}.");
+            // The DBN MBO file index is receive time, including for other instruments.
+            // An exchange event can belong to an earlier UTC date and still arrive in this file.
+            if (mbo.IndexTs != DbnConstants.UndefTimestamp)
+            {
+                if (mbo.IndexTs / NanosecondsPerDay != utcDay)
+                    throw new InvalidDataException($"Select an MBO file covering a single UTC day. Record {RecordsRead} has a receive time outside that day.");
+                LastFileIndexNanoseconds = Math.Max(LastFileIndexNanoseconds ?? 0, mbo.IndexTs);
+            }
             if (mbo.Header.InstrumentId != InstrumentId)
             {
                 // A channel gap also affects this book when another instrument carries the flag.
@@ -150,7 +168,14 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private static ulong CoverageTime(ReplayPosition position) =>
         !position.IsSnapshot && position.EventNanoseconds != ulong.MaxValue ? position.EventNanoseconds : 0;
 
-    private static (string, uint, bool) ResolveInstrument(Metadata metadata, string? symbol)
+    public static (RecordedContract[] Contracts, ulong Start, ulong? End) ReadHeader(Stream compressed)
+    {
+        using var input = new DecompressionStream(compressed, leaveOpen: true);
+        var metadata = MetadataDecoder.Decode(input);
+        return (Contracts(metadata), metadata.Start, metadata.End);
+    }
+
+    private static RecordedContract[] Contracts(Metadata metadata)
     {
         if (metadata.Dataset != "GLBX.MDP3" || metadata.Schema != Schema.Mbo
             || metadata.StypeIn != SType.RawSymbol || metadata.StypeOut != SType.InstrumentId)
@@ -165,11 +190,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
                       from interval in mapping.Intervals
                       where interval.StartDate <= date && date < interval.EndDate
                       select (mapping.RawSymbol, interval.Symbol)).Distinct().ToArray();
-        var contracts = symbol is null ? mapped : mapped.Where(m => m.RawSymbol == symbol).ToArray();
-        if (contracts.Length != 1 || !uint.TryParse(contracts[0].Symbol, NumberStyles.None,
-                CultureInfo.InvariantCulture, out var id))
-            throw new InvalidDataException("Expected one mapped contract for the UTC day. Select it with --symbol.");
-        return (contracts[0].RawSymbol, id, mapped.Length == 1);
+        return mapped.Select(m => uint.TryParse(m.Symbol, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            ? new RecordedContract(m.RawSymbol, id) : throw new InvalidDataException("Invalid mapped instrument ID.")).ToArray();
     }
 
     private static OrderBookUpdate Normalize(in MboMsg mbo, long record)

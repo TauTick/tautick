@@ -20,13 +20,13 @@ public sealed partial class WorkspaceTests
         ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
         2025-09-22T09:30:00Z,33,1,42,100,105,98,103,123,ESZ5
         2025-09-22T09:31:00Z,33,1,42,103,104,97,99,456,ESZ5
-        2025-09-22T09:33:00Z,33,1,42,100,102,98,100,0,ESZ5
+        2025-09-22T09:40:00Z,33,1,42,100,102,98,100,0,ESZ5
         """;
 
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MissingOrChangedCsvDoesNotSilentlyLoadAndExplicitReplacementUsesNewYear(bool missing)
+    public async Task MissingOrChangedCsvDoesNotSilentlyLoadAndReplacementUsesItsOwnMaturity(bool missing)
     {
         using var temp = new TempInput(Csv);
         var document = new ChartDocument(Guid.NewGuid(), picker: new PathPicker(temp.File));
@@ -43,8 +43,7 @@ public sealed partial class WorkspaceTests
             Assert.NotNull(restored.Session.Error);
             Assert.Equal(saved.Input, restored.Capture().Input);
             Assert.Contains(missing ? "no longer exists" : "has changed", restored.Session.Error);
-            await File.WriteAllTextAsync(temp.File, Csv.Replace("ESZ5", "ESH6"));
-            restored.ContractYearText = "2026";
+            await File.WriteAllTextAsync(temp.File, Csv.Replace("ESZ5", "ESH2026"));
             await restored.Session.OpenAsync();
             Assert.Null(restored.Session.Error);
             Assert.Equal(new DateOnly(2026, 3, 1), restored.Dataset!.Instrument.ContractMonth);

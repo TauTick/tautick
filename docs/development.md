@@ -134,7 +134,7 @@ xdotool windowactivate --sync "$TAUTICK_WINDOW"
 ```
 
 Use AT-SPI (`gi.repository.Atspi`) to find controls by PID, role and ID:
-`ContractYear`, `OpenCsv`, `FitData`, `DatasetSummary`, `LoadStatus`. Wait for usable
+`OpenCsv` (Open Databento file), `FitData`, `DatasetSummary`, `LoadStatus`, `SelectRange`, `ReplayRange` and `ReplayClock`. Wait for usable
 bounds and expected text/state. The GTK picker is a separate accessible application
 with the same PID: Ctrl+L, type a clearly synthetic CSV's absolute path, then Return.
 Full-desktop portal dialogs may need different targeting.

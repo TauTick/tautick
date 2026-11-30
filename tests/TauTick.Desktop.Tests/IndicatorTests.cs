@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -23,9 +25,9 @@ public sealed class IndicatorTests
     internal const string Csv = """
         ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
         2025-09-22T09:30:00Z,33,1,42,0,0,0,0,0,ESZ5
-        2025-09-22T09:31:00Z,33,1,42,-3,0,-6,-3,2,ESZ5
-        2025-09-22T09:33:00Z,33,1,42,3,9,0,9,4,ESZ5
-        2025-09-22T09:34:00Z,33,1,42,10,10,10,10,0,ESZ5
+        2025-09-22T09:35:00Z,33,1,42,-3,0,-6,-3,2,ESZ5
+        2025-09-22T09:45:00Z,33,1,42,3,9,0,9,4,ESZ5
+        2025-09-22T09:50:00Z,33,1,42,10,10,10,10,0,ESZ5
         """;
     private static async Task<BarDataset> Parse(string csv = Csv)
     {
@@ -85,6 +87,32 @@ public sealed class IndicatorTests
         }
         finally { window.Close(); }
     }
+    [AvaloniaFact]
+    public async Task LegendClickSurvivesStudyRecalculationBetweenPressAndRelease()
+    {
+        var document = new ChartDocument(Guid.NewGuid(), picker: new Picker());
+        var view = new ChartView(document);
+        var window = new Window { Content = view, Width = 1000, Height = 600 };
+        window.Show();
+        try
+        {
+            await document.Session.OpenAsync();
+            var study = document.Studies.Add(VwapDefinition.Id);
+            await document.Studies.Pending;
+            window.UpdateLayout();
+            var button = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Hide"));
+            var center = button.TranslatePoint(new(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(center, MouseButton.Left);
+            await document.Session.OpenAsync();
+            await document.Studies.Pending;
+            window.UpdateLayout();
+            window.MouseUp(center, MouseButton.Left);
+            Assert.False(study.Saved.Descriptor.Visible);
+            Assert.Equal("Show", button.Content);
+        }
+        finally { window.Close(); document.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task ReplacementFailureRetentionPersistenceAndAnchorBinding()
     {

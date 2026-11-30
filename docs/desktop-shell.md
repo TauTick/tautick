@@ -1,6 +1,6 @@
-# Desktop CSV shell
+# Desktop file import
 
-Each chart in the desktop workspace has its own CSV selection, loading, error recovery and cancellation. The shell publishes an accepted dataset to the chart on the UI thread. The [workspace guide](workspace.md) owns chart-document lifetime, restoration and the chart-host interface.
+Each chart in the desktop workspace has its own file selection, loading, error recovery and cancellation. The shell publishes an accepted dataset to the chart on the UI thread. The [workspace guide](workspace.md) owns chart-document lifetime, restoration and the chart-host interface.
 
 ## Launch and checks
 
@@ -14,21 +14,17 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-A new chart starts empty. Enter a known four-digit **Full contract year**, then
-**Open CSV** opens the platform file picker and the actual Databento minute reader
-parses the selected file. Use **2025** for the verified ESZ5 reference sample.
-The year is an explicit import setting: a short symbol cannot distinguish decades.
-It is never inferred from the filename, current year or recording timestamp.
-Changing it does not relabel an already accepted dataset. It applies to the next
-attempt and is disabled while selecting/loading. Invalid or missing years disable
-Open. See the [adapter guide](../src/TauTick.Adapters.Databento/README.md) for supported CSV conventions.
+**Open Databento file…** accepts a daily GLBX.MDP3 MBO recording or a Databento one-minute OHLCV CSV. A single contract opens immediately. For several contracts the picker lists the raw symbols and instrument IDs. The workspace builds UTC-aligned five-minute overview candles and reports the source dates, identity and partial intervals. [Workspace replay](workspace.md#replay-an-m5-range) · [Adapter conventions](../src/TauTick.Adapters.Databento/README.md)
 
 Open is disabled from picker invocation until the attempt finishes. Canceling the
 picker leaves accepted data intact. A successful read replaces the chart and its
 instrument, timeframe, UTC coverage and source metadata in one UI turn. Failure
 shows the first structured error (including available row/field context), retains
-the previous chart/metadata, and enables another attempt. The coverage is a
-start-inclusive/end-exclusive available range, not a claim of a complete session.
+the previous chart/metadata, and enables another attempt. A known file extent
+uses a start-inclusive, end-exclusive UTC range. When an MBO file omits its
+exclusive end, the summary labels the start and the last indexed record time
+when available. The latter is an observed receive timestamp. Trade coverage
+within the displayed time span can be partial or missing.
 **Fit to data** fits the accepted snapshot; it also remains available while a
 replacement is loading. The ES reference is partial-session data.
 
@@ -36,10 +32,7 @@ replacement is loading. The ES reference is partial-session data.
 
 `App.OnFrameworkInitializationCompleted` creates `MainWindow` with a local workspace
 store. Each `ChartDocument` owns its `CsvViewerSession`; docking recreates controls
-without closing documents. Normal construction
-selects a fresh `DatabentoMinuteCsvReader` for each attempt, using the explicit year.
-`CsvViewerSession` captures its reader factory on the UI thread before selecting
-the file, then runs the entire read on a worker. Passing an explicit reader to
+without closing documents. Production loading verifies a local snapshot, selects the source contract and builds its overview on a worker. Passing an explicit reader to
 `MainWindow` remains a development/test seam; the application contains no fake
 reader or synthetic-data dependency. The native picker is the default;
 `ICsvFilePicker` is the small shell-specific test seam.
@@ -74,7 +67,7 @@ unreadable files, unexpected exceptions, synchronous reader work, close during
 selection/read, cancellation, ignored cancellation and resource ownership. These
 are Avalonia.Headless tests, not native file-dialog validation. The production
 checks additionally cover exact values and interval positions, invalid schema,
-year configuration, failed replacement with retained viewport/metadata, fit,
+contract identity and selection, failed replacement with retained viewport/metadata, fit,
 control resizing and closing while real parser I/O awaits cancellation.
 
 The [CSV integration record](mvp-validation.md) describes the real-data/native checks, measurement mode and Windows scenarios outstanding at that revision. The following

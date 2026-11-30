@@ -23,13 +23,15 @@ discarding it. The control owns no disposable dataset resources. It displays
 space for readable axes. The application supplies instrument/provenance information
 outside the chart, as established by the foundation contract.
 
-The desktop's existing fit action and a primary-button double-click in the plot
-restore the fitted time range. For a desktop CSV that range is the dataset's coverage,
-from the first bar's start to the last bar's end. The Inspector fits the entire UTC day,
-including empty time before and after trading, using `SetDataset(dataset, range)`.
-For a day with no priced bars it uses `SetEmptyTimeRange(range, interval)`.
-Replacing the input releases inspection and pointer capture. The Inspector handles
-interval selection and supplies the highlight and price marker. [Browse a recording](replay-inspector.md#browse-a-recording)
+The workspace’s **Fit** action and a primary-button double-click in the plot
+restore the fitted time range. A workspace chart fits the M5 intervals spanned by
+the file. For a minute CSV this includes the earliest and latest supplied minutes
+across all contracts. Only the selected contract supplies the candles. The Inspector
+fits the entire UTC day, including empty time before and after trading. Both hosts
+can pass a wider time range with `SetDataset(dataset, range)` or display an unpriced
+range with `SetEmptyTimeRange(range, interval)`. Replacing the input releases
+inspection and pointer capture. Each host owns its interval selection and supplies
+the highlight. Its horizontal fill follows the projected UTC boundaries at every zoom level, including when the selected interval spans less than one logical pixel. [Workspace range replay](workspace.md) · [Inspector](replay-inspector.md#browse-a-recording)
 
 ## Navigation and candle inspection
 
@@ -43,13 +45,13 @@ interval selection and supplies the highlight and price marker. [Browse a record
 - Double-click inside the plot, or use the desktop's **Fit to data**, to reset.
   The fitted dataset-wide price scale stays fixed while navigating; vertical
   navigation and visible-range price scaling are outside this increment.
-- Move within the plot for a crosshair and exact UTC start/OHLC/volume readout.
-  A bar owns `[StartUtc, EndUtc)`: its start is included, its end is excluded.
-  Missing intervals show the crosshair without invented candle values. Known zero
-  volume is displayed as `0`; a gap has no readout. Time always retains all seven
-  fractional digits (100 ns), decimals are not rounded, and volume stays an exact
-  integer. The panel wraps within the chart; exceptionally small space prompts
-  enlargement instead of silently cutting off values.
+- Move within the plot for a crosshair and the bar’s exact UTC start, OHLC and volume.
+  A bar owns the half-open interval `[StartUtc, EndUtc)`. Priced readouts retain
+  seven fractional time digits (100 ns), decimal prices and integer volume.
+  With only a bar dataset, a gap displays the crosshair alone. The workspace also
+  supplies interval observations. A known quiet interval reports zero volume.
+  A gap with no published coverage reports unknown volume. Neither displays an
+  OHLC price. The panel wraps within the chart and prompts for more space when needed.
 - Axis gutters do not initiate gestures. Leaving the plot hides inspection while
   an existing drag can continue. Release, capture loss, reset, replacement, clear
   and detachment end capture. Resize and display-scale changes cancel a drag and

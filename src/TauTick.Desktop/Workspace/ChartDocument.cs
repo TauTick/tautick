@@ -8,12 +8,12 @@ using TauTick.MarketData;
 namespace TauTick.Desktop.Workspace;
 
 /// <summary>Lifetime owner of one chart. Controls can disappear or be recreated without closing this document.</summary>
-public sealed class ChartDocument : IChartDocument
+public sealed partial class ChartDocument : IChartDocument
 {
     private readonly Dictionary<string, IChartSettingsParticipant> _participants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SavedChartSettings> _settings = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unappliedSettings = new(StringComparer.Ordinal);
-    private BarDataset? _accepted;
+    private object? _accepted;
     private int? _attemptYear;
     private int? _acceptedYear;
     private int? _restoreYear;
@@ -25,12 +25,11 @@ public sealed class ChartDocument : IChartDocument
     internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null)
     {
         Id = id;
-        IsProduction = reader is null;
-        Session = new CsvViewerSession(() =>
-        {
-            _attemptYear = _restoreYear ?? ContractYear;
-            return reader ?? new DatabentoMinuteCsvReader(_attemptYear ?? throw new InvalidOperationException("Enter a full contract year."));
-        }, picker ?? new CurrentWindowPicker(this));
+        var files = picker ?? new CurrentWindowPicker(this);
+        Session = reader is null
+            ? new CsvViewerSession(files, (stream, file, expected, stop) => WorkspaceSource.LoadAsync(stream, file, expected,
+                _restoreYear, contracts => ChooseContract(contracts, stop), stop))
+            : new CsvViewerSession(() => { _attemptYear = _restoreYear ?? ContractYear; return reader; }, files);
         Session.Changed += SessionChanged;
     }
 
@@ -62,7 +61,11 @@ public sealed class ChartDocument : IChartDocument
         _indicatorManager.Activate();
     }
     public Guid Id { get; }
-    public BarDataset? Dataset => Session.Dataset;
+    public BarDataset? Dataset => Frame is null ? Session.Dataset : Frame.Dataset;
+    internal ChartTimeRange? Extent => Session.Source?.Extent ?? (Session.Dataset is { } data
+        ? new(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks) : null);
+    private Task<RecordedContract?> ChooseContract(IReadOnlyList<RecordedContract> contracts, CancellationToken stop) => WindowOwner?.Invoke() is { } window ? ContractPicker.Choose(window, contracts, stop)
+            : throw new InvalidOperationException("Contract selection requires a chart window.");
     public ChartTimeRange? VisibleTimeRange => _range;
     public bool IsClosed => Session.IsClosed;
     public bool IsRestoring { get; private set; }
@@ -78,7 +81,6 @@ public sealed class ChartDocument : IChartDocument
     public event Action? Changed;
     public event Action? DatasetChanged;
     public event Action? Closed;
-    internal bool IsProduction { get; }
     internal Func<Window?>? WindowOwner { get; set; }
     internal bool IsWorkspaceHosted { get; set; }
     internal BarChart LatestChart { get; private set; } = new();
@@ -101,8 +103,8 @@ public sealed class ChartDocument : IChartDocument
     public void FitToData()
     {
         VerifyAccess();
-        if (IsClosed || Dataset is not { } data) return;
-        SetVisibleTimeRange(new(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks));
+        if (IsClosed || Extent is not { } extent) return;
+        SetVisibleTimeRange(extent);
         FitRequested?.Invoke();
     }
 
@@ -137,6 +139,8 @@ public sealed class ChartDocument : IChartDocument
     internal ChartState Capture()
     {
         VerifyAccess();
+        // Materialize legacy study bindings even when a restored chart has no attached view yet.
+        if (Session.Source?.LegacyBinding is not null && _settings.ContainsKey("indicators")) _ = Studies;
         foreach (var (key, participant) in _participants)
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
@@ -164,22 +168,22 @@ public sealed class ChartDocument : IChartDocument
     {
         PrepareRestore(state);
         if (state.Input is null) { _restoreYear = null; return; }
-        if (_restoreYear is not (>= 1 and <= 9999))
+        if (_restoreYear is not (>= 1 and <= 9999) && state.Input.Symbol is null)
         {
             _restoreYear = null;
             IsRestoring = false;
-            Notice = "The saved input has no valid full contract year. Use Open CSV to load it explicitly.";
+            Notice = "The saved input has no valid full contract year. Use Open Databento file to load it explicitly.";
             Changed?.Invoke();
             return;
         }
         await Session.RestoreAsync(state.Input);
         IsRestoring = false;
         if (IsClosed) return;
-        if (Dataset is { } data)
+        if (Extent is { } extent)
         {
-            if (state.TimeRange is { } range && range.StartUtcTicks >= data.Coverage.StartUtc.Ticks
-                && range.EndUtcTicks <= data.Coverage.EndUtc.Ticks && range.EndUtcTicks > range.StartUtcTicks
-                && range.EndUtcTicks - range.StartUtcTicks >= data.Bars[0].Interval.Ticks) _range = range;
+            if (state.TimeRange is { } range && range.StartUtcTicks >= extent.StartUtcTicks
+                && range.EndUtcTicks <= extent.EndUtcTicks && range.EndUtcTicks > range.StartUtcTicks
+                && range.EndUtcTicks - range.StartUtcTicks >= (Session.Dataset?.Interval ?? FiveMinuteBars.Width).Ticks) _range = range;
             else if (state.TimeRange is not null) Notice = "The saved viewport was invalid; the verified data was fitted.";
         }
         // Keep unresolved reference/year/range for a future restart instead of forgetting missing data.
@@ -192,6 +196,9 @@ public sealed class ChartDocument : IChartDocument
         VerifyAccess();
         if (IsClosed) return;
         Session.Changed -= SessionChanged;
+        RetireReplay();
+        Frame = null;
+        Selection = null;
         Session.Close();
         IsRestoring = false;
         _accepted = null;
@@ -216,13 +223,18 @@ public sealed class ChartDocument : IChartDocument
 
     private void SessionChanged()
     {
-        if (!ReferenceEquals(_accepted, Dataset))
+        object? accepted = (object?)Session.Source ?? Session.Dataset;
+        if (!ReferenceEquals(_accepted, accepted))
         {
-            _accepted = Dataset;
-            _acceptedYear = _attemptYear;
+            RetireReplay();
+            Selection = null;
+            Frame = null;
+            Picking = RangePick.None;
+            _accepted = accepted;
+            _acceptedYear = Session.Source?.Instrument.ContractMonth?.Year ?? _attemptYear;
             _unresolvedInput = null;
             _unresolvedYear = null;
-            _range = Dataset is { } data ? new(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks) : null;
+            _range = Extent;
             DatasetChanged?.Invoke();
         }
         Changed?.Invoke();

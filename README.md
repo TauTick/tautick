@@ -4,7 +4,7 @@
 
 TauTick is an early .NET prototype for Windows and Linux. Today you can:
 
-- **Study a chart.** Open historical minute bars, pan and zoom across a session, and compare anchored bar-based VWAP estimates across independent charts. Your windows, chart settings and local input references restore on restart. [Workspace guide](docs/workspace.md)
+- **Study a chart.** Open a Databento daily MBO recording or minute CSV, browse five-minute candles, replay a selected MBO range at exchange speed, and compare anchored bar-based VWAP estimates across independent charts. Your windows, chart settings and local input references restore on restart. [Workspace guide](docs/workspace.md)
 - **Replay a recorded interval.** In the standalone Inspector, select a 15-second candle from a local day of CME market-by-order data and choose **Replay this interval**. The chart shows the historical candle for context. Step through events to see the candle’s prices and volume so far in the readout, alongside the size bid or offered at your chosen price. An included synthetic recording lets you try this without a data subscription. [Replay Inspector](docs/replay-inspector.md)
 - **Query the book from a terminal.** The offline replay command reports best quotes and resting quantities at completed records in a local recording. [Command and example](docs/replay-workflow.md#offline-replay-command)
 
@@ -41,7 +41,7 @@ Linux Bash:
 bash ./run.sh
 ```
 
-Download the public minute CSV outside the checkout. On the first chart, enter the known **full contract year** (**2025** for the documented ESZ5 sample) and choose **Open CSV**. The sample contains 960 one-minute bars from part of a session. Hover to inspect a candle, drag to pan, use the wheel to zoom and choose **Fit** to return to the full range. [Sample download and verification](docs/sample-data/README.md#download-the-bars-locally)
+Download the public minute CSV outside the checkout. Choose **Open Databento file…** on the first chart and select the CSV. The 960 supplied minutes form 192 five-minute candles. For event replay, open a daily MBO recording, choose **Select range**, click its first and last candles, then choose **Play**. Hover to inspect a candle, drag to pan, use the wheel to zoom and choose **Fit** to return to the full range. [Sample download and verification](docs/sample-data/README.md#download-the-bars-locally)
 
 ## Explore the project
 

@@ -80,8 +80,7 @@ menu (also Shift+F10), reorder with a real drag and cancel with Escape. Long lab
 truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
 cross-window ownership is exercised in Desktop. Menu → Add chart selects the
-synthetic chart; Menu → Exit application closes the gallery. The compact toolbar
-also shows a synthetic full-year input. Other scenes retain the same window chrome.
+synthetic chart; Menu → Exit application closes the gallery. Both toolbar widths offer **Open Databento file…**. Other scenes retain the same window chrome.
 
 Exercise normal/maximized states, blank-header dragging and double-click restore,
 and native resizing. Use distinct pointer presses/releases for native double-click

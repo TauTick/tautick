@@ -13,14 +13,14 @@ internal sealed class SyntheticMboFile : IDisposable
     private readonly BinaryWriter writer;
     private uint recordCount;
 
-    public SyntheticMboFile(ulong start = Time, bool singleContract = false)
+    public SyntheticMboFile(ulong start = Time, bool singleContract = false, ulong? end = null)
     {
         writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true);
         var date = new LocalDate(2023, 11, 14);
         var metadata = new Metadata
         {
             Version = 3, SymbolCstrLength = 71, Dataset = "GLBX.MDP3", Schema = Schema.Mbo,
-            StypeIn = SType.RawSymbol, StypeOut = SType.InstrumentId, Start = start,
+            StypeIn = SType.RawSymbol, StypeOut = SType.InstrumentId, Start = start, End = end,
             Symbols = singleContract ? ["SYN"] : ["SYN", "OTHER"],
             Mappings = singleContract ? [Mapping("SYN", "7")] : [Mapping("SYN", "7"), Mapping("OTHER", "8")]
         };

@@ -131,7 +131,7 @@ Those URLs return the larger samples, not the 10,000-record local prefixes. Down
 
 Set `TAUTICK_DATABENTO_DIR` to the absolute path of the local directory containing your extracted daily
 Databento `GLBX.MDP3` market-by-order recordings (`.mbo.dbn.zst`). Keep the recordings, delivery archives and
-credentials outside the repository. In Replay Inspector, browse to that directory with **Open day…** and
+credentials outside the repository. In the workspace choose **Open Databento file…** and select the daily recording. In Replay Inspector, browse to that directory with **Open day…** and
 choose the file. [Inspector guide](../replay-inspector.md#browse-a-recording)
 
 From a fresh clone, install the [project's .NET 10 SDK](../../README.md#installation-and-quick-start) and

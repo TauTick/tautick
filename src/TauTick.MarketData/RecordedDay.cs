@@ -11,10 +11,13 @@ public sealed class RecordedDay
     public uint InstrumentId { get; }
     public DateTimeOffset StartUtc { get; }
     public IReadOnlyList<TimeBarInterval> Bars { get; }
+    public ulong? ExchangeWatermark { get; }
+    public IReadOnlyList<long?> FiveMinuteCorrections { get; }
     public IReadOnlyList<long> BoundaryRecords { get; }
 
     public RecordedDay(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
-        IReadOnlyList<TimeBarInterval> bars, IReadOnlyList<long> boundaryRecords)
+        IReadOnlyList<TimeBarInterval> bars, IReadOnlyList<long> boundaryRecords,
+        ulong? exchangeWatermark = null, IReadOnlyList<long?>? fiveMinuteCorrections = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(revision);
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
@@ -35,6 +38,11 @@ public sealed class RecordedDay
         (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
         Bars = Array.AsReadOnly(intervals);
         BoundaryRecords = Array.AsReadOnly(records);
+        ExchangeWatermark = exchangeWatermark;
+        int count = (int)(TimeSpan.FromDays(1) / FiveMinuteBars.Width);
+        if (fiveMinuteCorrections is not null && fiveMinuteCorrections.Count != count)
+            throw new ArgumentException("Expected one correction position per M5 interval.");
+        FiveMinuteCorrections = Array.AsReadOnly(fiveMinuteCorrections?.ToArray() ?? new long?[count]);
     }
 
     public static RecordedDay Import(IOrderBookSource source, DateTimeOffset midnight, string revision, CancellationToken stop)
@@ -44,6 +52,18 @@ public sealed class RecordedDay
         int next = 0;
         long previous = 0;
         ulong edge = checked((ulong)(midnight - DateTimeOffset.UnixEpoch).Ticks * 100);
+        ulong midnightNs = edge;
+        ulong m5Width = (ulong)FiveMinuteBars.Width.Ticks * 100;
+        ulong? previousWatermark = null;
+        var corrections = new long?[(int)(TimeSpan.FromDays(1) / FiveMinuteBars.Width)];
+        session.TradePublished += trade =>
+        {
+            ulong time = trade.Print.Position.EventNanoseconds;
+            if (time < midnightNs) return;
+            ulong index = (time - midnightNs) / m5Width;
+            if (index < (ulong)corrections.Length && previousWatermark >= midnightNs + (index + 1) * m5Width)
+                corrections[index] = trade.VisibleAt.Record;
+        };
         while (session.Step())
         {
             stop.ThrowIfCancellationRequested();
@@ -54,12 +74,13 @@ public sealed class RecordedDay
                 edge = checked(edge + 15_000_000_000);
             }
             previous = session.LastComplete!.Value.Record;
+            previousWatermark = session.ExchangeWatermark;
         }
         if (session.Status == DepthStatus.IncompleteEvent)
             throw new InvalidDataException($"Recording ends inside an unfinished event at record {session.RecordsRead}.");
         Array.Fill(records, previous, next, records.Length - next);
         var bars = Enumerable.Range(0, IntervalCount).Select(i => session.ReadCursorBar(midnight + i * Width)).ToArray();
-        return new(revision, session.Symbol, session.InstrumentId, midnight, bars, records);
+        return new(revision, session.Symbol, session.InstrumentId, midnight, bars, records, session.ExchangeWatermark, corrections);
     }
 
     public BarDataset? Project(InstrumentIdentity instrument, DataSourceIdentity source) =>
@@ -72,7 +93,18 @@ public sealed class RecordedDay
             throw new ArgumentOutOfRangeException(nameof(start));
         int i = (int)(ticks / Width.Ticks);
         if (Bars[i].Values is null) throw new ArgumentException("Select a priced interval.", nameof(start));
-        return new(Revision, InstrumentId, Bars[i].StartUtc, Bars[i].StartUtc + Width, BoundaryRecords[i], BoundaryRecords[i + 1]);
+        return SelectRange(start, start + Width);
+    }
+
+    public RecordedInterval SelectRange(DateTimeOffset start, DateTimeOffset end)
+    {
+        if (start.Offset != TimeSpan.Zero || end.Offset != TimeSpan.Zero ||
+            start < StartUtc || end > StartUtc.AddDays(1) || start >= end ||
+            start.Ticks % Width.Ticks != 0 || end.Ticks % Width.Ticks != 0)
+            throw new ArgumentOutOfRangeException(nameof(start), "Select aligned boundaries inside the recorded day.");
+        int first = (int)((start - StartUtc).Ticks / Width.Ticks);
+        int after = (int)((end - StartUtc).Ticks / Width.Ticks);
+        return new(Revision, InstrumentId, start, end, BoundaryRecords[first], BoundaryRecords[after]);
     }
 }
 

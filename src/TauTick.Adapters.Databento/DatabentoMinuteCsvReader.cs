@@ -6,8 +6,7 @@ namespace TauTick.Adapters.Databento;
 
 /// <summary>Reads Databento GLBX.MDP3 outright-futures OHLCV-1m CSVs.</summary>
 /// <remarks>
-/// The full contract year is supplied explicitly because a short raw symbol does not identify
-/// its decade. The CSV supplies the symbol/month, publisher, instrument ID and timestamps.
+/// An optional verified year resolves a short raw symbol whose decade is otherwise unknown. The CSV supplies the symbol/month, publisher, instrument ID and timestamps.
 /// Input belongs to the caller; all parsing runs on a worker without capturing the UI context.
 /// </remarks>
 public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
@@ -15,7 +14,9 @@ public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
     private static readonly string[] Columns =
         ["ts_event", "rtype", "publisher_id", "instrument_id", "open", "high", "low", "close", "volume", "symbol"];
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
-    private readonly int _contractYear;
+    private readonly int? _contractYear;
+
+    public DatabentoMinuteCsvReader() { }
 
     public DatabentoMinuteCsvReader(int contractYear)
     {
@@ -42,7 +43,7 @@ public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
         BarReadResult result;
         try
         {
-            result = await ParseAsync(csv, sourceName, token).ConfigureAwait(false);
+            result = new BarReadResult.Success((await ParseAsync(csv, sourceName, false, token).ConfigureAwait(false)).Single());
         }
         catch (CsvInputException error)
         {
@@ -69,20 +70,26 @@ public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
         return result;
     }
 
-    private async Task<BarReadResult> ParseAsync(CsvRecords csv, string sourceName, CancellationToken token)
+    public async Task<IReadOnlyList<BarDataset>> ReadContractsAsync(Stream input, string sourceName, CancellationToken token)
+    {
+        using var text = new StreamReader(input, new UTF8Encoding(false, true), false, 4096, leaveOpen: true);
+        var csv = new CsvRecords(text);
+        try { return await ParseAsync(csv, sourceName, true, token).ConfigureAwait(false); }
+        catch (DecoderFallbackException) { throw Invalid(ImportErrorKind.Format, "Input must be valid UTF-8 CSV.", csv.Line); }
+    }
+
+    private async Task<IReadOnlyList<BarDataset>> ParseAsync(CsvRecords csv, string sourceName, bool multiple, CancellationToken token)
     {
         var header = await csv.ReadAsync(token).ConfigureAwait(false);
         if (header is null)
-            return Failure(ImportErrorKind.Validation, "The CSV is empty; a header and at least one bar are required.", 1);
+            throw Invalid(ImportErrorKind.Validation, "The CSV is empty; a header and at least one bar are required.", 1);
         if (header.Fields.Length != Columns.Length ||
             header.Fields.Distinct(StringComparer.Ordinal).Count() != Columns.Length ||
             Columns.Any(column => !header.Fields.Contains(column, StringComparer.Ordinal)))
-            return Failure(ImportErrorKind.Format, $"Expected each of these columns exactly once: {string.Join(",", Columns)}.", 1, "header");
+            throw Invalid(ImportErrorKind.Format, $"Expected each of these columns exactly once: {string.Join(",", Columns)}.", 1, "header");
 
         var indices = Columns.Select(column => Array.IndexOf(header.Fields, column)).ToArray();
-        var bars = new List<Bar>();
-        InstrumentIdentity? instrument = null;
-        string? instrumentId = null;
+        var contracts = new Dictionary<(string Symbol, uint Id), (InstrumentIdentity Instrument, string RawId, List<Bar> Bars)>();
         while (await csv.ReadAsync(token).ConfigureAwait(false) is { } record)
         {
             token.ThrowIfCancellationRequested();
@@ -103,16 +110,21 @@ public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
             if (publisher != 1)
                 throw Invalid(ImportErrorKind.Format, "Only publisher 1 (GLBX.MDP3 / GLBX) is supported.", record.Line, "publisher_id");
             var id = Field(3);
-            ReadUnsigned(id, uint.MaxValue, record.Line, "instrument_id");
+            var numericId = (uint)ReadUnsigned(id, uint.MaxValue, record.Line, "instrument_id");
             var symbol = Field(9);
-            if (instrument is null)
+            if (!contracts.TryGetValue((symbol, numericId), out var contract))
             {
-                instrument = ReadInstrument(symbol, record.Line);
-                instrumentId = id;
+                if (!multiple && contracts.Count != 0)
+                    throw Invalid(ImportErrorKind.Validation, "Every row must have the same symbol and instrument ID.",
+                        record.Line, contracts.Keys.First().Symbol != symbol ? "symbol" : "instrument_id");
+                if (!FuturesContract.TryResolve(symbol, _contractYear, out var instrument))
+                    throw Invalid(ImportErrorKind.Validation, "Expected an outright futures symbol matching the configured contract year.", record.Line, "symbol");
+                contract = (instrument, id, []);
+                contracts.Add((symbol, numericId), contract);
             }
-            else if (instrument.Symbol != symbol || instrumentId != id)
-                throw Invalid(ImportErrorKind.Validation, "Every row must have the same symbol and instrument ID.",
-                    record.Line, instrument.Symbol != symbol ? "symbol" : "instrument_id");
+            if (id != contract.RawId)
+                throw Invalid(ImportErrorKind.Validation, "Instrument ID spelling changed within one contract.", record.Line, "instrument_id");
+            var bars = contract.Bars;
 
             var start = ReadTimestamp(Field(0), record.Line);
             if (bars.Count > 0 && start <= bars[^1].StartUtc)
@@ -138,28 +150,11 @@ public sealed class DatabentoMinuteCsvReader : IHistoricalBarReader
             }
         }
 
-        if (instrument is null)
-            return Failure(ImportErrorKind.Validation, "The CSV has a header but no bars.", csv.Line);
+        if (contracts.Count == 0)
+            throw Invalid(ImportErrorKind.Validation, "The CSV has a header but no bars.", csv.Line);
         token.ThrowIfCancellationRequested();
-        var source = new DataSourceIdentity("Databento", "GLBX.MDP3", "ohlcv-1m", sourceName, instrumentId);
-        return new BarReadResult.Success(new BarDataset(instrument, source, bars));
-    }
-
-    private InstrumentIdentity ReadInstrument(string symbol, long row)
-    {
-        var yearStart = symbol.Length;
-        while (yearStart > 0 && char.IsAsciiDigit(symbol[yearStart - 1]))
-            yearStart--;
-        var digits = symbol.Length - yearStart;
-        var month = yearStart > 0 ? "FGHJKMNQUVXZ".IndexOf(symbol[yearStart - 1]) + 1 : 0;
-        if (yearStart < 2 || digits is not (1 or 2 or 4) || month == 0 ||
-            symbol.AsSpan(0, yearStart - 1).ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
-            throw Invalid(ImportErrorKind.Validation, "Expected an outright futures symbol: root, month code, and 1, 2 or 4 year digits.", row, "symbol");
-        var suffix = int.Parse(symbol.AsSpan(yearStart), NumberStyles.None, CultureInfo.InvariantCulture);
-        var modulus = digits switch { 1 => 10, 2 => 100, _ => 10000 };
-        if (_contractYear % modulus != suffix)
-            throw Invalid(ImportErrorKind.Validation, "Symbol year does not match the explicitly configured contract year.", row, "symbol");
-        return new InstrumentIdentity(symbol, "GLBX", InstrumentKind.DatedContract, new DateOnly(_contractYear, month, 1));
+        return contracts.Select(c => new BarDataset(c.Value.Instrument,
+            new DataSourceIdentity("Databento", "GLBX.MDP3", "ohlcv-1m", sourceName, c.Value.RawId), c.Value.Bars)).ToArray();
     }
 
     private static ulong ReadUnsigned(string value, ulong maximum, long row, string field)

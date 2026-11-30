@@ -3,7 +3,7 @@ using TauTick.MarketData;
 
 namespace TauTick.Adapters.Databento;
 
-internal sealed class CsvInputException(ImportError error) : Exception(error.Message)
+public sealed class CsvInputException(ImportError error) : Exception(error.Message)
 {
     public ImportError Error { get; } = error;
 }

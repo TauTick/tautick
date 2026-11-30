@@ -23,19 +23,18 @@ internal static class ViewerMeasurement
     public static MainWindow Create(string reference, int year)
     {
         var picker = new MeasurementPicker(reference);
-        var window = new MainWindow(picker: picker);
+        var window = new MainWindow(reader: new DatabentoMinuteCsvReader(year), picker: picker);
         window.Title = "TAU-5 integration measurements";
         window.Opened += async (_, _) =>
         {
             try
             {
                 var ready = Stopwatch.StartNew();
-                while (!window.GetVisualDescendants().OfType<TextBox>().Any(c => c.Name == "ContractYear"))
+                while (!window.GetVisualDescendants().OfType<Button>().Any(c => c.Name == "OpenCsv"))
                 {
                     if (ready.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("Chart content was not presented.");
                     await Task.Delay(10);
                 }
-                window.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "ContractYear").Text = year.ToString("D4", CultureInfo.InvariantCulture);
                 await MeasureAsync(window, picker, year);
             }
             catch (Exception exception) { Console.Error.WriteLine(exception); Environment.ExitCode = 1; }
