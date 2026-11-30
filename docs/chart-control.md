@@ -24,7 +24,7 @@ space for readable axes. The application supplies instrument/provenance informat
 outside the chart, as established by the foundation contract.
 
 The workspace’s **Fit** action and a primary-button double-click in the plot
-restore the fitted time range. A workspace chart fits the M5 intervals spanned by
+restore the fitted UTC range and automatic price scaling. A workspace chart fits the M5 intervals spanned by
 the file. For a minute CSV this includes the earliest and latest supplied minutes
 across all contracts. Only the selected contract supplies the candles. The Inspector
 fits the entire UTC day, including empty time before and after trading. Both hosts
@@ -35,16 +35,19 @@ the highlight. Its horizontal fill follows the projected UTC boundaries at every
 
 ## Navigation and candle inspection
 
-- Drag the primary mouse button inside the plot to pan time horizontally. Pointer
-  capture keeps the drag active outside the plot/window until release. The fitted
-  time range bounds the drag, even on an empty day. Zoom in to make room to pan.
-- Turn the wheel inside the plot to zoom around the time under the pointer. Each
-  vertical wheel unit scales the span by `1.2` (up zooms in). The anchor is preserved
-  to timestamp resolution unless a fitted boundary requires moving it. The visible
-  span ranges from one bar interval to the entire fitted time range.
-- Double-click inside the plot, or use the desktop's **Fit to data**, to reset.
-  The fitted dataset-wide price scale stays fixed while navigating; vertical
-  navigation and visible-range price scaling are outside this increment.
+| Mouse gesture | Effect |
+| --- | --- |
+| Drag the right price labels up / down | Stretch / compress candle heights around the middle price. The UTC range and candle spacing stay fixed. |
+| Drag the bottom time labels right / left | Spread candles apart / bring them closer. The time at the initial press anchors the zoom. Manually chosen prices hold. |
+| Drag inside the plot | Move candles with the pointer horizontally, vertically or diagonally. Zoom in to make room for horizontal panning. Vertical movement sets a manual price range. |
+| Wheel or Ctrl+wheel over the plot | Zoom time around the pointer. Wheel up zooms in. Each vertical wheel unit changes the time span by a factor of 1.2. |
+| Double-click the price labels | Resume automatic fitting to the current snapshot’s price extrema at the same UTC range. Subsequent replay frames fit their own extrema. |
+| Double-click the plot, press Ctrl+0 on the focused chart or use **Fit** | Restore the full UTC overview and automatic prices. During workspace range picking, plot clicks select endpoints. |
+
+The active axis shows a directional resize cursor. TauTick uses 160 logical pixels of axis drag to double or halve the span, up to a factor of 1024 per drag. A time zoom can show one bar interval through the full recording extent. At either boundary the anchor moves only as far as necessary to keep the range inside the recording. Price limits use representable decimal values. A flat candle keeps its exact OHLC. Its first vertical gesture uses a nominal one-price-unit span around the flat value, subject to decimal precision. A drag started on an unpriced chart pans time until release, even if replay publishes its first candle mid-drag.
+
+The axis drags, plot pan, Ctrl+wheel and price-axis double-click reset follow ATAS gestures. TauTick chooses the directions, anchors, sensitivities and limits above, and keeps plain-wheel horizontal zoom. [ATAS chart navigation](https://help.atas.net/en/support/solutions/articles/72000602265) · [ATAS price-axis reset](https://help.atas.net/en/support/solutions/articles/72000660402)
+
 - Move within the plot for a crosshair and the bar’s exact UTC start, OHLC and volume.
   A bar owns the half-open interval `[StartUtc, EndUtc)`. Priced readouts retain
   seven fractional time digits (100 ns), decimal prices and integer volume.
@@ -52,15 +55,20 @@ the highlight. Its horizontal fill follows the projected UTC boundaries at every
   supplies interval observations. A known quiet interval reports zero volume.
   A gap with no published coverage reports unknown volume. Neither displays an
   OHLC price. The panel wraps within the chart and prompts for more space when needed.
-- Axis gutters do not initiate gestures. Leaving the plot hides inspection while
-  an existing drag can continue. Release, capture loss, reset, replacement, clear
-  and detachment end capture. Resize and display-scale changes cancel a drag and
-  hide inspection; the next pointer move uses the new logical coordinates.
+- Movement of three logical pixels distinguishes a drag from a click. A captured drag
+  can continue outside the plot or window, where inspection hides. A single plot click
+  selects after the system double-click interval, or sooner if a drag, wheel zoom or
+  Fit action follows. Two completed plot clicks within the system double-click interval
+  fit the chart and keep the selected replay interval and cursor. Explicit workspace
+  range picking accepts each click immediately.
+  Release, capture loss, reset, replacement, clear and detachment end capture. Resize
+  and display-scale changes preserve a completed candle click, cancel an active drag
+  and hide inspection. The next pointer move uses the new logical coordinates.
 
 Navigation never resamples, fills missing intervals or changes bar boundaries.
 `ChartNavigation` performs bounded relative tick arithmetic independently of input
 and drawing. Inspection binary-searches actual interval coordinates in O(log n).
-Price extrema are computed once at assignment; reset reuses that fitted viewport.
+Automatic price extrema are computed once per snapshot. A reset reuses the fitted viewport.
 Pointer-only updates invalidate drawing without rebuilding `ChartLayout`, candle
 geometry, axis labels or pens. Readout text is reshaped only when its bar or layout
 changes. Framework drawing/recording can still allocate and redraw cached content.
@@ -95,7 +103,7 @@ Navigation results and the historical renderer evidence are recorded separately 
   continuous animation loop.
 - Prices use 1/2/5-step ticks; dates and time precision adapt to the time span
   and each tick's actual timestamp, including unaligned fallback ticks.
-  Labels are measured, the price gutter fits their width, and overlapping time
+  The price gutter is sized from the fitted data so price gestures preserve candle X positions. Overlapping time
   labels are omitted. Candles/grid are clipped to the plot; everything is clipped
   to the control. Layout remains in logical pixels while minimum strokes track DPI.
 
@@ -163,6 +171,10 @@ identity remains unchanged. These synthetic routed events are a software-work
 measurement, separate from native OS input checks.
 Use separate `--artifacts-path` directories for Windows and WSL builds of the same
 checkout; do not share platform build outputs. No real market files are needed.
+
+## Axis navigation validation — 2026-11-30
+
+The native chart fixture ran on Ubuntu 24.04.5 x64 with Avalonia X11, isolated Xvfb and D-Bus sessions, .NET 10.0.15 and application scales of 100% and 200%. Native mouse input stretched and compressed the four-case fixture, changed its candle spacing, zoomed at the pointed UTC time with Ctrl+wheel, and panned diagonally. Price-axis double-click restored the fixture’s 97–105 range at the existing time zoom. Plot double-click and Ctrl+0 restored the five-minute overview. Releasing a drag outside the chart ended capture. Inspected captures showed the candle bodies, wicks and price labels moving together and the 09:33 gap retaining its UTC position. In Replay Inspector at 100%, a plot double-click fitted the full day while the synthetic 12:00:15 UTC interval stayed paused at record 9. An ordinary click then selected the preceding interval. Headless workspace tests also exercised a paused MBO replay, the next published frame and repeated switches between two chart documents with different prices. Windows native input and physical monitor scale changes remain unverified for these gestures.
 
 ## Navigation validation — 2026-11-07
 
@@ -288,9 +300,7 @@ frame timings/input latency, and the separate real CSV-to-candles integration.
 
 ## Workspace hosting
 
-TAU-8 exposes `ChartTimeRange`, `VisibleTimeRange`,
-`VisibleTimeRangeChanged` and `TryRestoreTimeRange` so a chart document can preserve
-its viewport when Dock recreates a surface. A saved range must fit inside the
+A chart document can capture `VisibleTimeRange` and nullable `ManualPriceRange` on `ViewportChanged` and reapply both with `TryRestoreTimeRange` followed by `TryRestorePriceRange` when Dock recreates the surface. A null price range selects automatic fitting. Time-only listeners can use `VisibleTimeRangeChanged`. A saved range must fit inside the
 chart's fitted time range and span at least one bar interval. This rule also applies
 when the Inspector supplies an entire UTC day, with or without priced bars.
 Restoring the full range calls `FitToData`. This API does not read files or rebuild bars. The desktop

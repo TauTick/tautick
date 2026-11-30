@@ -4,7 +4,8 @@ using TauTick.Charting;
 namespace TauTick.Desktop.Workspace;
 
 internal sealed record ChartState(Guid Id, string ViewType, string ContractYearText, int? InputContractYear,
-    CsvInputReference? Input, ChartTimeRange? TimeRange, Dictionary<string, SavedChartSettings> Settings);
+    CsvInputReference? Input, ChartTimeRange? TimeRange, Dictionary<string, SavedChartSettings> Settings,
+    ChartPriceRange? ManualPriceRange = null);
 internal sealed record LayoutNode(string Kind, Guid? ViewId, double? Proportion, bool Vertical,
     int ActiveIndex, List<LayoutNode> Children);
 internal sealed record FloatingLayout(LayoutNode Root, WindowGeometry Geometry);

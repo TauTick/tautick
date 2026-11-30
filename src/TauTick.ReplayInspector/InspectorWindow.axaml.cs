@@ -130,6 +130,7 @@ public partial class InspectorWindow : Window
             {
                 Retire(active);
                 if (pending.Interval is null) LeaveDay();
+                displayed = null;
                 active = pending;
                 pending = null;
                 notice = null;
@@ -188,10 +189,16 @@ public partial class InspectorWindow : Window
                 ? $"First trade ≥ 3   ·   {FormatPrice(marker.Print.PriceNanos)} × {marker.Print.Quantity}   ·   Trade record {marker.Print.Position.Record}   ·   Event closed at {marker.VisibleAt.Record}"
                 : f.Ended ? "No qualifying trade observed through this cursor." : "No qualifying trade yet.";
         }
-        else if (bar is null) Chart.ClearDataset();
+        else if (bar is null)
+        {
+            if (f.Candle is { } quiet)
+                Chart.SetEmptyTimeRange(new(quiet.StartUtc.Ticks, (quiet.StartUtc + quiet.Interval).Ticks),
+                    quiet.Interval, preserveNavigation: displayed is not null);
+            else Chart.ClearDataset();
+        }
         else if (displayed?.Candle?.Values != bar || displayed.Source != f.Source)
             Chart.SetDataset(new BarDataset(new(f.Symbol, f.Source.Path is null ? "Synthetic" : "GLBX", InstrumentKind.GenericSymbol),
-                new(f.Source.Label, f.Source.Path is null ? "Synthetic" : "GLBX.MDP3", "MBO", f.Source.Label), [bar]));
+                new(f.Source.Label, f.Source.Path is null ? "Synthetic" : "GLBX.MDP3", "MBO", f.Source.Label), [bar]), null, preserveNavigation: displayed is not null);
 
         replayDetails = string.Join(Environment.NewLine,
             new[] { eventPosition, clocks, quotes, quantities, lastTrade, candle, signal }

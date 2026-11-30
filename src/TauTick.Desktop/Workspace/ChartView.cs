@@ -133,7 +133,7 @@ internal sealed class ChartView : UserControl
         _document.Changed += Refresh;
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
-        Chart.VisibleTimeRangeChanged += RangeChanged;
+        Chart.ViewportChanged += RangeChanged;
         if (!_document.IsWorkspaceHosted) _document.WindowOwner = GetWindow;
         _document.SurfaceCreated(Chart);
         Refresh();
@@ -146,7 +146,7 @@ internal sealed class ChartView : UserControl
         _document.Changed -= Refresh;
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
-        Chart.VisibleTimeRangeChanged -= RangeChanged;
+        Chart.ViewportChanged -= RangeChanged;
         if (_document.WindowOwner == GetWindow) _document.WindowOwner = null;
         _shownSource = null;
         Chart.ClearDataset();
@@ -173,7 +173,7 @@ internal sealed class ChartView : UserControl
     }
 
     private Window? GetWindow() => TopLevel.GetTopLevel(this) as Window;
-    private void RangeChanged() { if (!_refreshing) _document.SetVisibleTimeRange(Chart.VisibleTimeRange); }
+    private void RangeChanged() { if (!_refreshing) _document.SetViewport(Chart.VisibleTimeRange, Chart.ManualPriceRange); }
 
     private void Refresh()
     {
@@ -189,10 +189,11 @@ internal sealed class ChartView : UserControl
                 bool sameRecording = session.Source?.Day is not null && ReferenceEquals(_shownSource, session.Source);
                 _shownSource = session.Source;
                 if (_document.Dataset is { } data) Chart.SetDataset(data, session.Source?.Extent, sameRecording);
-                else if (session.Source is { } source) Chart.SetEmptyTimeRange(source.Extent, FiveMinuteBars.Width);
+                else if (session.Source is { } source) Chart.SetEmptyTimeRange(source.Extent, FiveMinuteBars.Width, sameRecording);
                 else Chart.ClearDataset();
             }
             if (_document.VisibleTimeRange is { } range && !Equals(Chart.VisibleTimeRange, range)) Chart.TryRestoreTimeRange(range);
+            if (_document.ManualPriceRange != Chart.ManualPriceRange) Chart.TryRestorePriceRange(_document.ManualPriceRange);
             _toolbar.CanOpen = !session.IsBusy && !session.IsClosed && !_document.IsRestoring;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
             var observations = _document.Frame is { } frame ? frame.Intervals : session.Source?.Intervals;

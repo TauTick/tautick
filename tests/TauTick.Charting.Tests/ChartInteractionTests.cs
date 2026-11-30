@@ -3,8 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using TauTick.Charting.Studies;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using TauTick.MarketData;
 
 namespace TauTick.Charting.Tests;
@@ -36,7 +39,7 @@ public sealed class ChartInteractionTests
         host.Window.MouseUp(pointer + new Vector(-100, 0), MouseButton.Left);
         Assert.False(chart.IsDragging);
         // A native double click is represented by the routed click-count contract.
-        Press(chart, pointer, clickCount: 2);
+        DoubleClick(chart, pointer);
         Assert.Same(fit, chart.Viewport);
         Assert.Same(data, chart.Dataset);
         Assert.NotNull(chart.InspectedBar);
@@ -248,6 +251,242 @@ public sealed class ChartInteractionTests
             host.Window.MouseUp(outside, MouseButton.Left);
             Assert.Same(viewport, chart.Viewport);
             Assert.False(chart.IsDragging);
+        }
+    }
+
+    [AvaloniaFact]
+    public void IndependentAxesUseSharedGeometryAndPriceResetPreservesPointedTime()
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var layout = chart.PreparedLayout!;
+        var fit = chart.Viewport!;
+        var candle = layout.Candles[1];
+        var plot = layout.Plot;
+        var price = new Point(plot.Right + 10, plot.Center.Y);
+        var time = new Point(plot.Center.X, plot.Bottom + 10);
+        host.Window.MouseMove(price);
+        Assert.Equal(StandardCursorType.SizeNorthSouth.ToString(), chart.Cursor!.ToString());
+        Drag(host.Window, price, new(0, -160));
+        Assert.Equal(fit.PriceSpan / 2, chart.Viewport!.PriceSpan, 10);
+        var stretch = chart.PreparedLayout!;
+        Assert.Equal(candle.X, stretch.Candles[1].X);
+        Assert.Equal((candle.LowY - candle.HighY) * 2, stretch.Candles[1].LowY - stretch.Candles[1].HighY, 8);
+        Assert.All(stretch.Prices, label => Assert.Equal(stretch.Coordinates.Y(decimal.Parse(label.Value,
+            System.Globalization.CultureInfo.InvariantCulture)), label.Coordinate));
+        // Some native platforms classify a quick second drag as a double-click on press.
+        var secondPress = Press(chart, price, clickCount: 2);
+        chart.RaiseEvent(new PointerReleasedEventArgs(chart, secondPress, chart, price + new Vector(0, 160), 0,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+        var manual = chart.ManualPriceRange;
+        Assert.Equal(new ChartPriceRange(fit.Low, fit.High), manual);
+        host.Window.MouseMove(time);
+        Assert.Equal(StandardCursorType.SizeWestEast.ToString(), chart.Cursor!.ToString());
+        Drag(host.Window, time, new(160, 0));
+        var previous = chart.Viewport!;
+        Assert.Equal((fit.EndTicks - fit.StartTicks) / 2, previous.EndTicks - previous.StartTicks);
+        var pointed = plot.TopLeft + new Vector(plot.Width * 0.25, plot.Height / 2);
+        host.Window.MouseWheel(pointed, new(0, 1), RawInputModifiers.Control);
+        var zoomed = chart.Viewport!;
+        Assert.InRange(Math.Abs((zoomed.StartTicks - previous.StartTicks) + 0.25m *
+            ((zoomed.EndTicks - zoomed.StartTicks) - (previous.EndTicks - previous.StartTicks))), 0, 1);
+        Assert.Equal(manual, chart.ManualPriceRange);
+        var range = chart.VisibleTimeRange;
+        DoubleClick(chart, price);
+        Assert.Null(chart.ManualPriceRange);
+        Assert.Equal(range, chart.VisibleTimeRange);
+        chart.FitToData();
+        Assert.Same(fit, chart.Viewport);
+    }
+
+    [AvaloniaFact]
+    public async Task PlotDragMovesWickWithPointerAndOnlyACompletedClickSelectsAStudyOrBar()
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        host.Window.MouseWheel(chart.PreparedLayout!.Plot.Center, new(0, 3));
+        var study = new ClickStudy();
+        chart.SetStudies([new(Guid.NewGuid(), data, study)]);
+        var layout = chart.PreparedLayout!;
+        var bar = data.Bars[1];
+        var wick = new Point(layout.Coordinates.CenterX(bar), layout.Coordinates.Y(bar.High));
+        var delta = new Vector(45, 25);
+        var selected = new List<Bar>();
+        chart.BarClicked += selected.Add;
+        Drag(host.Window, wick, delta);
+        Assert.Equal(0, study.Clicks);
+        Assert.Empty(selected);
+        var moved = chart.PreparedLayout!;
+        Assert.Equal(wick.X + delta.X, moved.Coordinates.CenterX(bar), 5);
+        Assert.Equal(wick.Y + delta.Y, moved.Coordinates.Y(bar.High), 6);
+        Assert.Equal(wick + delta, chart.InspectionPosition);
+        Assert.Same(bar, chart.InspectedBar);
+        using var bitmap = new RenderTargetBitmap(new(900, 500), new(96, 96));
+        bitmap.Render(chart);
+        Assert.Equal(moved.Coordinates.Y(bar.High), study.Context!.PriceY(bar.High));
+        host.Window.MouseDown(wick + delta, MouseButton.Left);
+        host.Window.MouseUp(wick + delta, MouseButton.Left);
+        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(1, study.Clicks);
+        Assert.Empty(selected);
+        chart.PickingBars = true;
+        host.Window.MouseDown(wick + delta, MouseButton.Left);
+        host.Window.MouseUp(wick + delta, MouseButton.Left);
+        Assert.Same(bar, Assert.Single(selected));
+        Assert.Equal(1, study.Clicks);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("drag then click")]
+    [InlineData("click then drag")]
+    [InlineData("click then wheel")]
+    [InlineData("click then fit")]
+    public async Task NavigationNextToASingleClickSelectsExactlyOnce(string sequence)
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var fitted = chart.VisibleTimeRange!;
+        host.Window.MouseWheel(chart.PreparedLayout!.Plot.Center, new(0, 2));
+        var layout = chart.PreparedLayout!;
+        var bar = data.Bars[1];
+        var point = new Point(layout.Coordinates.CenterX(bar), layout.Plot.Center.Y);
+        var selected = new List<Bar>();
+        chart.BarClicked += selected.Add;
+
+        if (sequence == "drag then click") Drag(host.Window, point, new(0, 15));
+        host.Window.MouseDown(point, MouseButton.Left);
+        host.Window.MouseUp(point, MouseButton.Left);
+        if (sequence == "click then drag") Drag(host.Window, point, new(0, 15));
+        if (sequence == "click then wheel") host.Window.MouseWheel(point, new(0, 1));
+        if (sequence == "click then fit") chart.FitToData();
+        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
+            TestContext.Current.CancellationToken);
+
+        Assert.Same(bar, Assert.Single(selected));
+        if (sequence == "click then fit") Assert.Equal(fitted, chart.VisibleTimeRange);
+        else Assert.NotEqual(fitted, chart.VisibleTimeRange);
+        if (sequence.Contains("drag")) Assert.NotNull(chart.ManualPriceRange);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClickSelectsTheOriginalCandleOnceWhenChartSizeOrScaleChanges(bool resize)
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var layout = chart.PreparedLayout!;
+        var bar = data.Bars[1];
+        var point = new Point(layout.Coordinates.CenterX(bar), layout.Plot.Center.Y);
+        var selected = new List<Bar>();
+        chart.BarClicked += selected.Add;
+        host.Window.MouseDown(point, MouseButton.Left);
+        host.Window.MouseUp(point, MouseButton.Left);
+        if (resize) host.Window.Width = 110;
+        else host.Window.SetRenderScaling(2);
+        host.Refresh();
+        if (resize) Assert.Null(chart.PreparedLayout);
+        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
+            TestContext.Current.CancellationToken);
+
+        Assert.Same(bar, Assert.Single(selected));
+    }
+
+    [AvaloniaFact]
+    public void DragStartedOnUnpricedFrameKeepsPanningTimeWhenFirstPricesArrive()
+    {
+        var chart = new BarChart();
+        var data = ChartFixtures.Cases();
+        var range = new ChartTimeRange(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks);
+        chart.SetEmptyTimeRange(range, data.Interval);
+        using var host = new Host(chart);
+        var center = chart.PreparedLayout!.Plot.Center;
+        host.Window.MouseWheel(center, new(0, 2));
+        host.Window.MouseDown(center, MouseButton.Left);
+        host.Window.MouseMove(center + new Vector(20, 1), RawInputModifiers.LeftMouseButton);
+        var beforeFrame = chart.VisibleTimeRange!;
+
+        chart.SetDataset(data, range, preserveNavigation: true);
+        var end = center + new Vector(24, 1);
+        host.Window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        host.Window.MouseUp(end, MouseButton.Left);
+        Assert.False(chart.IsDragging);
+        Assert.True(chart.VisibleTimeRange!.StartUtcTicks < beforeFrame.StartUtcTicks);
+        Assert.Null(chart.ManualPriceRange);
+        var layout = chart.PreparedLayout!;
+        Assert.NotEmpty(layout.Candles);
+        Assert.All(layout.Candles, candle =>
+        {
+            Assert.InRange(candle.HighY, layout.Plot.Top, layout.Plot.Bottom);
+            Assert.InRange(candle.LowY, layout.Plot.Top, layout.Plot.Bottom);
+        });
+
+        Drag(host.Window, center, new(0, 30));
+        Assert.NotNull(chart.ManualPriceRange);
+    }
+
+    [AvaloniaFact]
+    public void ReplayFramesRetainManualPricesThroughUnpricedAndFlatSnapshots()
+    {
+        var chart = new BarChart();
+        var data = ChartFixtures.Cases();
+        var flat = ChartFixtures.Dataset(data.Bars[^1]);
+        var range = new ChartTimeRange(data.Coverage.StartUtc.Ticks, data.Coverage.EndUtc.Ticks);
+        chart.SetDataset(flat, range);
+        using var host = new Host(chart);
+        var plot = chart.PreparedLayout!.Plot;
+        Assert.Single(chart.PreparedLayout.Prices);
+        Drag(host.Window, plot.Center, new(0, 36));
+        Assert.True(chart.PreparedLayout.Coordinates.Y(flat.Bars[0].Close) > plot.Center.Y);
+        var manual = chart.ManualPriceRange;
+        Assert.NotNull(manual);
+        chart.SetEmptyTimeRange(range, data.Interval, preserveNavigation: true);
+        Assert.Empty(chart.PreparedLayout!.Prices);
+        var price = new Point(plot.Right + 15, plot.Center.Y);
+        host.Window.MouseDown(price, MouseButton.Left);
+        Assert.False(chart.IsDragging);
+        host.Window.MouseUp(price, MouseButton.Left);
+        chart.SetDataset(data, range, preserveNavigation: true);
+        Assert.Equal(manual, chart.ManualPriceRange);
+        DoubleClick(chart, price);
+        Assert.Equal(ChartViewport.Fit(data), chart.Viewport);
+        chart.SetDataset(flat, range, preserveNavigation: true);
+        Assert.Equal(flat.Bars[0].Close, chart.Viewport!.Low);
+        Assert.Equal(chart.Viewport.Low, chart.Viewport.High);
+    }
+
+    private static void Drag(Window window, Point origin, Vector delta)
+    {
+        window.MouseDown(origin, MouseButton.Left);
+        window.MouseMove(origin + delta, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(origin + delta, MouseButton.Left);
+    }
+
+    private sealed class ClickStudy : IStudyRenderer
+    {
+        public StudyDrawingContext? Context { get; private set; }
+        public int Clicks { get; private set; }
+        public void Draw(DrawingContext drawing, StudyDrawingContext context) => Context = context;
+        public bool PointerPressed(Point point, StudyDrawingContext context) { Clicks++; return true; }
+        public void Dispose() { }
+    }
+
+    private static void DoubleClick(BarChart chart, Point point)
+    {
+        for (var count = 1; count <= 2; count++)
+        {
+            var pointer = Press(chart, point, count);
+            chart.RaiseEvent(new PointerReleasedEventArgs(chart, pointer, chart, point, 0,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
         }
     }
 

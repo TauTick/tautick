@@ -71,8 +71,9 @@ DPI scale, font/theme brushes, ordered layer index, plot/axis/margin regions and
 reserved bottom region. The host allocates requested heights (capped at 200 DIP per
 study and one third of chart height collectively) separately from docking panes.
 Renderers draw after candles and axes, before inspection. Later instances are drawn
-above earlier ones and receive press input first; returning false preserves chart
-pan/double-click gestures. Wheel navigation belongs to the candle plot.
+above earlier ones and receive ordinary clicks first. The chart dispatches the renderer’s
+`PointerPressed` callback after ruling out a drag and, inside the plot, a double-click reset.
+A handled click consumes bar selection. Wheel navigation belongs to the candle plot.
 
 Render uses only prepared results. `DrawingContext` supports filled geometry, text,
 images and arbitrary paths. For direct Skia work, submit an `ICustomDrawOperation`

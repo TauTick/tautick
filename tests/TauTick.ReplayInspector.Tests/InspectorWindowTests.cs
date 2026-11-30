@@ -79,7 +79,7 @@ public sealed class InspectorWindowTests
     }
 
     [AvaloniaFact]
-    public async Task BackToBrowsingSupersedesReplacementImportAndPreservesSelectedCandle()
+    public async Task FitDuringIntervalReplayPreservesCursorAndBackSupersedesReplacementImport()
     {
         var directory = Directory.CreateTempSubdirectory();
         var window = new InspectorWindow(new RecordedDayCache(directory.FullName));
@@ -96,6 +96,8 @@ public sealed class InspectorWindowTests
             window.MouseDown(point, MouseButton.Left);
             window.MouseUp(point, MouseButton.Left);
             var readout = window.FindControl<SelectableTextBlock>("Readout")!;
+            var tapTime = window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse);
+            await Task.Delay(tapTime + TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
             string historical = readout.Inlines!.Text!.Split(Environment.NewLine)
                 .Single(line => line.StartsWith("Historical ", StringComparison.Ordinal));
             Assert.Contains("12:00:15", historical);
@@ -104,6 +106,22 @@ public sealed class InspectorWindowTests
             while (readout.Inlines.Text?.Contains("Record 6 ", StringComparison.Ordinal) != true && DateTime.UtcNow < deadline)
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             Assert.Contains("Record 6 ", readout.Inlines.Text);
+
+            // A full double-click on the other historical candle must only fit the chart.
+            window.UpdateLayout();
+            var other = chart.TranslatePoint(new Point(chart.Bounds.Width * 0.25, chart.Bounds.Height / 2), window)!.Value;
+            var beforeFit = chart.VisibleTimeRange!;
+            for (int i = 0; i < 2; i++)
+            {
+                window.MouseDown(other, MouseButton.Left);
+                window.MouseUp(other, MouseButton.Left);
+            }
+            await Task.Delay(tapTime + TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+            Assert.NotEqual(beforeFit, chart.VisibleTimeRange);
+            Assert.Equal(TimeSpan.TicksPerDay, chart.VisibleTimeRange!.EndUtcTicks - chart.VisibleTimeRange.StartUtcTicks);
+            Assert.Contains("Record 6 ", readout.Inlines.Text);
+            Assert.Contains(historical, readout.Inlines.Text);
+            Assert.Contains("Paused", readout.Inlines.Text);
 
             // Both commands run on the same UI turn. Even a fast import cannot publish
             // its completion on the dispatcher before the user returns to the prior day.

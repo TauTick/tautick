@@ -2,12 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using TauTick.MarketData;
 using TauTick.Charting.Studies;
 
 namespace TauTick.Charting;
 
-/// <summary>Candles, bounded time navigation and exact inspection of an immutable bar snapshot.</summary>
+/// <summary>Candles, time and price navigation and exact inspection of an immutable bar snapshot.</summary>
 public sealed class BarChart : Control
 {
     private BarDataset? _dataset;
@@ -43,12 +45,22 @@ public sealed class BarChart : Control
     private IPointer? _dragPointer;
     private ChartViewport? _dragViewport;
     private bool _dragged;
+    private (DragArea Area, Point Position, Bar? Bar)? _pendingClick;
+    private IDisposable? _clickTimer;
     private ChartTimeRange? _selection;
     private (DateTimeOffset Time, decimal Price)? _priceMarker;
     private TimeSpan _interval;
     private static readonly IBrush SelectionBrush = Brush.Parse("#5069AAFF").ToImmutable();
     public event Action<Bar>? BarClicked;
-    public bool PickingBars { get; set; }
+    public bool PickingBars
+    {
+        get;
+        set
+        {
+            if (field != value) FinishPendingClick(dispatch: false);
+            field = value;
+        }
+    }
 
     public void Highlight(Bar? bar) => HighlightRange(bar is null ? null : new(bar.StartUtc.Ticks, bar.EndUtc.Ticks));
 
@@ -69,7 +81,12 @@ public sealed class BarChart : Control
     }
 
     private Point _dragOrigin;
-    private double _dragWidth;
+    private enum DragArea { None, Plot, TimeAxis, PriceAxis }
+    private DragArea _dragArea;
+    private Rect _dragPlot;
+    private bool _dragStartedWithPrices;
+    private static readonly Cursor TimeCursor = new(StandardCursorType.SizeWestEast);
+    private static readonly Cursor PriceCursor = new(StandardCursorType.SizeNorthSouth);
     private Point? _inspectionPosition;
     private int _inspectedIndex = -1;
     private IReadOnlyList<TimeBarInterval>? _intervals;
@@ -80,10 +97,25 @@ public sealed class BarChart : Control
     private readonly FormattedText _smallInspection = ChartPalette.Text("Enlarge chart to inspect values");
     private readonly FormattedText _utc = ChartPalette.Text("UTC");
 
-    public BarChart() => ClipToBounds = true;
+    public BarChart()
+    {
+        ClipToBounds = true;
+        Focusable = true;
+    }
 
     internal ChartViewport? Viewport => _viewport;
     public event Action? VisibleTimeRangeChanged;
+    public event Action? ViewportChanged;
+    public ChartPriceRange? ManualPriceRange => _viewport?.ManualPriceRange;
+
+    public bool TryRestorePriceRange(ChartPriceRange? range)
+    {
+        VerifyAccess();
+        if (_viewport is null || _fittedViewport is null || (range is { } r && r.High <= r.Low)) return false;
+        ResetInteraction();
+        ChangeViewport(_viewport.WithPrices(range, _fittedViewport));
+        return true;
+    }
 
     public ChartTimeRange? VisibleTimeRange
     {
@@ -160,30 +192,17 @@ public sealed class BarChart : Control
                 throw new ArgumentException("The overview must include all supplied bars.", nameof(timeRange));
             viewport = new(timeRange.StartUtcTicks, timeRange.EndUtcTicks, viewport.Low, viewport.High);
         }
-        if (preserveNavigation && _viewport is { } current && _interval == dataset.Interval
-            && _fittedViewport?.StartTicks == viewport.StartTicks && _fittedViewport.EndTicks == viewport.EndTicks)
-        {
-            _intervals = null;
-            _dataset = dataset;
-            _studies = [];
-            _fittedViewport = viewport;
-            _viewport = new(current.StartTicks, current.EndTicks, viewport.Low, viewport.High);
-            if (_dragViewport is { } drag) _dragViewport = new(drag.StartTicks, drag.EndTicks, viewport.Low, viewport.High);
-            InvalidateLayout();
-            if (_inspectionPosition is { } pointer) UpdateInspection(pointer);
-            return;
-        }
-        ReplaceDataset(dataset, viewport, dataset.Interval);
+        ReplaceDataset(dataset, viewport, dataset.Interval, preserveNavigation);
     }
 
     /// <summary>Show a bounded UTC time axis with no prices or candles.</summary>
-    public void SetEmptyTimeRange(ChartTimeRange range, TimeSpan interval)
+    public void SetEmptyTimeRange(ChartTimeRange range, TimeSpan interval, bool preserveNavigation = false)
     {
         VerifyAccess();
         var viewport = new ChartViewport(range.StartUtcTicks, range.EndUtcTicks, 0, 0);
         if (interval <= TimeSpan.Zero || interval.Ticks > viewport.EndTicks - viewport.StartTicks)
             throw new ArgumentOutOfRangeException(nameof(interval));
-        ReplaceDataset(null, viewport, interval);
+        ReplaceDataset(null, viewport, interval, preserveNavigation);
     }
 
     /// <summary>Releases the current dataset and viewport.</summary>
@@ -193,8 +212,22 @@ public sealed class BarChart : Control
         ReplaceDataset(null, null, default);
     }
 
-    private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval)
+    private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval, bool preserveNavigation = false)
     {
+        if (preserveNavigation && viewport is not null && _viewport is { } current && _interval == interval
+            && _fittedViewport?.StartTicks == viewport.StartTicks && _fittedViewport.EndTicks == viewport.EndTicks)
+        {
+            _intervals = null;
+            _dataset = dataset;
+            _studies = [];
+            _fittedViewport = viewport;
+            _viewport = current.WithPrices(current.ManualPriceRange, viewport);
+            InvalidateLayout();
+            if (_inspectionPosition is { } pointer) UpdateInspection(pointer);
+            return;
+        }
+
+        var manual = preserveNavigation ? ManualPriceRange : null;
         ResetInteraction();
         _studies = Array.Empty<StudyVisual>();
         _selection = null;
@@ -202,20 +235,24 @@ public sealed class BarChart : Control
         _intervals = null;
         _dataset = dataset;
         _interval = interval;
-        _viewport = _fittedViewport = viewport;
+        _fittedViewport = viewport;
+        _viewport = manual.HasValue ? viewport?.WithPrices(manual, viewport) : viewport;
         InvalidateLayout();
         VisibleTimeRangeChanged?.Invoke();
+        ViewportChanged?.Invoke();
     }
 
     /// <summary>Fits the complete accepted dataset without changing its bars or timeframe.</summary>
     public void FitToData()
     {
         VerifyAccess();
+        FinishPendingClick(dispatch: true);
         if (_fittedViewport is null) return;
         ResetInteraction();
         _viewport = _fittedViewport;
         InvalidateLayout();
         VisibleTimeRangeChanged?.Invoke();
+        ViewportChanged?.Invoke();
     }
 
     // Test/measurement harness access only; normal navigation goes through native pointer input.
@@ -226,9 +263,10 @@ public sealed class BarChart : Control
         if (start.Offset != TimeSpan.Zero || end.Offset != TimeSpan.Zero)
             throw new ArgumentException("Viewport boundaries must be UTC.");
         ResetInteraction();
-        _viewport = new(start.Ticks, end.Ticks, _viewport.Low, _viewport.High);
+        _viewport = _viewport.WithTime(start.Ticks, end.Ticks);
         InvalidateLayout();
         VisibleTimeRangeChanged?.Invoke();
+        ViewportChanged?.Invoke();
     }
 
     private void InvalidateLayout()
@@ -246,7 +284,7 @@ public sealed class BarChart : Control
         if (!_layoutValid || size != _layoutSize || scaling != _layoutScaling)
         {
             _layout = _viewport is not null
-                ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling) : null;
+                ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling, _fittedViewport) : null;
             _layoutSize = size;
             _layoutScaling = scaling;
             _layoutValid = true;
@@ -258,7 +296,7 @@ public sealed class BarChart : Control
     {
         if (finalSize != _layoutSize)
         {
-            ResetInteraction();
+            ResetInteraction(dispatchClick: true);
             InvalidateLayout();
         }
         return base.ArrangeOverride(finalSize);
@@ -283,8 +321,18 @@ public sealed class BarChart : Control
 
     private void ScalingChanged(object? sender, EventArgs e)
     {
-        ResetInteraction();
+        ResetInteraction(dispatchClick: true);
         InvalidateLayout();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Key.D0 && e.KeyModifiers == KeyModifiers.Control)
+        {
+            FitToData();
+            e.Handled = true;
+        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -295,24 +343,34 @@ public sealed class BarChart : Control
         var position = e.GetPosition(this);
         var layout = PrepareLayout();
         if (layout is null) return;
-        for (var i = _studies.Count - 1; i >= 0; i--)
-            if (!PickingBars && _studies[i].Renderer.PointerPressed(position, StudyContext(layout, i))) { e.Handled = true; return; }
-        if (!InsidePlot(layout, position)) return;
-        if (e.ClickCount == 2 && !PickingBars)
+        var area = HitArea(layout, position);
+        if (_pendingClick is { } prior)
         {
-            FitToData();
-            UpdateInspection(position);
+            if (e.ClickCount > 1 && prior.Area == area)
+            {
+                // The second press arrived in time. Its release or drag decides the first click.
+                _clickTimer?.Dispose();
+                _clickTimer = null;
+            }
+            else
+            {
+                FinishPendingClick(dispatch: true);
+                layout = PrepareLayout();
+                if (layout is null) return;
+                area = HitArea(layout, position);
+            }
         }
-        else
-        {
-            _dragged = false;
-            _dragOrigin = position;
-            _dragWidth = layout.Plot.Width;
-            _dragViewport = _viewport;
-            _dragPointer = e.Pointer;
-            e.Pointer.Capture(this);
-            UpdateInspection(position);
-        }
+        if (area == DragArea.None && (_studies.Count == 0 || PickingBars)) return;
+        _dragged = false;
+        _dragOrigin = position;
+        _dragPlot = layout.Plot;
+        _dragViewport = _viewport;
+        _dragStartedWithPrices = _dataset is not null;
+        _dragArea = area;
+        _dragPointer = e.Pointer;
+        e.Pointer.Capture(this);
+        UpdateCursor(area);
+        UpdateInspection(position);
         e.Handled = true;
     }
 
@@ -321,19 +379,23 @@ public sealed class BarChart : Control
         base.OnPointerMoved(e);
         if (e.Pointer.Type != PointerType.Mouse) return;
         var position = e.GetPosition(this);
-        if (e.Pointer == _dragPointer && _dragViewport is not null && _fittedViewport is not null)
+        if (e.Pointer == _dragPointer)
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             {
                 _dragged |= double.Hypot(position.X - _dragOrigin.X, position.Y - _dragOrigin.Y) >= 3;
-                if (_dragged || BarClicked is null)
-                    ChangeViewport(ChartNavigation.Pan(_dragViewport, _fittedViewport, (_dragOrigin.X - position.X) / _dragWidth));
+                if (_dragged) ApplyDrag(position);
             }
-            else EndDrag();
+            else
+            {
+                FinishPendingClick(dispatch: true);
+                EndDrag();
+            }
         }
         UpdateInspection(position);
         if (PrepareLayout() is { } prepared)
         {
+            UpdateCursor(IsDragging ? _dragArea : HitArea(prepared, position));
             string? hit = null;
             for (var i = _studies.Count - 1; i >= 0 && hit is null; i--)
                 hit = _studies[i].Renderer.HitTest(position, StudyContext(prepared, i));
@@ -347,22 +409,31 @@ public sealed class BarChart : Control
         base.OnPointerReleased(e);
         if (e.Pointer != _dragPointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var position = e.GetPosition(this);
+        var pressedArea = _dragArea;
         bool clicked = !_dragged && double.Hypot(position.X - _dragOrigin.X, position.Y - _dragOrigin.Y) < 3;
+        if (!clicked) ApplyDrag(position);
         EndDrag();
-        UpdateInspection(position);
-        if (clicked && InspectedBar is { } bar) BarClicked?.Invoke(bar);
+        if (PrepareLayout() is { } layout)
+        {
+            var area = HitArea(layout, position);
+            UpdateInspection(position);
+            if (clicked && area == pressedArea) CompleteClick(area, position, layout);
+            else FinishPendingClick(dispatch: true);
+            UpdateCursor(area);
+        }
         e.Handled = true;
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        if (e.Pointer == _dragPointer) ResetInteraction();
+        if (e.Pointer == _dragPointer) ResetInteraction(dispatchClick: true);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        if (!IsDragging) UpdateCursor(DragArea.None);
         HideInspection();
     }
 
@@ -371,21 +442,129 @@ public sealed class BarChart : Control
         base.OnPointerWheelChanged(e);
         var position = e.GetPosition(this);
         var layout = PrepareLayout();
-        if (layout is null || _fittedViewport is null || _viewport is null || !InsidePlot(layout, position)
-            || !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
+        if (layout is null || !InsidePlot(layout, position) || !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
+        FinishPendingClick(dispatch: true);
         EndDrag();
+        layout = PrepareLayout();
+        if (layout is null || _viewport is null || _fittedViewport is null) return;
         var fraction = (position.X - layout.Plot.Left) / layout.Plot.Width;
         ChangeViewport(ChartNavigation.Zoom(_viewport, _fittedViewport, _interval, fraction, Math.Pow(1.2, -Math.Clamp(e.Delta.Y, -100, 100))));
         UpdateInspection(position);
         e.Handled = true;
     }
 
+    private DragArea HitArea(ChartLayout layout, Point position)
+    {
+        var plot = layout.Plot;
+        if (InsidePlot(layout, position)) return DragArea.Plot;
+        if (_dataset is not null && position.X >= plot.Right && position.X < Bounds.Width
+            && position.Y >= plot.Top && position.Y < plot.Bottom) return DragArea.PriceAxis;
+        if (position.X >= plot.Left && position.X < plot.Right && position.Y >= plot.Bottom
+            && position.Y < Bounds.Height - ReservedHeight) return DragArea.TimeAxis;
+        return DragArea.None;
+    }
+
+    private void UpdateCursor(DragArea area) => Cursor = area switch
+    {
+        DragArea.PriceAxis => PriceCursor,
+        DragArea.TimeAxis => TimeCursor,
+        _ => null
+    };
+
+    private void CompleteClick(DragArea area, Point position, ChartLayout layout)
+    {
+        if (area == DragArea.Plot && PickingBars)
+        {
+            if (InspectedBar is { } bar) BarClicked?.Invoke(bar);
+            return;
+        }
+        if (area is not (DragArea.PriceAxis or DragArea.Plot))
+        {
+            StudyClick(position, layout);
+            return;
+        }
+
+        // Only two completed clicks in the same active area can reset the viewport.
+        if (_pendingClick.HasValue)
+        {
+            FinishPendingClick(dispatch: false);
+            if (area == DragArea.PriceAxis) TryRestorePriceRange(null);
+            else
+            {
+                FitToData();
+                UpdateInspection(position);
+            }
+            return;
+        }
+
+        _pendingClick = (area, position, InspectedBar);
+        var delay = this.GetPlatformSettings()?.GetDoubleTapTime(PointerType.Mouse) ?? TimeSpan.Zero;
+        _clickTimer = DispatcherTimer.RunOnce(() => FinishPendingClick(dispatch: true), delay);
+    }
+
+    private void FinishPendingClick(bool dispatch)
+    {
+        _clickTimer?.Dispose();
+        _clickTimer = null;
+        var click = _pendingClick;
+        _pendingClick = null;
+        if (!dispatch || click is not { } single) return;
+        if (_studies.Count > 0 && PrepareLayout() is { } layout && StudyClick(single.Position, layout)) return;
+        if (single.Bar is { } bar) BarClicked?.Invoke(bar);
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        FinishPendingClick(dispatch: true);
+    }
+
+    private bool StudyClick(Point position, ChartLayout layout)
+    {
+        if (PickingBars) return false;
+        for (var i = _studies.Count - 1; i >= 0; i--)
+            if (_studies[i].Renderer.PointerPressed(position, StudyContext(layout, i))) return true;
+        return false;
+    }
+
+    private static double DragScale(double distance) => Math.Pow(2, Math.Clamp(distance / 160, -10, 10));
+
+    private void ApplyDrag(Point position)
+    {
+        FinishPendingClick(dispatch: true);
+        if (_dragViewport is not { } start || _fittedViewport is not { } fit) return;
+        var delta = position - _dragOrigin;
+        var view = start;
+        switch (_dragArea)
+        {
+            case DragArea.None: return;
+            case DragArea.PriceAxis:
+                if (_dataset is null) return;
+                view = ChartNavigation.ScalePrice(start, DragScale(delta.Y));
+                break;
+            case DragArea.TimeAxis:
+                var anchor = (_dragOrigin.X - _dragPlot.Left) / _dragPlot.Width;
+                view = ChartNavigation.Zoom(start, fit, _interval, anchor, DragScale(-delta.X));
+                break;
+            case DragArea.Plot:
+                view = ChartNavigation.Pan(start, fit, -delta.X / _dragPlot.Width);
+                view = _dragStartedWithPrices && _dataset is not null
+                    ? ChartNavigation.PanPrice(view, delta.Y / (_dragPlot.Height * ChartCoordinates.PriceHeightFraction))
+                    : view.WithPrices(ManualPriceRange, fit);
+                break;
+        }
+        // Automatic prices follow the latest replay frame even during a time-only gesture.
+        ChangeViewport(view.IsPriceManual ? view : view.WithPrices(null, fit));
+    }
+
     private void ChangeViewport(ChartViewport viewport)
     {
-        if (_viewport is not null && viewport.StartTicks == _viewport.StartTicks && viewport.EndTicks == _viewport.EndTicks) return;
+        if (_viewport == viewport) return;
+        bool timeChanged = _viewport?.StartTicks != viewport.StartTicks || _viewport.EndTicks != viewport.EndTicks;
         _viewport = viewport;
         InvalidateLayout();
-        VisibleTimeRangeChanged?.Invoke();
+        if (timeChanged) VisibleTimeRangeChanged?.Invoke();
+        ViewportChanged?.Invoke();
     }
 
     private void EndDrag()
@@ -393,12 +572,15 @@ public sealed class BarChart : Control
         var pointer = _dragPointer;
         _dragPointer = null;
         _dragViewport = null;
+        _dragArea = DragArea.None;
         if (pointer?.Captured == this) pointer.Capture(null);
     }
 
-    private void ResetInteraction()
+    private void ResetInteraction(bool dispatchClick = false)
     {
+        FinishPendingClick(dispatchClick);
         EndDrag();
+        UpdateCursor(DragArea.None);
         HideInspection();
     }
 

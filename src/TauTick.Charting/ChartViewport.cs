@@ -3,9 +3,9 @@ using TauTick.MarketData;
 namespace TauTick.Charting;
 
 /// <summary>Presentation coordinates only; no Avalonia types or market aggregation.</summary>
-internal sealed class ChartViewport
+internal sealed record ChartViewport
 {
-    public ChartViewport(long startTicks, long endTicks, decimal low, decimal high)
+    public ChartViewport(long startTicks, long endTicks, decimal low, decimal high, bool manualPrice = false)
     {
         if (startTicks < 0 || endTicks > DateTimeOffset.MaxValue.Ticks || endTicks <= startTicks)
             throw new ArgumentOutOfRangeException(nameof(endTicks));
@@ -15,12 +15,21 @@ internal sealed class ChartViewport
         EndTicks = endTicks;
         Low = low;
         High = high;
+        IsPriceManual = manualPrice;
     }
 
     public long StartTicks { get; }
     public long EndTicks { get; }
     public decimal Low { get; }
     public decimal High { get; }
+    public bool IsPriceManual { get; }
+    public ChartPriceRange? ManualPriceRange => IsPriceManual ? new(Low, High) : null;
+
+    public ChartViewport WithTime(long start, long end) => new(start, end, Low, High, IsPriceManual);
+    public ChartViewport WithPrices(ChartPriceRange? manual, ChartViewport fit) => manual is { } range
+        ? new(StartTicks, EndTicks, range.Low, range.High, true)
+        : new(StartTicks, EndTicks, fit.Low, fit.High);
+
     public double PriceSpan => Difference(High, Low);
 
     public static ChartViewport Fit(BarDataset dataset)
@@ -113,6 +122,7 @@ internal readonly record struct ChartCoordinates(ChartViewport Viewport, double 
     public double CenterX(Bar bar) => Left + ((bar.StartUtc.Ticks - Viewport.StartTicks) + bar.Interval.Ticks / 2.0)
         / (Viewport.EndTicks - Viewport.StartTicks) * Width;
     // Eight percent headroom at each end. A flat dataset sits in the center without invented prices.
-    public double Y(decimal price) => Top + (0.92 - 0.84 * Viewport.PriceFraction(price)) * Height;
+    public const double PriceHeightFraction = 0.84;
+    public double Y(decimal price) => Top + (0.92 - PriceHeightFraction * Viewport.PriceFraction(price)) * Height;
     public double IntervalWidth(TimeSpan interval) => (double)interval.Ticks / (Viewport.EndTicks - Viewport.StartTicks) * Width;
 }
