@@ -1,3 +1,5 @@
+using DatabentoDotNet.Dbn;
+
 namespace TauTick.Adapters.Databento.Tests;
 
 public sealed class RecordedDayCacheTests
@@ -48,6 +50,35 @@ public sealed class RecordedDayCacheTests
             Assert.Contains("single UTC day", error.Message);
             Assert.Contains("record 3", error.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Empty(dir.EnumerateFiles());
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public async Task FlaggedReceiveTimeOnAnotherContractCannotBoundDefinitionLookup()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        using var source = new SyntheticMboFile();
+        source.Row('T', price: 100, size: 2, receiveTime: SyntheticMboFile.Time - 2);
+        source.Row('T', price: 110, size: 1, instrument: 8,
+            flags: SyntheticMboFile.Last | (byte)FlagSet.BadTsRecv);
+        using var input = new MemoryStream(source.Compress());
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new RecordedDayCache(dir.FullName);
+            foreach (var hit in new[] { false, true })
+            {
+                var (recording, cacheHit) = await cache.OpenRecordingAsync(input, "SYN", stop);
+                Assert.Equal(hit, cacheHit);
+                Assert.Equal(SyntheticMboFile.Time, recording.LastFileIndexNanoseconds);
+                Assert.False(recording.AllRecordsIndexed);
+                var window = FuturesContract.RecordingWindow(SyntheticMboFile.Time, null, recording);
+                Assert.Equal(DbnTime.ToInstant(SyntheticMboFile.Time - 2), window.Start);
+                Assert.Equal(new DateTimeOffset(2023, 11, 15, 0, 0, 0, TimeSpan.Zero), window.End.ToDateTimeOffset());
+                var declared = FuturesContract.RecordingWindow(SyntheticMboFile.Time - 2, SyntheticMboFile.Time, recording);
+                Assert.Equal(DbnTime.ToInstant(SyntheticMboFile.Time + 1), declared.End);
+            }
         }
         finally { dir.Delete(true); }
     }

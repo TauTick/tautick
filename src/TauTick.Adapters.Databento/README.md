@@ -3,7 +3,7 @@
 `DatabentoMboReader` streams one local Zstandard-compressed GLBX.MDP3 MBO daily
 file through the managed DBN codec. It resolves the contract from dated symbol
 mappings and translates CME records into ordered updates for the shared resting
-order book. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. The recorded-day cache stores the latest observed index timestamp across all instruments, the compressed revision and the selected contract’s 15-second intervals. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
+order book. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. The recorded-day cache stores the first and last observed index timestamps across all instruments, whether every record has a reliable index, the compressed revision and the selected contract’s 15-second intervals. Earlier cache entries rebuild on first open. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command) · [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording)
 
 ## Minute CSV
 
@@ -32,6 +32,43 @@ if (result is BarReadResult.Success accepted)
 ```
 
 The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Conflicting matching years leave the decade unresolved. The recording date and the contract month are independent.
+
+### Price increments
+
+The stream-only CSV reader sets a 0.25-point fallback for the outright roots ES
+and NQ, including short year suffixes. Other roots keep an unknown tick until a
+matching definition supplies one. For ES and NQ, a definition without an
+expiration can apply at most through the scheduled market opening on the third
+Friday of its delivery month. This upper bound rules out an expired decade
+without choosing the contract year from the input date. [CME ES rules 35802.C/G and 35803.A](https://www.cmegroup.com/rulebook/CME/IV/350/358/358.pdf) · [CME NQ rules 35902.C/G and 35903.A](https://www.cmegroup.com/rulebook/CME/IV/350/359/359.pdf)
+
+For other futures, the adapter requires a source expiration to carry a
+definition beyond its stated contract month. For example, an open-ended
+December 2013 definition for `CLZ3` cannot supply a tick for November 2023
+or obscure a matching December 2023 definition. An explicit source expiration
+can establish coverage beyond the month in the raw symbol. [Databento definition fields](https://databento.com/docs/schemas/instrument-definitions)
+
+For local files, Desktop and the Inspector check the decoded sibling definitions
+even when the full year is known. A constant tick uses the outright definition's
+positive `min_price_increment` in billionths of a point. The adapter resolves
+the time-ordered updates for each matching maturity independently. Exactly one
+maturity must apply, with the same tick from the opening through the exclusive
+end. Each definition covers its portion up to the next update. An extension
+received before expiration can preserve continuity. A gap, deletion or conflicting
+update breaks it. A correction that retires an older maturity cannot supersede a
+different contract. Definitions received after the input are excluded. Without recording
+bounds, the sibling lookup can resolve maturity only. Missing opening evidence with an in-range update,
+conflicting ticks, undefined increments, deletions and variable tick rules leave
+the tick unknown. If a sibling fails partway through decoding, matching records
+already read still count as conflicting evidence. An incomplete file alone
+cannot establish the maturity or a constant tick. The fallback applies when there is no applicable matching
+definition. MBO definition lookup covers both the declared bounds and every
+observed receive index. For daily MBO files without a declared end, a complete receive
+index bounds the lookup at the last record. When any receive index is missing
+or flagged unreliable, the tick must stay constant through the rest of the UTC
+file day. The displayed exclusive end stays unknown. Chart drawing uses this
+resolved identity for the overview and replay.
+[Databento definitions](https://databento.com/docs/schemas/instrument-definitions) · [Point-in-time increments](https://databento.com/blog/tick-sizes-and-values)
 
 The input stream belongs to the caller and remains open on success, failure and
 cancellation. Reading starts at its current position; nonseekable readable streams
@@ -71,7 +108,7 @@ ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
   retained. The single-dataset reader requires the same identifier text and symbol throughout. `ReadContractsAsync` groups multiple contracts for selection and validates each contract’s source order. `symbol`
   is an uppercase alphanumeric root, a standard futures month letter
   (`FGHJKMNQUVXZ`), and one, two or four year digits. Generic/continuous symbols,
-  spreads and options are unsupported. A resolved maturity uses the first day of the contract month. Tick size remains unknown.
+  spreads and options are unsupported. A resolved maturity uses the first day of the contract month. See [price increments](#price-increments) for the tick source.
 * `ts_event` is an ISO UTC timestamp (`yyyy-MM-ddTHH:mm:ss`, optional 1–9 fractional
   digits, then `Z` or `+00:00`). Fractions finer than 100 ns must be zero beyond
   the seventh digit; no precision is rounded away. One-minute bars must start on

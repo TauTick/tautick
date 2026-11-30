@@ -158,7 +158,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         var descriptor = instance.Saved.Descriptor;
         var anchor = descriptor.TypeId == VwapDefinition.Id ? descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks : null;
         if (anchor.HasValue && (_document as ChartDocument)?.Session.Source?.LegacyBinding is { } legacy
-            && instance.Saved.AnchorInput == legacy.Minute && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
+            && instance.Saved.AnchorInput == legacy.Previous && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
             instance.Saved = instance.Saved with { AnchorInput = legacy.Overview };
 
         var cancellation = instance.Cancellation = new();
@@ -267,10 +267,14 @@ public sealed class ChartStudies : IChartSettingsParticipant
         if (task is null || task.IsCompleted) source.Dispose();
         else _ = task.ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
     }
-    internal static string Fingerprint(BarDataset data, CancellationToken token)
+    internal static string Fingerprint(BarDataset data, CancellationToken token, InstrumentIdentity? identity = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(data.Instrument));
+        // Preserve the serialized identity used by existing anchors. Axis precision
+        // can be enriched independently of the verified input and its bar values.
+        identity ??= data.Instrument;
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new InstrumentIdentity(
+            identity.Symbol, identity.Venue, identity.Kind, identity.ContractMonth)));
         hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(data.Source));
         foreach (var bar in data.Bars) { token.ThrowIfCancellationRequested(); hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar)); }
         return Convert.ToHexString(hash.GetHashAndReset());

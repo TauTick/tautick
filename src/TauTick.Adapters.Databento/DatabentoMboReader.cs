@@ -29,7 +29,9 @@ public sealed class DatabentoMboReader : IOrderBookSource
 
     public string Symbol { get; }
     internal bool HasSingleContract { get; }
+    internal ulong? FirstFileIndexNanoseconds { get; private set; }
     internal ulong? LastFileIndexNanoseconds { get; private set; }
+    internal bool AllRecordsIndexed { get; private set; } = true;
     public uint InstrumentId { get; }
     public DateTimeOffset DayStartUtc { get; }
     public long RecordsRead { get; private set; }
@@ -92,10 +94,13 @@ public sealed class DatabentoMboReader : IOrderBookSource
                 throw new InvalidDataException($"Unexpected publisher at record {RecordsRead}.");
             // The DBN MBO file index is receive time, including for other instruments.
             // An exchange event can belong to an earlier UTC date and still arrive in this file.
+            if (mbo.IndexTs == DbnConstants.UndefTimestamp || mbo.Flags.HasFlag(FlagSet.BadTsRecv))
+                AllRecordsIndexed = false;
             if (mbo.IndexTs != DbnConstants.UndefTimestamp)
             {
                 if (mbo.IndexTs / NanosecondsPerDay != utcDay)
                     throw new InvalidDataException($"Select an MBO file covering a single UTC day. Record {RecordsRead} has a receive time outside that day.");
+                FirstFileIndexNanoseconds = Math.Min(FirstFileIndexNanoseconds ?? mbo.IndexTs, mbo.IndexTs);
                 LastFileIndexNanoseconds = Math.Max(LastFileIndexNanoseconds ?? 0, mbo.IndexTs);
             }
             if (mbo.Header.InstrumentId != InstrumentId)

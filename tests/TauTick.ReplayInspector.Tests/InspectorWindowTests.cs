@@ -19,6 +19,38 @@ public sealed class InspectorWindowTests
         .UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 
     [AvaloniaFact]
+    public async Task DayChartUsesTheRecordedOutrightTickAndClearsItWhenSwitchingToSynthetic()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(directory.FullName, "invented.mbo.dbn.zst");
+        using var fixture = new Adapters.Databento.Tests.SyntheticMboFile(singleContract: true, symbol: "NQZ3");
+        fixture.Row('T', price: 99, size: 2);
+        await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
+        var window = new InspectorWindow(new RecordedDayCache(directory.FullName));
+        var closed = new TaskCompletionSource();
+        window.Closed += (_, _) => closed.SetResult();
+        window.Show();
+        try
+        {
+            var chart = window.FindControl<BarChart>("Chart")!;
+            await window.OpenDayAsync(new("Invented local NQ", path, "NQZ3"));
+            Assert.Equal(0.25m, chart.Dataset!.Instrument.TickSize);
+            await window.OpenDayAsync(InspectorSource.Fixture);
+            Assert.Null(chart.Dataset!.Instrument.TickSize);
+            Assert.Equal("Synthetic", chart.Dataset.Instrument.Venue);
+            await window.OpenDayAsync(new("Invented local NQ", path, "NQZ3"));
+            Assert.Equal(0.25m, chart.Dataset!.Instrument.TickSize);
+        }
+        finally
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), stop);
+            directory.Delete(true);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ReadoutCopiesAllLinesAndSelectionsAcrossLines()
     {
         var directory = Directory.CreateTempSubdirectory();

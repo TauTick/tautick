@@ -34,7 +34,10 @@ are bound to a SHA-256 of instrument/source identity and the full immutable bars
 A different input produces an anchor error. Select a different loaded bar, or
 check **Bind selected anchor to this dataset on Apply**, then Apply to deliberately
 rebind it. Appearance-only edits preserve an incompatible binding and its error.
-A matching restored input restores the anchor. For a legacy minute CSV, the
+A matching restored input restores the anchor. Enriching its chart tick size
+preserves the saved binding. If a previously unresolved year becomes known, the
+workspace verifies the input bytes, selected contract and prior bar fingerprint
+before migrating the anchor to the dated contract. For a legacy minute CSV, the
 workspace verifies the original bytes, contract and minute-bar binding. An anchor
 on an existing M5 start keeps its UTC time and binds to the M5 overview. An
 anchor inside an M5 candle requires a new selection. Failed imports leave the

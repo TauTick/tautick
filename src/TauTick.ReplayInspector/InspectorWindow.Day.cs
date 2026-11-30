@@ -63,9 +63,14 @@ public partial class InspectorWindow
             var result = await Task.Run(async () =>
             {
                 using var stream = source.OpenStream();
-                var (overview, hit) = await cache.OpenAsync(stream, source.Symbol, request.Token);
+                var (_, start, end) = DatabentoMboReader.ReadHeader(stream);
+                var (recording, hit) = await cache.OpenRecordingAsync(stream, source.Symbol, request.Token);
+                var overview = recording.Day;
                 bool synthetic = source.Path is null;
-                var data = overview.Project(new(overview.Symbol, synthetic ? "Synthetic" : "GLBX", InstrumentKind.GenericSymbol),
+                var instrument = synthetic ? new InstrumentIdentity(overview.Symbol, "Synthetic", InstrumentKind.GenericSymbol)
+                    : FuturesContract.Resolve(new(overview.Symbol, overview.InstrumentId), source.Path, null, request.Token,
+                        FuturesContract.RecordingWindow(start, end, recording));
+                var data = overview.Project(instrument,
                     new(synthetic ? "Synthetic" : "Databento", synthetic ? "Synthetic" : "GLBX.MDP3", "MBO",
                         source.Label, overview.InstrumentId.ToString(CultureInfo.InvariantCulture)));
                 return (overview, hit, data);

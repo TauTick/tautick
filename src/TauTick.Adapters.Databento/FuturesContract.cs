@@ -1,4 +1,5 @@
 using DatabentoDotNet.Dbn;
+using NodaTime;
 using TauTick.MarketData;
 
 namespace TauTick.Adapters.Databento;
@@ -11,8 +12,12 @@ public sealed record RecordedContract(string Symbol, uint Id)
 public static class FuturesContract
 {
     public static bool TryResolve(string symbol, int? year, out InstrumentIdentity instrument)
+        => TryResolve(symbol, year, out instrument, out _);
+
+    private static bool TryResolve(string symbol, int? year, out InstrumentIdentity instrument, out bool esOrNq)
     {
         instrument = new(symbol, "GLBX", InstrumentKind.GenericSymbol);
+        esOrNq = false;
         int end = symbol.Length;
         while (end > 0 && char.IsAsciiDigit(symbol[end - 1])) end--;
         int digits = symbol.Length - end;
@@ -21,61 +26,193 @@ public static class FuturesContract
             symbol.AsSpan(0, end - 1).ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")) return false;
         int suffix = int.Parse(symbol.AsSpan(end), System.Globalization.CultureInfo.InvariantCulture);
         if (digits == 4) year ??= suffix;
-        if (year is null) return true;
+        // CME outright futures rules 35802.C (ES) and 35902.C (NQ).
+        esOrNq = symbol.AsSpan(0, end - 1) is "ES" or "NQ";
+        decimal? productTick = esOrNq ? 0.25m : null;
+        if (year is null)
+        {
+            instrument = new(symbol, "GLBX", InstrumentKind.GenericSymbol, tickSize: productTick);
+            return true;
+        }
         if (year is < 1 or > 9999 || year % (digits switch { 1 => 10, 2 => 100, _ => 10000 }) != suffix) return false;
-        instrument = new(symbol, "GLBX", InstrumentKind.DatedContract, new DateOnly(year.Value, month, 1));
+        instrument = new(symbol, "GLBX", InstrumentKind.DatedContract, new DateOnly(year.Value, month, 1), productTick);
         return true;
     }
 
-    // A local definition must agree on publisher, raw symbol, ID and maturity month.
-    public static InstrumentIdentity Resolve(RecordedContract contract, string? inputPath, int? verifiedYear, CancellationToken stop)
+    public static Interval RecordingWindow(ulong start, ulong? end, CachedRecording? recording)
+    {
+        var from = DbnTime.ToInstant(Math.Min(start, recording?.FirstFileIndexNanoseconds ?? start));
+        var last = DbnTime.ToInstant(Math.Max(start, recording?.LastFileIndexNanoseconds ?? start)) + Duration.Epsilon;
+        if (end is { } declared) return new(from, Instant.Max(DbnTime.ToInstant(declared), last));
+        if (recording is { AllRecordsIndexed: true, LastFileIndexNanoseconds: not null }) return new(from, last);
+        // A missing receive index can follow every observed index in this daily extract.
+        return new(from, from.InUtc().Date.PlusDays(1).AtMidnight().InUtc().ToInstant());
+    }
+
+    // Without a recording window sibling definitions can resolve the maturity only.
+    public static InstrumentIdentity Resolve(RecordedContract contract, string? inputPath, int? verifiedYear,
+        CancellationToken stop) => Resolve(contract, inputPath, verifiedYear, stop, null);
+
+    public static InstrumentIdentity Resolve(RecordedContract contract, string? inputPath, int? verifiedYear,
+        CancellationToken stop, Interval? recording)
     {
         bool outright = TryResolve(contract.Symbol, verifiedYear, out var identity);
         if (!outright && verifiedYear.HasValue) throw new InvalidDataException("The saved maturity conflicts with the selected contract.");
-        if (!outright || identity.ContractMonth.HasValue || inputPath is null) return identity;
-        int? year = null;
-        string[] paths;
+        if (!outright || inputPath is null) return identity;
         stop.ThrowIfCancellationRequested();
+        var definitions = new List<Definition>();
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(inputPath))!;
-            paths = Directory.EnumerateFiles(directory)
-                .Where(path => path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase)
-                    || path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return identity; }
-
-        foreach (var path in paths)
-        {
-            stop.ThrowIfCancellationRequested();
-            int? fileYear = null;
-            try
+            foreach (var path in Directory.EnumerateFiles(directory))
             {
-                using var input = File.OpenRead(path);
-                using var decoder = new DbnDecoder(input);
-                if (decoder.Metadata?.Dataset != "GLBX.MDP3" || decoder.Metadata.Schema != Schema.Definition) continue;
-                while (decoder.TryNextRecord(out var record))
+                if (!path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase) &&
+                    !path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase)) continue;
+                stop.ThrowIfCancellationRequested();
+                int firstMatch = definitions.Count;
+                try
                 {
-                    stop.ThrowIfCancellationRequested();
-                    if (!record.TryGet(out InstrumentDefMsg def) || def.Header.PublisherId != 1 ||
-                        def.Header.InstrumentId != contract.Id || def.RawSymbol.ToString() != contract.Symbol ||
-                        !TryResolve(contract.Symbol, def.MaturityYear, out var candidate) ||
-                        candidate.ContractMonth?.Month != def.MaturityMonth) continue;
-                    if (fileYear.HasValue && fileYear != def.MaturityYear) return identity;
-                    fileYear = def.MaturityYear;
+                    ReadDefinitions(path, contract, identity.ContractMonth, recording, definitions, stop);
+                }
+                catch (Exception ex) when (ex is DbnDecodeException or ZstdSharp.ZstdException or InvalidDataException
+                    or IOException or UnauthorizedAccessException)
+                {
+                    // A decoded update can contradict a constant tick even if later bytes fail.
+                    // Keep the matches for their own maturity and time without certifying from this file.
+                    for (int i = firstMatch; i < definitions.Count; i++)
+                        definitions[i] = definitions[i] with { IncompleteFile = true };
                 }
             }
-            catch (Exception ex) when (ex is DbnDecodeException or ZstdSharp.ZstdException or InvalidDataException
-                or IOException or UnauthorizedAccessException)
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return definitions.Count == 0 ? identity : new(identity.Symbol, identity.Venue, identity.Kind, identity.ContractMonth);
+        }
+
+        if (definitions.Count == 0) return identity;
+        var maturities = definitions.GroupBy(d => d.Month);
+        DateOnly? month = identity.ContractMonth;
+        decimal? tick = null;
+        if (recording is { } window)
+        {
+            var candidates = maturities.Select(group => (Month: group.Key, State: DuringRecording(group, window, stop)))
+                .Where(candidate => candidate.State.Possible).ToArray();
+            if (candidates.Length == 1)
             {
-                // An optional sibling is usable only after it was successfully read.
+                if (candidates[0].State.IdentifiesMonth) month ??= candidates[0].Month;
+                tick = candidates[0].State.Tick;
+            }
+            else if (candidates.Length == 0 && !definitions.Any(d => d.Overlaps(window.Start, window.End)))
+                return identity; // Only unrelated lifetimes, so the product fallback still applies.
+        }
+        else
+        {
+            var months = maturities.Select(group => group.Key).ToArray();
+            if (months.Length == 1 && definitions.Any(d => !d.IncompleteFile)) month ??= months[0];
+        }
+        return new(identity.Symbol, identity.Venue, month.HasValue ? InstrumentKind.DatedContract : identity.Kind, month, tick);
+    }
+
+    private sealed record Definition(Instant? Received, DateOnly? Month, Instant? Activation, Instant? End,
+        bool InvalidLifetime, bool Deleted, decimal? Tick)
+    {
+        public bool IncompleteFile { get; init; }
+
+        public bool Overlaps(Instant start, Instant end) =>
+            InvalidLifetime || !(Activation >= end || End <= start);
+
+        public bool Covers(Instant start, Instant end) => !InvalidLifetime && !(Activation > start || End < end);
+    }
+
+    private static (bool Possible, bool IdentifiesMonth, decimal? Tick) DuringRecording(IEnumerable<Definition> maturity, Interval window,
+        CancellationToken stop)
+    {
+        bool possible = false;
+        bool identifiesMonth = false;
+        bool continuous = true;
+        decimal? tick = null;
+        // Walk backwards so each update has an exact exclusive end: the next
+        // update for this maturity. Same-time records must agree in any file order.
+        var end = window.End;
+        foreach (var update in maturity.GroupBy(d => d.Received).OrderByDescending(group => group.Key))
+        {
+            stop.ThrowIfCancellationRequested();
+            if (update.Key is not { } received)
+            {
+                foreach (var unknown in update.Where(d => d.Overlaps(window.Start, window.End)))
+                {
+                    if (unknown.Month is null || !unknown.Deleted)
+                    {
+                        possible = true;
+                        identifiesMonth |= !unknown.IncompleteFile;
+                    }
+                    continuous = false;
+                }
                 continue;
             }
-            if (fileYear.HasValue && year.HasValue && year != fileYear) return identity;
-            year ??= fileYear;
+            if (end == window.Start) continue; // Older, superseded opening states.
+            var start = Instant.Max(window.Start, received);
+            foreach (var definition in update)
+            {
+                if ((definition.Month is null || !definition.Deleted) && definition.Overlaps(start, end))
+                {
+                    possible = true;
+                    identifiesMonth |= !definition.IncompleteFile;
+                }
+                tick ??= definition.Tick;
+                continuous &= !definition.IncompleteFile && definition.Tick.HasValue && definition.Tick == tick && definition.Covers(start, end);
+            }
+            end = start;
         }
-        TryResolve(contract.Symbol, year, out identity);
-        return identity;
+        return (possible, identifiesMonth, continuous && end == window.Start ? tick : null);
+    }
+
+    private static void ReadDefinitions(string path, RecordedContract contract, DateOnly? knownMonth,
+        Interval? recording, List<Definition> matches, CancellationToken stop)
+    {
+        using var input = File.OpenRead(path);
+        using var decoder = new DbnDecoder(input);
+        if (decoder.Metadata?.Dataset != "GLBX.MDP3" || decoder.Metadata.Schema != Schema.Definition) return;
+        while (decoder.TryNextRecord(out var record))
+        {
+            stop.ThrowIfCancellationRequested();
+            if (!record.TryGet(out InstrumentDefMsg def) || def.Header.PublisherId != 1 ||
+                def.Header.InstrumentId != contract.Id || def.RawSymbol.ToString() != contract.Symbol) continue;
+            Instant? received = DbnTime.TryToInstant(def.TsRecv, out var at) ? at : null;
+            if (recording is { } window && received >= window.End) continue;
+            bool validMaturity = TryResolve(contract.Symbol, def.MaturityYear, out var candidate, out var esOrNq) &&
+                candidate.ContractMonth?.Month == def.MaturityMonth;
+            if (validMaturity && knownMonth.HasValue && knownMonth != candidate.ContractMonth) continue;
+            Instant? activation = DbnTime.TryToInstant(def.Activation, out var active) ? active : null;
+            Instant? expiration = DbnTime.TryToInstant(def.Expiration, out var expiry) ? expiry : null;
+            var end = expiration;
+            if (end is null && validMaturity && candidate.ContractMonth is { } month)
+                end = MissingExpirationLimit(month, esOrNq);
+            matches.Add(new(received, validMaturity ? candidate.ContractMonth : null, activation, end, activation >= expiration,
+                def.SecurityUpdateAction == SecurityUpdateAction.Delete, validMaturity ? ConstantTick(def) : null));
+        }
+    }
+
+    private static Instant MissingExpirationLimit(DateOnly month, bool esOrNq)
+    {
+        if (esOrNq)
+        {
+            // CME 35802.G/35803.A and 35902.G/35903.A. Holidays can move termination earlier.
+            var friday = LocalDate.FromYearMonthWeekAndDay(month.Year, month.Month, 3, IsoDayOfWeek.Friday);
+            return friday.At(new LocalTime(9, 30)).InZoneStrictly(DateTimeZoneProviders.Tzdb["America/New_York"]).ToInstant();
+        }
+        // Without a product rule or source expiration, carry this definition only through
+        // its stated contract month. An explicit source lifetime can cover a later recording.
+        if (month.Year == 9999 && month.Month == 12) return Instant.MaxValue;
+        return new LocalDate(month.Year, month.Month, 1).PlusMonths(1).AtMidnight().InUtc().ToInstant();
+    }
+
+    private static decimal? ConstantTick(in InstrumentDefMsg def)
+    {
+        if (def.SecurityUpdateAction is not (SecurityUpdateAction.Add or SecurityUpdateAction.Modify) ||
+            def.InstrumentClass != InstrumentClass.Future || def.LegCount != 0 ||
+            def.SecurityType.ToString() is not ("" or "FUT") || def.TickRule != byte.MaxValue ||
+            def.MinPriceIncrement is <= 0 or DbnConstants.UndefPrice) return null;
+        return (decimal)def.MinPriceIncrement / DbnConstants.FixedPriceScale;
     }
 }

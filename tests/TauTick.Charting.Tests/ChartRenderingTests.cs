@@ -24,6 +24,25 @@ public sealed class ChartRenderingTests
         Assert.True(label.Origin.X + label.Text.Width <= layout.Plot.Right);
     }
 
+    [AvaloniaTheory]
+    [InlineData(null, "7300.10", "7304.20")]
+    [InlineData("0.01", "7300.10", "7304.20")]
+    [InlineData("0.25", "7300.02", "7301.10")]
+    public void CompactHeightRetainsAnAlignedPriceLabel(string? increment, string lowText, string highText)
+    {
+        static decimal Parse(string text) => decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var low = Parse(lowText);
+        var high = Parse(highText);
+        decimal? tick = increment is null ? null : Parse(increment);
+        var data = new TauTick.MarketData.BarDataset(new("SYN", "Synthetic", TauTick.MarketData.InstrumentKind.GenericSymbol,
+            tickSize: tick), ChartFixtures.Cases().Source, [new(ChartFixtures.Start, ChartFixtures.Minute, low, high, low, high, 1)]);
+        var layout = ChartLayout.Create(data, ChartViewport.Fit(data), new(800, 145), 1)!;
+        var label = Assert.Single(layout.Prices);
+        var price = Parse(label.Value);
+        Assert.InRange(price, low, high);
+        if (tick.HasValue) Assert.Equal(0m, price % tick.Value);
+    }
+
     [AvaloniaFact]
     public void DisplayScaleNotificationsRebuildDevicePixelGeometryWithoutChangingIntervals()
     {
@@ -73,7 +92,7 @@ public sealed class ChartRenderingTests
             else Assert.Equal(0.5, candle.Body.Height);
         }
         Assert.NotEmpty(layout.Times);
-        Assert.All(layout.Prices, tick => Assert.True(tick.Value.Length <= 5));
+        Assert.All(layout.Prices, tick => Assert.Matches(@"^-?\d+\.\d{2}$", tick.Value));
         Assert.All(layout.Times, tick => Assert.Contains("2025-09-22", tick.Value));
         Assert.All(layout.Prices, tick => Assert.InRange(tick.Coordinate, layout.Plot.Top, layout.Plot.Bottom));
         var single = ChartFixtures.Dataset(data.Bars[3]);
@@ -81,6 +100,25 @@ public sealed class ChartRenderingTests
         Assert.Single(flat.Prices);
         Assert.Equal("100", flat.Prices[0].Value);
         Assert.InRange(Math.Abs(flat.Plot.Center.Y - flat.Candles[0].Body.Center.Y), 0, 1);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(40, 1)]
+    [InlineData(100, 2)]
+    public void QuarterTickLabelsAndBodyWidthsFollowIndependentAxes(int intervalWidth, double scale)
+    {
+        var data = ChartFixtures.Cases();
+        var fit = ChartViewport.Fit(data);
+        var view = new ChartViewport(fit.StartTicks, fit.EndTicks, 7350, 7351, true);
+        var size = new Size(94 + 5 * intervalWidth, 450);
+        var layout = ChartLayout.Create(data, view, size, scale, fit)!;
+        Assert.Equal(["7350.00", "7350.25", "7350.50", "7350.75", "7351.00"], layout.Prices.Select(p => p.Value));
+        Assert.All(layout.Candles, c => Assert.Equal(0.7 * intervalWidth, c.Body.Width, 8));
+        Assert.All(layout.Candles.Zip(layout.Candles.Skip(1)), pair => Assert.True(pair.First.Body.Right < pair.Second.Body.Left));
+        var coarse = ChartLayout.Create(data, new(fit.StartTicks, fit.EndTicks, 7300, 7400), size, scale, fit)!;
+        Assert.Equal(layout.Candles.Select(c => (c.X, c.Body.Width)), coarse.Candles.Select(c => (c.X, c.Body.Width)));
+        Assert.All(coarse.Prices.Zip(coarse.Prices.Skip(1)), pair =>
+            Assert.True(pair.Second.Origin.Y + pair.Second.Text.Height < pair.First.Origin.Y));
     }
 
     [AvaloniaFact]
@@ -125,6 +163,8 @@ public sealed class ChartRenderingTests
             Arrange(chart, 900, 500);
             var layout = Assert.IsType<ChartLayout>(chart.PreparedLayout);
             using var pixels = Raster(chart);
+            Assert.True(layout.Candles[0].Body.Width > 48);
+            AssertPixelNear(pixels, layout.Candles[0].Body.Center + new Vector(24, 0), SKColor.Parse("45D6B0"));
             AssertPixelNear(pixels, layout.Candles[0].Body.Center, SKColor.Parse("45D6B0"));
             AssertPixelNear(pixels, layout.Candles[1].Body.Center, SKColor.Parse("FF7285"));
             AssertPixelNear(pixels, layout.Candles[2].Body.Center, SKColor.Parse("F4CF78"));
@@ -133,6 +173,19 @@ public sealed class ChartRenderingTests
             var gapX = layout.Coordinates.X(ChartFixtures.Start.AddMinutes(3).AddSeconds(30).Ticks);
             for (var y = (int)layout.Plot.Top; y < layout.Plot.Bottom; y++)
                 Assert.False(IsCandle(pixels.GetPixel((int)gapX, y)));
+            chart.SetVisibleTimeRange(ChartFixtures.Start.AddSeconds(30), ChartFixtures.Start.AddSeconds(90));
+            var clipped = chart.PreparedLayout!;
+            using var edges = Raster(chart);
+            Assert.True(clipped.Candles[0].Body.Left < clipped.Plot.Left);
+            Assert.True(clipped.Candles[1].Body.Right > clipped.Plot.Right);
+            foreach (var (candle, edge, outside) in new[] {
+                (clipped.Candles[0], clipped.Plot.Left + 2, clipped.Plot.Left - 2),
+                (clipped.Candles[1], clipped.Plot.Right - 2, clipped.Plot.Right + 2) })
+            {
+                int y = (int)candle.Body.Center.Y;
+                Assert.True(IsCandle(edges.GetPixel((int)edge, y)));
+                Assert.False(IsCandle(edges.GetPixel((int)outside, y)));
+            }
             chart.ClearDataset();
             using var cleared = Raster(chart);
             Assert.Equal(SKColor.Parse("101820"), cleared.GetPixel((int)wick.Body.Center.X, (int)wick.Body.Center.Y));
