@@ -45,7 +45,7 @@ timeframe. [Headless footprint contract](time-bars.md#footprint-for-one-time-bar
 | [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles and study results. |
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs, decodes compressed MBO records and owns recorded-day cache I/O and input revision checks. |
-| [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and depth queries at completed source positions. |
+| [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay. Reports depth and optional candle and trade observations at completed source positions. |
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
 | [TauTick.MarketData](../src/TauTick.MarketData) | Owns bars, identity, coverage and the sequential session that publishes the book, trades and time bars. Builds the recorded-day intervals and their replay boundaries. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
@@ -62,7 +62,8 @@ data or experiments. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
 The offline replay command observes the [headless session](replay-workflow.md#headless-session)
-and reports depth at requested positions and EOF. The [Replay Inspector](replay-inspector.md)
+and reports depth at requested positions and EOF. Cursor inspection adds the session's
+15-second candle and latest trade to those reports. The [Replay Inspector](replay-inspector.md)
 uses the session's cursor-inspection mode for recorded or simulated input. For day
 browsing, the adapter hashes the compressed input and reads or builds a cached day.
 MarketData streams completed-event trades and coverage to build interval aggregates and replay boundaries. Resting orders and depth levels are reconstructed during replay. Selecting a candle stops

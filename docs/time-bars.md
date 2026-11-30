@@ -132,8 +132,9 @@ This implementation retains completed-event metadata, normalized trades and cove
 in memory and calculates requested bars from the visible history. Query work grows
 with that history; this is not the month catalog or a measured performance result.
 For book-only streaming, `retainTradeHistory: false` disables retention and makes
-trade/bar queries unavailable. The existing replay CLI uses that mode to avoid
-retaining a day's history solely for its book report.
+trade/bar queries unavailable. The replay CLI uses that mode by default.
+Its `--inspect-cursor` option uses forward-only cursor inspection for the latest
+published trade and 15-second candle. [Offline replay command](replay-workflow.md#offline-replay-command)
 
 Synthetic tests cover the 2-at-100 / 3-at-101 / 1-at-99 boundary fixture, fill
 attribution, tied timestamps, buffers of 1/2/3/1024 records, adapter/session parity,

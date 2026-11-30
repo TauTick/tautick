@@ -32,7 +32,7 @@ internal sealed class SyntheticMboFile : IDisposable
         };
     }
 
-    public void Row(char action, char side = 'N', ulong order = 0, int price = 0, uint size = 0,
+    public void Row(char action, char side = 'N', ulong order = 0, decimal price = 0, uint size = 0,
         byte flags = Last, uint instrument = 7, byte channel = 0,
         ulong eventTime = Time - 200, ulong receiveTime = Time)
     {
@@ -43,7 +43,7 @@ internal sealed class SyntheticMboFile : IDisposable
         writer.Write(instrument);
         writer.Write(eventTime);
         writer.Write(order);
-        writer.Write(price * 1_000_000_000L);
+        writer.Write((long)(price * 1_000_000_000m));
         writer.Write(size);
         writer.Write(flags);
         writer.Write(channel);
