@@ -95,6 +95,33 @@ provenance. Keep the series alongside the projection: `BarDataset` does not enco
 quiet intervals, source coverage, finalization or corrections. Existing CSV readers
 and bar-based studies retain their contracts.
 
+## Footprint for one time bar
+
+`session.ReadFootprint(interval, startUtc, asOfRecord)` returns one aligned UTC
+bar and its executed volume by price. The session takes both from the same
+contract's normalized trade history. The result carries the symbol, instrument ID,
+resolved publication cursor (`AsOf`) and `TimeBarInterval` (`Bar`).
+The footprint and time-bar series carry the originating `MarketDataSession.SessionId`.
+Use it to match retained results to one replay. Opening another session, even on the
+same recording, gives it a new ID.
+Use the same interval, start and cursor as the candle. Each print belongs to the
+half-open bar containing its exchange timestamp and becomes visible on its event's
+closing record. A late print revises the earlier bar and its levels together.
+
+`Levels` lists observed prices in ascending order. `PriceNanos` preserves the
+original integer billionths of a price unit. At each price, `BuyVolume` counts
+buyer-initiated contracts (`OrderSide.Bid`), `SellVolume` counts seller-initiated
+contracts (`OrderSide.Ask`), and `UnknownVolume` counts contracts whose aggressor
+is unknown. Fill attribution contributes no additional print. With executions,
+the three quantities summed across all levels equal `Bar.Volume`, including
+when coverage is Partial or Missing. With no executions, the level list is empty.
+Complete coverage then gives zero volume, while Partial or Missing gives `null`.
+
+The [synthetic footprint fixture](../samples/TauTick.SyntheticData/SyntheticFootprint.cs)
+includes two bought and three sold at 100, one unknown at 101, and a fill record.
+Its two levels reconcile to six contracts. The [headless tests](../tests/TauTick.MarketData.Tests/TimeBarTests.cs)
+also exercise nanosecond boundaries, unfinished events, late publication and coverage.
+
 ## Scope and verification
 
 The [October 28 ESZ6 candle verification](esz6-candle-verification.md) compares every
@@ -126,4 +153,4 @@ their chart.
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-an-m5-range) share recorded-day replay boundaries. Cursor inspection maintains 15-second buckets for the Inspector or five-minute buckets for the workspace, including late corrections at the closing cursor. Tick bars, footprints, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.
+The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-an-m5-range) share recorded-day replay boundaries. Cursor inspection maintains 15-second buckets for the Inspector or five-minute buckets for the workspace, including late corrections at the closing cursor. Tick bars, footprint rendering, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.

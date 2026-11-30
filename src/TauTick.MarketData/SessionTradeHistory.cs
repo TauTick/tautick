@@ -2,7 +2,8 @@ namespace TauTick.MarketData;
 
 /// <summary>Single-writer, in-memory publication history. Queries allocate owned results;
 /// unfinished events never enter history. No provider interpretation belongs here.</summary>
-internal sealed class SessionTradeHistory(string symbol, uint instrumentId, CursorCandleIndex? candleIndex)
+internal sealed class SessionTradeHistory(string symbol, uint instrumentId, CursorCandleIndex? candleIndex,
+    Guid sessionId = default)
 {
     private readonly List<TradePrint> pendingTrades = [];
     private readonly List<TradeCoverageRange> pendingCoverage = [];
@@ -58,8 +59,29 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         return Array.AsReadOnly(visible.SelectMany(e => e.Trades.Select(t => new PublishedTrade(t, e.Position))).ToArray());
     }
 
+    public TimeBarFootprint ReadFootprint(TimeSpan interval, DateTimeOffset startUtc, long? asOfRecord)
+    {
+        var levels = new SortedDictionary<long, FootprintLevel>();
+        void AddLevelVolume(TradePrint trade)
+        {
+            if (!levels.TryGetValue(trade.PriceNanos, out var level))
+                level = new FootprintLevel(trade.PriceNanos, 0, 0, 0);
+            levels[trade.PriceNanos] = trade.AggressorSide switch
+            {
+                OrderSide.Bid => level with { BuyVolume = checked(level.BuyVolume + trade.Quantity) },
+                OrderSide.Ask => level with { SellVolume = checked(level.SellVolume + trade.Quantity) },
+                _ => level with { UnknownVolume = checked(level.UnknownVolume + trade.Quantity) }
+            };
+        }
+
+        var series = ReadBars(interval, startUtc, startUtc + interval, asOfRecord, rollupFromMinutes: false,
+            collectTrade: AddLevelVolume);
+        return new TimeBarFootprint(series.SessionId, series.Symbol, series.InstrumentId, series.AsOf, series.Bars[0],
+            Array.AsReadOnly(levels.Values.ToArray()));
+    }
+
     public TimeBarSeries ReadBars(TimeSpan interval, DateTimeOffset startUtc, DateTimeOffset endUtc,
-        long? asOfRecord, bool rollupFromMinutes)
+        long? asOfRecord, bool rollupFromMinutes, Action<TradePrint>? collectTrade = null)
     {
         if (interval != TimeSpan.FromSeconds(15) && interval != TimeSpan.FromMinutes(1)
             && interval != TimeSpan.FromMinutes(5) && interval != TimeSpan.FromMinutes(15))
@@ -73,7 +95,9 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         var visible = VisibleEvents(asOfRecord);
         ulong through = visible.Count == 0 ? 0 : visible[^1].Watermark;
         var ranges = MergeCoverage(visible.SelectMany(e => e.Coverage));
+        ulong rangeStart = Nanoseconds(startUtc), rangeEnd = Nanoseconds(endUtc);
         var trades = visible.SelectMany(e => e.Trades.Select(t => (Trade: t, Event: e)))
+            .Where(t => t.Trade.Position.EventNanoseconds >= rangeStart && t.Trade.Position.EventNanoseconds < rangeEnd)
             .OrderBy(t => t.Trade.Position.EventNanoseconds).ThenBy(t => t.Trade.Position.Record).ToArray();
         TimeSpan inputInterval = rollupFromMinutes ? TimeSpan.FromMinutes(1) : interval;
         var bars = new List<TimeBarInterval>();
@@ -81,13 +105,12 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         for (var start = startUtc; start < endUtc; start += inputInterval)
         {
             ulong from = Nanoseconds(start), to = Nanoseconds(start + inputInterval);
-            while (tradeIndex < trades.Length && trades[tradeIndex].Trade.Position.EventNanoseconds < from)
-                tradeIndex++;
             Bar? values = null;
             long? correction = null;
             while (tradeIndex < trades.Length && trades[tradeIndex].Trade.Position.EventNanoseconds < to)
             {
                 var (trade, publication) = trades[tradeIndex++];
+                collectTrade?.Invoke(trade);
                 decimal price = trade.PriceNanos / 1_000_000_000m;
                 values = values is null ? new Bar(start, inputInterval, price, price, price, price, trade.Quantity)
                     : new Bar(start, inputInterval, values.Open, Math.Max(values.High, price),
@@ -103,7 +126,8 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         }
         if (rollupFromMinutes)
             bars = Rollup(bars, interval);
-        return new TimeBarSeries(symbol, instrumentId, visible.Count == 0 ? null : visible[^1].Position, interval, bars);
+        return new TimeBarSeries(symbol, instrumentId, visible.Count == 0 ? null : visible[^1].Position, interval, bars)
+            { SessionId = sessionId };
     }
 
     private List<CompletedEvent> VisibleEvents(long? asOfRecord)
