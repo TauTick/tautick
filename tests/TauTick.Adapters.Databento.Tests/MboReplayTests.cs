@@ -65,6 +65,131 @@ public sealed class MboReplayTests
     }
 
     [Fact]
+    public void CursorReportsMatchTheEngineAcrossPublicationAndLatePrints()
+    {
+        const ulong second = 1_000_000_000;
+        const ulong start = Time - Time % (15 * second);
+        using var file = new SyntheticMboFile(start);
+        file.Row('R', flags: Last | Snapshot, eventTime: ulong.MaxValue);
+        file.Row('T', 'B', price: 101, size: 2, eventTime: start + second + 1);
+        file.Row('T', 'A', price: 103.000000019m, size: 3, flags: 0, eventTime: start + 5 * second + 17);
+        file.Row('N', instrument: 8);
+        file.Row('N', eventTime: start + 6 * second + 5);
+        file.Row('N', eventTime: start + 30 * second);
+        file.Row('N', eventTime: start + 17 * second);
+        file.Row('T', 'N', price: 99, size: 4, eventTime: start + 499);
+        var compressed = file.Compress();
+        string[] options = ["--at", "1", "--at", "2", "--inspect-cursor", "--at", "5", "--at", "6",
+            "--at", "7", "--at", "8"];
+        var (code, rows, error) = Run(compressed, options);
+        Assert.Equal(0, code);
+        Assert.Empty(error);
+        Assert.Equal(rows.Select(row => row.GetRawText()), Run(compressed, options).Output.Select(row => row.GetRawText()));
+
+        using var input = new MemoryStream(compressed);
+        using var engine = MarketDataSession.ForCursorInspection(new DatabentoMboReader(input, "SYN"));
+        foreach (var row in rows[..^1])
+        {
+            Assert.True(engine.Step());
+            AssertCursor(row, engine);
+        }
+        Assert.False(engine.Step());
+        AssertCursor(rows[^1], engine);
+
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("candle").ValueKind);
+        Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("latestTrade").ValueKind);
+        Assert.Equal(2, rows[1].GetProperty("candle").GetProperty("volume").GetInt64());
+        var published = rows[2].GetProperty("latestTrade");
+        Assert.Equal(3, published.GetProperty("position").GetProperty("Record").GetInt64());
+        Assert.Equal(5, published.GetProperty("visibleAt").GetProperty("Record").GetInt64());
+        Assert.Equal(5, rows[2].GetProperty("candle").GetProperty("volume").GetInt64());
+        Assert.Equal(JsonValueKind.Null, rows[3].GetProperty("candle").GetProperty("volume").ValueKind);
+        Assert.Equal(0, rows[4].GetProperty("candle").GetProperty("volume").GetInt64());
+        var corrected = rows[5].GetProperty("candle");
+        Assert.True(corrected.GetProperty("isClosed").GetBoolean());
+        Assert.Equal(99, corrected.GetProperty("open").GetDecimal());
+        Assert.Equal(103.000000019m, corrected.GetProperty("close").GetDecimal());
+        Assert.Equal(9, corrected.GetProperty("volume").GetInt64());
+    }
+
+    [Theory]
+    [InlineData(true, "Gap")]
+    [InlineData(false, "IncompleteEvent")]
+    public void TerminalReportKeepsTheLastPublishedCursorAndBookDiagnostics(bool trailingGap, string status)
+    {
+        using var file = new SyntheticMboFile();
+        file.Row('R');
+        file.Row('T', 'B', price: 100, size: 2, flags: 0);
+        file.Row('N', instrument: 8);
+        file.Row('N');
+        if (trailingGap)
+            file.Row('N', flags: Gap | Last, instrument: 8);
+        else
+            file.Row('T', 'A', price: 110, size: 5, flags: 0);
+        var compressed = file.Compress();
+        string[] options = ["--at", "2", "--at", "3", "--at", "4", "--at", "99", "--price", "100"];
+        var book = Run(compressed, options);
+        var inspected = Run(compressed, [.. options, "--inspect-cursor"]);
+        Assert.Equal(1, inspected.Code);
+        Assert.Equal(book.Code, inspected.Code);
+        Assert.Equal(book.Error, inspected.Error);
+        Assert.Contains("No complete event for this contract at record(s) 2, 3, 99.", inspected.Error);
+        Assert.Equal(status, inspected.Output[1].GetProperty("depth").GetString());
+        Assert.Equal(5, inspected.Output[1].GetProperty("recordsRead").GetInt64());
+        Assert.Equal(4, inspected.Output[1].GetProperty("lastComplete").GetProperty("Record").GetInt64());
+        Assert.Equal(2, book.Output.Length);
+        Assert.Equal(2, inspected.Output.Length);
+        string[] bookFields = ["kind", "symbol", "instrumentId", "recordsRead", "events", "unavailableEvents",
+            "lastComplete", "depth", "bestBid", "bestAsk", "levels"];
+        for (int i = 0; i < book.Output.Length; i++)
+        {
+            var original = book.Output[i].EnumerateObject();
+            Assert.Equal(bookFields, original.Select(property => property.Name));
+            Assert.Equal(original.Select(property => property.ToString()),
+                inspected.Output[i].EnumerateObject().Take(bookFields.Length).Select(property => property.ToString()));
+        }
+        foreach (var field in new[] { "candle", "latestTrade" })
+            Assert.Equal(inspected.Output[0].GetProperty(field).GetRawText(), inspected.Output[1].GetProperty(field).GetRawText());
+
+        using var input = new MemoryStream(compressed);
+        using var engine = MarketDataSession.ForCursorInspection(new DatabentoMboReader(input, "SYN"));
+        engine.RunToEnd();
+        AssertCursor(inspected.Output[1], engine);
+    }
+
+    private static void AssertCursor(JsonElement row, MarketDataSession engine)
+    {
+        Assert.Equal(engine.LastComplete, row.GetProperty("lastComplete").Deserialize<ReplayPosition?>());
+        var candle = row.GetProperty("candle");
+        if (engine.CursorCandle is { } bar)
+        {
+            Assert.Equal(bar.StartUtc, candle.GetProperty("startUtc").GetDateTimeOffset());
+            Assert.Equal(bar.StartUtc + bar.Interval, candle.GetProperty("endUtc").GetDateTimeOffset());
+            Assert.Equal(bar.Values?.Open, candle.GetProperty("open").Deserialize<decimal?>());
+            Assert.Equal(bar.Values?.High, candle.GetProperty("high").Deserialize<decimal?>());
+            Assert.Equal(bar.Values?.Low, candle.GetProperty("low").Deserialize<decimal?>());
+            Assert.Equal(bar.Values?.Close, candle.GetProperty("close").Deserialize<decimal?>());
+            Assert.Equal(bar.Volume, candle.GetProperty("volume").Deserialize<long?>());
+            Assert.Equal(bar.Coverage.ToString(), candle.GetProperty("coverage").GetString());
+            Assert.Equal(bar.IsClosed, candle.GetProperty("isClosed").GetBoolean());
+        }
+        else
+            Assert.Equal(JsonValueKind.Null, candle.ValueKind);
+
+        var trade = row.GetProperty("latestTrade");
+        if (engine.LatestTrade is { } latest)
+        {
+            Assert.Equal(latest.Print.PriceNanos / 1_000_000_000m, trade.GetProperty("price").GetDecimal());
+            Assert.Equal(latest.Print.Quantity, trade.GetProperty("size").GetUInt32());
+            Assert.Equal(latest.Print.AggressorSide.ToString(), trade.GetProperty("aggressorSide").GetString());
+            Assert.Equal(latest.Print.Position, trade.GetProperty("position").Deserialize<ReplayPosition>());
+            Assert.Equal(latest.VisibleAt, trade.GetProperty("visibleAt").Deserialize<ReplayPosition>());
+        }
+        else
+            Assert.Equal(JsonValueKind.Null, trade.ValueKind);
+    }
+
+    [Fact]
     public void GapAndUninitializedDepthStayUnknownUntilResetAndAnUnfinishedEventNeverPublishes()
     {
         using var file = new SyntheticMboFile();

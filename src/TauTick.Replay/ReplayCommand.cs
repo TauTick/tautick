@@ -16,21 +16,29 @@ public static class ReplayCommand
     {
         if (args is ["--help"])
         {
-            output.WriteLine(Usage);
+            output.WriteLine($"{Usage} [--inspect-cursor]");
+            output.WriteLine("  --inspect-cursor  Include the 15-second candle and latest trade at each reported cursor.");
             return 0;
         }
         var requested = new SortedSet<long>();
         var prices = new SortedSet<long>();
         string? symbol = null;
-        if (args.Length == 0 || args.Length % 2 != 1 || string.IsNullOrWhiteSpace(args[0]))
+        bool inspectCursor = false;
+        if (args.Length == 0 || string.IsNullOrWhiteSpace(args[0]))
         {
             error.WriteLine(Usage);
             return 2;
         }
-        for (int i = 1; i < args.Length; i += 2)
+        for (int i = 1; i < args.Length;)
         {
-            var value = args[i + 1];
-            switch (args[i])
+            var option = args[i++];
+            if (option == "--inspect-cursor" && !inspectCursor)
+            {
+                inspectCursor = true;
+                continue;
+            }
+            var value = i < args.Length ? args[i++] : null;
+            switch (option)
             {
                 case "--symbol" when symbol is null && !string.IsNullOrWhiteSpace(value):
                     symbol = value;
@@ -39,7 +47,7 @@ public static class ReplayCommand
                         out long position) && position > 0:
                     requested.Add(position);
                     break;
-                case "--price" when TryPrice(value, out long nanos):
+                case "--price" when value is not null && TryPrice(value, out long nanos):
                     prices.Add(nanos);
                     break;
                 default:
@@ -51,7 +59,9 @@ public static class ReplayCommand
         try
         {
             using var file = File.OpenRead(args[0]);
-            using var session = new MarketDataSession(new DatabentoMboReader(file, symbol), retainTradeHistory: false);
+            var reader = new DatabentoMboReader(file, symbol);
+            using var session = inspectCursor ? MarketDataSession.ForCursorInspection(reader)
+                : new MarketDataSession(reader, retainTradeHistory: false);
             long events = 0;
             long unavailableEvents = 0;
             session.EventCompleted += position =>
@@ -60,35 +70,44 @@ public static class ReplayCommand
                 if (session.Status != DepthStatus.Available)
                     unavailableEvents++;
                 if (requested.Remove(position.Record))
-                    WriteBook("event");
+                    WriteReport("event");
             };
             session.RunToEnd();
-            WriteBook("end");
+            WriteReport("end");
             if (requested.Count > 0)
                 error.WriteLine($"No complete event for this contract at record(s) {string.Join(", ", requested)}.");
             if (session.Status != DepthStatus.Available)
                 error.WriteLine($"Depth at end of file is unavailable ({session.Status}).");
             return requested.Count == 0 && session.Status == DepthStatus.Available ? 0 : 1;
 
-            void WriteBook(string kind) => output.WriteLine(JsonSerializer.Serialize(new
+            void WriteReport(string kind)
             {
-                kind,
-                symbol = session.Symbol,
-                instrumentId = session.InstrumentId,
-                recordsRead = session.RecordsRead,
-                events,
-                unavailableEvents,
-                lastComplete = session.LastComplete,
-                depth = session.Status.ToString(),
-                bestBid = Quote(session.BestBid),
-                bestAsk = Quote(session.BestAsk),
-                levels = prices.Select(price => new
+                var report = new Dictionary<string, object?>
                 {
-                    price = price / PriceScale,
-                    bid = session.QuantityAt(OrderSide.Bid, price),
-                    ask = session.QuantityAt(OrderSide.Ask, price)
-                })
-            }));
+                    ["kind"] = kind,
+                    ["symbol"] = session.Symbol,
+                    ["instrumentId"] = session.InstrumentId,
+                    ["recordsRead"] = session.RecordsRead,
+                    ["events"] = events,
+                    ["unavailableEvents"] = unavailableEvents,
+                    ["lastComplete"] = session.LastComplete,
+                    ["depth"] = session.Status.ToString(),
+                    ["bestBid"] = Quote(session.BestBid),
+                    ["bestAsk"] = Quote(session.BestAsk),
+                    ["levels"] = prices.Select(price => new
+                    {
+                        price = price / PriceScale,
+                        bid = session.QuantityAt(OrderSide.Bid, price),
+                        ask = session.QuantityAt(OrderSide.Ask, price)
+                    })
+                };
+                if (inspectCursor)
+                {
+                    report["candle"] = Candle(session.CursorCandle);
+                    report["latestTrade"] = Trade(session.LatestTrade);
+                }
+                output.WriteLine(JsonSerializer.Serialize(report));
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
             or DbnException or ZstdException)
@@ -101,6 +120,28 @@ public static class ReplayCommand
     private static object? Quote(BookLevel? level) => level is { } best
         ? new { price = best.PriceNanos / PriceScale, quantity = best.Quantity }
         : null;
+
+    private static object? Candle(TimeBarInterval? bar) => bar is null ? null : new
+    {
+        startUtc = bar.StartUtc,
+        endUtc = bar.StartUtc + bar.Interval,
+        open = bar.Values?.Open,
+        high = bar.Values?.High,
+        low = bar.Values?.Low,
+        close = bar.Values?.Close,
+        volume = bar.Volume,
+        coverage = bar.Coverage.ToString(),
+        isClosed = bar.IsClosed
+    };
+
+    private static object? Trade(PublishedTrade? trade) => trade is null ? null : new
+    {
+        price = trade.Print.PriceNanos / PriceScale,
+        size = trade.Print.Quantity,
+        aggressorSide = trade.Print.AggressorSide.ToString(),
+        position = trade.Print.Position,
+        visibleAt = trade.VisibleAt
+    };
 
     private static bool TryPrice(string value, out long nanos)
     {

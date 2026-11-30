@@ -16,10 +16,11 @@ dotnet run --project src/TauTick.Replay -c Release --no-build -- "/path/to/day.m
 
 Repeat `--at` to select exact one-based **file record numbers** and `--price`
 to query both sides at exact decimal prices. Supply `--symbol` to select a raw
-symbol from a multi-contract file. The following arguments use synthetic values.
+symbol from a multi-contract file. Add `--inspect-cursor` to include the 15-second
+candle and latest trade alongside the book. The following arguments use synthetic values.
 
 ```sh
-dotnet run --project src/TauTick.Replay -c Release --no-build -- "/path/to/day.mbo.dbn.zst" --symbol SYN --at 5 --at 16 --price 102
+dotnet run --project src/TauTick.Replay -c Release --no-build -- "/path/to/day.mbo.dbn.zst" --symbol SYN --at 5 --at 16 --price 102 --inspect-cursor
 ```
 
 Each requested event produces one JSON line in source order. The command continues
@@ -29,6 +30,26 @@ events for the selected instrument. `lastComplete` identifies the closing record
 and preserves the exchange and receive timestamps as integer Unix nanoseconds.
 Use a JSON reader with 64-bit integer support. A position inside an event, on
 another instrument, or beyond EOF produces a diagnostic and exit code 1.
+
+With `--inspect-cursor`, every `event` and `end` line adds two fields from the
+forward-only session at `lastComplete`.
+
+- `candle` describes the 15-second UTC interval containing the closing record's exchange time.
+  `startUtc` is inclusive and `endUtc` is exclusive. The observed `open`, `high`, `low`,
+  `close` and `volume` use only trades published through this record. With no prints, prices
+  are null. Volume is zero for complete coverage and null for partial or missing coverage.
+  `coverage` is `Complete`, `Partial` or `Missing`. `isClosed` tells whether the exchange-time
+  watermark has reached the interval end. A late print can revisit a closed candle.
+  The whole field is null when the cursor lacks a usable exchange timestamp.
+- `latestTrade` is the last print published in source order. It gives the exact decimal
+  `price`, contract `size` and `aggressorSide` (`Bid` for buyer, `Ask` for seller, `None`
+  for unknown). `position` identifies the original trade record and `visibleAt` identifies
+  the record that closed its event. Both use the same fields and nanosecond precision as
+  `lastComplete`. Before the first published print, `latestTrade` is null.
+
+At EOF, a trailing channel gap or unfinished event can change `depth` and advance
+`recordsRead`. The two inspection fields still describe `lastComplete`. Both are null
+if the selected contract has no completed event.
 
 **Event contract.** The adapter resolves the instrument ID from the UTC day's raw
 symbol mapping and preserves source order. It translates each record into an order
@@ -93,8 +114,9 @@ The caller owns the stream passed to `DatabentoMboReader`.
 The adapter tests generate compressed DBN from invented records. They exercise the
 command through quote and depth output, including equal timestamps, interleaved
 instruments, a price-changing modify, partial and full cancellation, a multi-fill
-trade, no-action event closure, gaps, clear and truncation. The market-data tests
-also cover wide level totals and repeated positions.
+trade, no-action event closure, gaps, clear and truncation. Cursor reports are
+compared with a stepped session across partial, quiet and corrected candles.
+The market-data tests also cover wide level totals and repeated positions.
 
 ```sh
 dotnet test tests/TauTick.MarketData.Tests -c Release
