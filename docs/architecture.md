@@ -64,7 +64,7 @@ The offline replay command observes the [headless session](replay-workflow.md#he
 and reports depth at requested positions and EOF. The [Replay Inspector](replay-inspector.md)
 uses the session's cursor-inspection mode for recorded or simulated input. For day
 browsing, the adapter hashes the compressed input and reads or builds a cached day.
-MarketData supplies interval aggregates and boundaries. Selecting a candle stops
+MarketData streams completed-event trades and coverage to build interval aggregates and replay boundaries. Resting orders and depth levels are reconstructed during replay. Selecting a candle stops
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.

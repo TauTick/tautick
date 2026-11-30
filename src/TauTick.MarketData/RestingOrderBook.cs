@@ -11,12 +11,11 @@ public sealed class RestingOrderBook(uint instrumentId)
     private readonly SortedDictionary<long, long> bids = new(Comparer<long>.Create((a, b) => b.CompareTo(a)));
     private readonly SortedDictionary<long, long> asks = [];
     private DepthStatus validity = DepthStatus.MissingInitialization;
-    private bool pending;
-    private long lastRecord;
+    private readonly SourceEventCursor cursor = new(instrumentId);
 
     public uint InstrumentId { get; } = instrumentId;
-    public ReplayPosition? LastComplete { get; private set; }
-    public DepthStatus Status => pending ? DepthStatus.IncompleteEvent : validity;
+    public ReplayPosition? LastComplete => cursor.LastComplete;
+    public DepthStatus Status => cursor.InsideEvent ? DepthStatus.IncompleteEvent : validity;
     public BookLevel? BestBid => Best(bids);
     public BookLevel? BestAsk => Best(asks);
 
@@ -26,26 +25,15 @@ public sealed class RestingOrderBook(uint instrumentId)
     /// <returns>True only at the end of an event, including an event with unavailable depth.</returns>
     public bool Apply(in OrderBookUpdate update)
     {
-        if (update.InstrumentId != InstrumentId || update.Position.Record <= lastRecord)
-            throw new ArgumentException("Expected this instrument and a strictly increasing source position.", nameof(update));
-
-        lastRecord = update.Position.Record;
-        if (update.Action == OrderAction.GapNotice)
-        {
-            Reset(DepthStatus.Gap);
-            return false;
-        }
-        if (update.HasGap)
+        bool complete = cursor.Advance(update);
+        if (update.Action == OrderAction.GapNotice || update.HasGap)
             Reset(DepthStatus.Gap);
         else if (update.Action == OrderAction.Clear)
             Reset(DepthStatus.Available);
         else if (validity == DepthStatus.Available && !ApplyToOrders(update))
             Reset(DepthStatus.InconsistentOrder);
 
-        pending = !update.EndsEvent;
-        if (update.EndsEvent)
-            LastComplete = update.Position;
-        return update.EndsEvent;
+        return complete;
     }
 
     private bool ApplyToOrders(in OrderBookUpdate update)

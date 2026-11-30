@@ -12,7 +12,11 @@ Drag across the readout area to select an individual value or an excerpt spannin
 
 ## Browse a recording
 
-Enter the raw symbol when the file maps multiple contracts. Choose **Open day…** and select a local daily GLBX.MDP3 MBO file. **Browse synthetic day** opens the built-in SYN sample through the same cache. The first open builds the 5,760 UTC-aligned 15-second intervals on a worker and saves their bars, coverage, corrections and cursor boundaries under the user's local application data directory in `TauTick/RecordedDays`. Reopening hashes the compressed bytes and reads the cache. Its key includes the contract and calculation version. On a single-contract recording, leaving the symbol blank and entering it explicitly use the same entry. A different recording revision requires a new selection.
+Enter the raw symbol when the file maps multiple contracts. Choose **Open day…** and select a local daily GLBX.MDP3 MBO file. **Browse synthetic day** opens the built-in SYN sample through the same cache.
+
+On a cache miss, a worker streams normalized records and uses completed events to build the 5,760 UTC-aligned 15-second intervals. It saves bars, coverage, corrections and replay boundaries under the user's local application data directory in `TauTick/RecordedDays`. Resting-book reconstruction begins when you replay a selection. The desktop workspace uses the same day import for its five-minute overview. [Production import measurement](historical-candle-generation.md#production-day-import-on-linux)
+
+Reopening hashes the compressed bytes and reads the matching cache entry, including version 6 entries created by the earlier importer. The key includes the contract and calculation version. On a single-contract recording, leaving the symbol blank and entering it explicitly use the same entry. A different recording revision requires a new selection.
 
 The chart initially fits midnight to midnight. Wheel to zoom, drag to pan, or choose **Fit trades** to frame sparse activity. Double-click the price labels to resume automatic price fitting, or double-click the plot to fit the day. Both resets preserve the selected interval and replay cursor. Gaps occupy their original UTC positions. A day with no priced intervals retains its navigable time axis. Click a priced interval to highlight it and read its historical OHLC, volume, coverage and UTC boundaries. **Replay this interval** prepares the book sequentially from the recording. Until preparation finishes, the historical day stays available to browse.
 

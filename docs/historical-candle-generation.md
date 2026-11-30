@@ -1,10 +1,25 @@
 # Generating historical candles from MBO recordings
 
-This record compares two ways to prepare historical candles. The standalone [Replay Inspector](replay-inspector.md#browse-a-recording) now prepares one requested UTC day and caches its 15-second intervals. The month-wide import described below remains a proposal. In a Windows benchmark, a candle-only prototype processed a month of ESZ6 in **33.79 seconds** with four daily files in flight. Sequential replay with order-book reconstruction took **190.96 seconds**. This was a 5.7× speedup on the same machine. Both paths read and decompressed the entire 8.10 GB input.
+The workspace and Replay Inspector share a cache of 15-second intervals for one UTC day. On the October 28 ESZ6 recording, streaming completed trades and coverage reduced median cache-miss time from **14.07 s to 10.08 s**. Range replay reconstructs the opening book from the recording. [Day import and replay](replay-inspector.md#browse-a-recording)
 
-## What we measured
+## Production day import on Linux
 
-The input comprised 26 daily Databento `GLBX.MDP3` MBO files for ESZ6, October 28 through November 26, 2026. The engine read 515,744,355 records and produced 120,176 priced 15-second candles. The tests ran headlessly in Release on Windows, on an AMD Ryzen 7 2700X with 32 GiB RAM, using .NET SDK 10.0.302 and engine revision `fc1867e`.
+On November 30, 2026, both Release builds read the same 228,180,060-byte GLBX.MDP3 MBO file for ESZ6 (instrument 10252, 14,955,606 source records). Its compressed SHA-256 matched the [October 28 reference](esz6-candle-verification.md). The baseline was `5474bcd`. The TAU-27 build used that base and produced a MarketData assembly with SHA-256 `4672ceea66d3a6471b6610310c16eacab7242f3fa869ba6b00ff7e68fc57935e`. Both ran on the same Ubuntu 24.04.5 x86-64 host with a Broadwell virtual CPU and .NET SDK 10.0.115.
+
+| Production cache miss, one worker | Run 1 | Run 2 | Run 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential replay with resting book | 13.92 s | 16.33 s | 14.07 s | 14.07 s |
+| Streaming day import | 10.08 s | 10.04 s | 10.67 s | 10.08 s |
+
+Each sample used a fresh process, an empty application cache and the compressed input warm in the OS file cache. Each build had one warm-up run. The table shows the next three pairs, executed sequentially with the streaming build first in the second pair. Wall time covered one call to `RecordedDayCache.OpenRecordingAsync` on an open stream, including revision hashing, decompression, contract selection, normalization, aggregation and publication of the cache file. Process startup, result comparison, chart rendering and interval replay were outside the timer. This measures a headless day import on Linux. Native first-candle and replay timings have their own [Inspector record](replay-inspector.md#day-comparison-and-measurements).
+
+Every run produced a byte-identical version 6 cache entry. This covers the selected contract, exchange watermark, all 5,760 slots (OHLCV, coverage, closure and correction), all 5,761 boundaries, all 288 five-minute correction records and the file-index metadata. Both results placed the 12:00:00 UTC interval’s opening cursor at completed record 2,110,317 and its last cursor at 2,113,205. The streaming build also reopened the baseline entry as a cache hit.
+
+The independent DBN decoder matched prices, volume and coverage on both a fresh import and a cached reopen of this recording. It found 5,499 priced and 261 known-quiet intervals. The selected noon interval also matched uninterrupted replay at its opening and ending cursors. [Day comparison procedure](replay-inspector.md#day-comparison-and-measurements)
+
+## Windows month prototype
+
+The input comprised 26 daily Databento `GLBX.MDP3` MBO files for ESZ6, October 28 through November 26, 2026. Both paths decompressed all 8.10 GB. The engine read 515,744,355 records and produced 120,176 priced 15-second candles. The tests ran headlessly in Release on Windows, on an AMD Ryzen 7 2700X with 32 GiB RAM, using .NET SDK 10.0.302 and engine revision `fc1867e`. The four-worker prototype processed the month 5.7× as fast as single-worker book replay.
 
 | Calculation | Daily files processed concurrently | Month elapsed |
 | --- | ---: | ---: |
@@ -17,7 +32,7 @@ Each worker preserved record order within its file. The replay benchmark collect
 
 These are single wall-clock measurements of in-memory preparation with uncontrolled OS file caching. The sequential replay run peaked at 47.3 MiB working set. The four-worker replay and candle-only measurements also included computing per-day comparison hashes. Disk-cache writes, chart rendering, reopen latency and Linux performance require separate measurements.
 
-## What matched
+### What matched in the month prototype
 
 For each file, the benchmark compared the input record count, priced candle count and a SHA-256 digest of the ordered OHLCV values across all 5,760 UTC slots. Both candle-only runs matched four-worker replay on all 26 days. That comparison covers interval placement, candle presence, prices and observed volume. Both paths share a decoder, and the digest omits coverage, closure and correction metadata.
 
