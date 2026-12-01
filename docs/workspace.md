@@ -79,6 +79,16 @@ Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol 
 
 Zoom around a bar with the wheel or stretch the time axis. When the columns fit and the price rows have enough vertical space, the candle narrows and its Bid × Ask quantities appear. Stretch the right price axis if rows are crowded. Sellers are on the left, buyers on the right, and `?` marks unknown aggressor volume. Hover a row for its exact price, quantities, UTC bar time and coverage. Zooming out returns to candles. Your first close view of a recording prepares historical detail in the background. During replay, even the first close view uses the current completed event. [Chart zoom and layout](chart-control.md#bid--ask-footprints)
 
+### Inspect resting liquidity
+
+With a daily MBO range selected, choose **Pick on chart** and click the desired price on the candle or footprint plot. The dashed amber line follows that price as you pan and zoom. Picking snaps to the instrument tick when it is known. You can also type a signed price in **Exact price** and press Enter or **Pin price**. Exact entry supports up to nine decimal places. **Clear** removes this chart's pin. Minute CSV has no resting-depth evidence.
+
+Play or step to see the bid and offer at the displayed event. The opening book seeds both quantities. An empty level in a valid book reads zero. A gap or missing initialization displays **unavailable** until the book recovers. You can change the pin during Play. Transport stays available while a background reader prepares its history from the same verified recording.
+
+Open **Inspect price history** to see completed events in closing-record order. Each row gives the closing record's exchange UTC to nanosecond precision, bid and offer before and after the event, and total reported executions at the pin. A snapshot can have an unavailable exchange timestamp. A numerical delta appears only when both quantities are known. A decrease records a change in resting size. The separate execution total sums the published trades at the price, including multiple trades in one event.
+
+The history keeps the newest 100 qualifying events since the range opened and shows how many older rows were omitted. Select a row to pause at its exact closing record. **Step event** advances to the next completed event, including another event at the same timestamp. Linked charts follow together and keep their own pin, timeframe and viewport. Saving preserves each pin and the verified replay position. Reopening rebuilds the history through that position. [Fixture and native checks](workspace-validation.md#selected-price-history)
+
 ## Replay groups
 
 Configure each MBO chart's instrument and timeframe independently. In **Replay**, choose

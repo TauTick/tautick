@@ -23,7 +23,35 @@ public partial class ToolbarScene : UserControl
         groups.SeekRequested += utc => { if (DataContext is GalleryState state) state.Report("Seek UTC requested: " + utc); };
         var chart = this.FindControl<BarChart>("PreviewChart")!;
         chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
+        InitializePrices(chart);
         this.FindControl<ChartToolbar>("Toolbar")!.FitCommand = new PresentationCommand(chart.FitToData);
+    }
+    private void InitializePrices(BarChart chart)
+    {
+        var control = this.FindControl<ReplayPriceControl>("ReplayPrices")!;
+        decimal? pinned = 100.25m;
+        var choice = new ReplayPriceChoice("12:00:01.000000037 UTC  ·  #5  ·  Bid 0 → 12 (+12)  ·  Offer 0 → 0 (0)  ·  Reported volume 0",
+            () => (DataContext as GalleryState)?.Report("Inspected synthetic event 5."));
+        void Show()
+        {
+            chart.WatchedPrice = pinned;
+            bool sample = pinned == 100.25m;
+            var price = pinned?.ToString("G29", System.Globalization.CultureInfo.InvariantCulture);
+            control.Show(true, chart.PickingPrice, price, chart.PickingPrice ? "Click a price on the plot." :
+                pinned is null ? "Resting liquidity" : $"{price}  ·  Bid {(sample ? 12 : 0)}  ·  Offer 0",
+                sample ? "Inspect price history · 1 event" : "No qualifying events since the range opened", sample ? [choice] : []);
+        }
+        void Set(decimal? price) { pinned = price; chart.PickingPrice = false; Show(); }
+        control.PickRequested += () => { chart.PickingPrice = !chart.PickingPrice; Show(); };
+        chart.PricePicked += price => Set(price);
+        control.ClearRequested += () => Set(null);
+        control.PinRequested += text =>
+        {
+            if (decimal.TryParse(text, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture,
+                out var price) && price % 0.25m == 0) Set(price);
+            else control.ShowError("Enter a multiple of the synthetic 0.25 tick.");
+        };
+        Show();
     }
     private void InitializeTabs()
     {

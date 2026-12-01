@@ -128,3 +128,17 @@ and typed UTC Seek. AT-SPI targets supplied bounds for XTEST input. Inspected
 compact-window captures showed wrapped, reachable controls and the expected
 synthetic result text. Windows, full keyboard traversal and physical mixed-DPI
 behavior remain unverified. Desktop group evidence is in `docs/workspace-validation.md`.
+
+### Selected-price history — 2026-12-01
+
+The toolbar scene displayed a synthetic pin at 100.25. On Windows 11 x64 at
+100% and on Ubuntu 22.04.5 x64 under WSL2/X11 at 100% and 200%, selecting the
+first history row identified event 5. Clear removed the pin and Reset restored
+the initial readout. Windows used UI Automation and pointer input. Linux used
+AT-SPI and XTEST on private Xvfb displays.
+
+On Windows, a shared-control AXAML button-label edit appeared in the running
+Debug gallery. An invalid property produced a visible reload error. Fixing the
+AXAML displayed the repaired label in the same process. The source was restored
+after the check. The [workspace validation](../../docs/workspace-validation.md#selected-price-history)
+records price picking, exact-event Step and persisted replay with production charts.

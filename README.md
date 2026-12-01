@@ -1,6 +1,6 @@
 # TauTick
 
-**A native workspace for traders and developers investigating futures order flow.** A candle tells you where price moved. TauTick lets you look inside a recorded move and ask what happened to the orders resting at a particular price. Start with a chart for context, then use the Replay Inspector to follow a market event one step at a time.
+**A native workspace for traders and developers investigating futures order flow.** Pin a price on a recorded chart to see how much size was waiting there, when it changed, and how much traded there in the same event. Select a history row to pause at that exact event and step forward. [Inspect resting liquidity](docs/workspace.md#inspect-resting-liquidity)
 
 TauTick is an early .NET prototype for Windows and Linux. Today you can:
 

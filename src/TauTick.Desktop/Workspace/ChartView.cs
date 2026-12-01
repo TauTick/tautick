@@ -12,7 +12,7 @@ using TauTick.UI;
 
 namespace TauTick.Desktop.Workspace;
 
-internal sealed class ChartView : UserControl
+internal sealed partial class ChartView : UserControl
 {
     private readonly ChartDocument _document;
     private readonly ChartToolbar _toolbar = new();
@@ -71,6 +71,7 @@ internal sealed class ChartView : UserControl
             }
         };
         Chart = new BarChart { Name = "BarChart", Focusable = true };
+        WirePrices();
         document.SurfaceCreated(Chart);
         _toolbar.ShowContractYear = false;
         Chart.BarClicked += document.Pick;
@@ -95,7 +96,7 @@ internal sealed class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
         if (commands?.Invoke() is { } menu) _toolbar.AdditionalContent = menu;
-        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _clearSavedReplay, _groups, _seekError, _transport, _interval, _clock, _detail, _legend } };
+        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _clearSavedReplay, _groups, _seekError, _transport, _interval, _clock, _prices, _detail, _legend } };
         var panel = new DockPanel();
         DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         panel.Children.Add(header);
@@ -195,7 +196,7 @@ internal sealed class ChartView : UserControl
             _ => ""
         };
         _interval.IsVisible = source is not null;
-        _interval.Text = source?.Day is null ? "Event replay requires the underlying MBO recording."
+        _interval.Text = source?.Day is null ? "Event replay and resting liquidity require the underlying MBO recording."
             : target + (frame is null ? "Overview · " : "Replay · ") + (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
         _clock.IsVisible = frame is not null || owner?.RestoreError is not null;
         _clock.Text = frame switch
@@ -205,6 +206,7 @@ internal sealed class ChartView : UserControl
             { Error: { } error } => error,
             _ => $"{frame.State} · {ReplayFrame.LocalClock(frame.Clock)} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
         };
+        RefreshPrices();
     }
 
     private void RefreshDetail()

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <None Update="Fixtures/replay-price-history.mbo.dbn.zst" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst" Link="Fixtures/depth.dbn.zst" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs" Link="SyntheticMboFile.cs" />
     <Compile Include="../TauTick.Adapters.Databento.Tests/SyntheticDefinition.cs" Link="SyntheticDefinition.cs" />
     <Compile Include="../StudyFixtures/SyntheticLevelStudy.cs" Link="SyntheticLevelStudy.cs" />

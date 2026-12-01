@@ -58,6 +58,7 @@ internal static class WorkspaceReplayJson
         {
             var id = chart["Id"]?.GetValue<Guid>() ?? throw new JsonException("Missing chart identity.");
             if (TakeUnreadableInput(chart) is { } input) inputs.Add(id, input);
+            RemoveUnreadable<long>(chart, nameof(ChartState.PinnedPriceNanos));
             bool missingMembership = requiresReplayFields && !chart.ContainsKey("ReplayGroup");
             bool missingSetup = requiresReplayFields && !chart.ContainsKey("Replay");
             var membership = RemoveUnreadable<Guid>(chart, "ReplayGroup");

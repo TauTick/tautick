@@ -19,6 +19,9 @@ public sealed class ChartCoordinateTests
         Assert.Equal(36, coordinates.Y(105), 10);
         Assert.Equal(204, coordinates.Y(97), 10);
         Assert.Equal(120, coordinates.Y(101), 10);
+        Assert.Equal(101.25m, coordinates.PriceAt(coordinates.Y(101.28m), 0.25m));
+        Assert.Equal(100.123456789m, coordinates.PriceAt(coordinates.Y(100.123456789m), null));
+        Assert.Equal(96.5m, coordinates.PriceAt(coordinates.Y(96.5m), 0.25m));
     }
 
     [Theory]

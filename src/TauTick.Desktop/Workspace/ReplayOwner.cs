@@ -7,7 +7,7 @@ using TauTick.Studies;
 namespace TauTick.Desktop.Workspace;
 
 /// <summary>Workspace replay lifetime, independent of visual hosts and focused charts.</summary>
-internal sealed class ReplayOwner : IDisposable
+internal sealed partial class ReplayOwner : IDisposable
 {
     private readonly HashSet<ChartDocument> members = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
@@ -64,6 +64,7 @@ internal sealed class ReplayOwner : IDisposable
         members.Add(chart);
         chart.Replay = this;
         ConfigureStudies();
+        ConfigurePrices();
         if (AwaitingRestore && GroupId.HasValue)
             (memberRecovery ??= [])[chart] = chart.UnresolvedReplay;
         chart.ClearReplayReference();
@@ -92,6 +93,7 @@ internal sealed class ReplayOwner : IDisposable
         if (departures.Remove(chart, out var departure)) departure.Dispose();
         members.Remove(chart);
         ConfigureStudies();
+        ConfigurePrices();
     }
 
     private static ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>> StudySettings(IEnumerable<ChartDocument> charts) =>
@@ -99,6 +101,20 @@ internal sealed class ReplayOwner : IDisposable
             .ToImmutableDictionary(g => g.Key, g => g.SelectMany(c => c.ReplayStudySettings).ToImmutableHashSet());
 
     internal Task StudyConfiguration => worker?.StudyConfiguration ?? Task.CompletedTask;
+    internal ReplayWork? Work => worker?.Work;
+    internal Task PriceConfiguration => worker?.PriceConfiguration ?? Task.CompletedTask;
+
+    private static ImmutableHashSet<long> Prices(IEnumerable<ChartDocument> charts) =>
+        charts.Select(c => c.PinnedPriceNanos).OfType<long>().ToImmutableHashSet();
+
+    internal void ConfigurePrices()
+    {
+        var prices = Prices(members);
+        worker?.ConfigurePrices(prices);
+        pending?.ConfigurePrices(prices);
+        foreach (var (member, departure) in departures) departure.ConfigurePrices(Prices([member]));
+        if (stoppedFrames is not null && pending is null && worker is null) ConfigureStoppedPrices(prices);
+    }
 
     internal void ConfigureStudies()
     {
@@ -179,7 +195,8 @@ internal sealed class ReplayOwner : IDisposable
             if (Preparing || preparationError is not null && (Selection is not null || frame is not null))
             {
                 frame ??= ReplayFrame.PreparingAt(Selection!.StartUtc);
-                frame = frame with { State = Preparing ? PlaybackState.Preparing : PlaybackState.Failed, Error = preparationError };
+                frame = frame with { State = Preparing ? PlaybackState.Preparing : PlaybackState.Failed, Error = preparationError,
+                    Prices = ImmutableDictionary<long, ReplayPriceHistory>.Empty, PriceError = null };
             }
             bool pickChanged = updatePick?.Invoke(member) == true;
             if (member.ApplyReplay(Selection, frame, out bool datasetChanged) || pickChanged || readinessChanged)
@@ -287,12 +304,23 @@ internal sealed class ReplayOwner : IDisposable
             ResetReplay();
             stoppedFrames = opening;
             Refresh(updatePick: member => member.SetRangePick(RangePick.None));
+            ConfigurePrices();
         });
     }
     internal void Seek(DateTimeOffset clock)
     {
         if (CanSeek && Selection is { } range && clock >= range.StartUtc && clock <= range.EndUtc)
             Submit(() => _ = Prepare(false, clock));
+    }
+    internal void SeekPriceRow(ChartDocument member, long price, Guid generationId, PriceHistoryRow row)
+    {
+        bool Current() => CanSeek && !Preparing && member.Replay == this && member.PinnedPriceNanos == price &&
+            member.Frame?.Generation == generationId && member.PriceHistory is not null &&
+            row.Cursor.Record <= member.Frame.Cursor?.Record;
+        if (Current()) Submit(() =>
+        {
+            if (Current()) _ = Prepare(false, row.PlaybackClock, row.Cursor.Record);
+        });
     }
     internal Task<bool> Prepare(bool play, DateTimeOffset? clock = null, long? record = null,
         ReplaySetup? restoring = null) => Stepping ? Task.FromResult(false) : PrepareCore(play, clock, record, restoring);
@@ -301,13 +329,14 @@ internal sealed class ReplayOwner : IDisposable
     {
         if (IsDisposed || Selection is null) return false;
         worker?.Pause();
+        CancelStoppedPrices();
         int version = ++generation;
         CancelDepartures();
         pending?.Dispose();
         preparationError = null;
         var paths = members.Select(member => member.Session.InputReference!.Path).Distinct().ToArray();
         var candidate = pending = new ChartReplay(Source, paths, Selection, time, autoPlay: false, seek: clock, exactRecord: record,
-            studies: StudySettings(members));
+            studies: StudySettings(members), prices: Prices(members));
         Refresh(updatePick: member => member.SetRangePick(RangePick.None));
         try
         {
@@ -379,7 +408,7 @@ internal sealed class ReplayOwner : IDisposable
         {
             var candidate = new ChartReplay(chart.Source!, [chart.Session.InputReference!.Path], range, time,
                 autoPlay: false, seek: setup.Clock, exactRecord: setup.Cursor?.Record ?? range.BeforeRecord,
-                studies: StudySettings([chart]));
+                studies: StudySettings([chart]), prices: Prices([chart]));
             if (departures.Remove(chart, out var prior)) prior.Dispose();
             departures.Add(chart, candidate);
             int version = generation;
@@ -428,6 +457,7 @@ internal sealed class ReplayOwner : IDisposable
     }
     private void RetireWorkers()
     {
+        CancelStoppedPrices();
         CancelDepartures();
         generation++;
         timer.Stop();

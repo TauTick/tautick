@@ -73,6 +73,8 @@ Replace `FitData` with `DisplayName` for settings or `StateAction` for controls.
 
 Important IDs: `SceneSelector`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `OpenCsv`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
 
+The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
+
 The gallery's first row uses the production `WindowHeader`, including caption
 buttons and native drag regions. The toolbar scene owns its synthetic content tabs:
 select a tab, add an empty tab with +, use Rename/Close/Detach through the context

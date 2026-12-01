@@ -1,6 +1,6 @@
 # TauTick replay and research workflow
 
-Use the command and session contract below to inspect resting liquidity at a completed event. The [workspace](workspace.md#replay-a-recorded-range) replays a selected timeframe range at 1× exchange time. The standalone [Replay Inspector](replay-inspector.md) also browses a recorded UTC day and replays a selected interval. The later sections propose how that workflow could extend to a month, linked workspace charts, strategies and live inputs. The [platform status](platform-status.md) identifies which host runs each part. The [recorded-session brief](recorded-session-research.md) covers the later Entry Trigger experiment.
+Use the workspace to pin a price, inspect changes in resting liquidity and revisit the exact event on linked charts. The offline command below reports quantities at the same completed source records. The standalone Replay Inspector also browses a recorded UTC day and replays a selected interval. Later sections propose extensions to a month, strategies and live inputs. [Workspace price inspection](workspace.md#inspect-resting-liquidity) · [Replay Inspector](replay-inspector.md) · [Platform status](platform-status.md) · [Entry Trigger experiment](recorded-session-research.md)
 
 ## Offline replay command
 
@@ -250,6 +250,8 @@ Strategy authors can then use the same order-request interface as the chart.
 ## First implementation and experiment
 
 ### ES replay acceptance scenarios
+
+The workspace delivers the selected-price investigation for a daily MBO range. The history includes transient resting size and reported trades between paints. Its rows return independent or linked charts to the selected closing record. The study-authoring and longer-history scenarios below remain open. [Walkthrough](workspace.md#inspect-resting-liquidity) · [Reference-day measurements](workspace-validation.md#selected-price-history)
 
 - **Revisit a change in resting size inside a candle.** Click a moment on either
   linked chart, restore the last valid book at or before it, and advance in source

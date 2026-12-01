@@ -23,6 +23,43 @@ public static class TestAppBuilder
 
 public sealed class PresentationTests
 {
+    [AvaloniaFact]
+    public void OpenPriceHistoryAdvancesWithTheReadoutAndInvokesOnlyTheChosenEvent()
+    {
+        var control = new ReplayPriceControl();
+        int inspected = 0;
+        string? entered = null;
+        control.PinRequested += text => entered = text;
+        ReplayPriceChoice[] first = [new("#5", () => inspected = 5)];
+        ReplayPriceChoice[] next = [first[0], new("#6", () => inspected = 6)];
+        control.Show(true, false, "99", "Bid 12", "Inspect history", first);
+        var window = new Window { Content = control };
+        window.Show();
+        try
+        {
+            var entry = control.FindControl<TextBox>("Entry")!;
+            entry.Focus();
+            entry.Text = "-0.000000001";
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Assert.Equal("-0.000000001", entered);
+            var history = control.FindControl<ComboBox>("History")!;
+            history.IsDropDownOpen = true;
+            control.Show(true, false, "99", "Bid 0", "Inspect history", next);
+            Assert.Same(first[0], history.Items[0]);
+            Assert.Same(next[1], history.Items[1]);
+            control.Show(true, false, "99", "Bid 0", "Inspect history", [next[1]]);
+            Assert.Same(next[1], Assert.Single(history.Items));
+            Assert.Equal(0, inspected);
+            history.SelectedIndex = 0;
+            Assert.Equal(6, inspected);
+            history.IsDropDownOpen = false;
+            control.Show(true, false, null, "Resting liquidity", "", []);
+            Assert.False(history.IsVisible);
+            Assert.Null(entry.Text);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

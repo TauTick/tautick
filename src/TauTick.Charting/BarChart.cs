@@ -52,6 +52,30 @@ public sealed class BarChart : Control
     private TimeSpan _interval;
     private static readonly IBrush SelectionBrush = Brush.Parse("#5069AAFF").ToImmutable();
     public event Action<Bar>? BarClicked;
+    public event Action<decimal>? PricePicked;
+    public bool PickingPrice
+    {
+        get;
+        set
+        {
+            if (field != value) FinishPendingClick(dispatch: false);
+            field = value;
+        }
+    }
+    public decimal? WatchedPrice
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            _watchedPriceLabel = value.HasValue
+                ? ChartPalette.Text(value.Value.ToString("G29", System.Globalization.CultureInfo.InvariantCulture)) : null;
+            InvalidateVisual();
+        }
+    }
+    private FormattedText? _watchedPriceLabel;
+    private static readonly IPen WatchedPricePen = new Pen(ChartPalette.Doji, 1, DashStyle.Dash).ToImmutable();
     public bool PickingBars
     {
         get;
@@ -519,6 +543,13 @@ public sealed class BarChart : Control
 
     private void CompleteClick(DragArea area, Point position, ChartLayout layout)
     {
+        if (area == DragArea.Plot && PickingPrice)
+        {
+            if ((_dataset is not null || layout.Coordinates.Viewport.IsPriceManual) &&
+                layout.Coordinates.PriceAt(position.Y, _dataset?.Instrument.TickSize) is { } price)
+                PricePicked?.Invoke(price);
+            return;
+        }
         if (area == DragArea.Plot && PickingBars)
         {
             if (InspectedBar is { } bar) BarClicked?.Invoke(bar);
@@ -699,6 +730,7 @@ public sealed class BarChart : Control
                 context.DrawRectangle(brush, null, candle.Body);
             }
             _footprintLayout.Draw(context);
+            DrawWatchedPrice(context, layout);
             if (_priceMarker is { } marker)
             {
                 var point = new Point(layout.Coordinates.X(marker.Time.UtcTicks), layout.Coordinates.Y(marker.Price));
@@ -710,6 +742,22 @@ public sealed class BarChart : Control
         context.DrawText(_utc, new Point(layout.Plot.Right + 8, layout.Plot.Bottom + 10));
         for (var i = 0; i < _studies.Count; i++) _studies[i].Renderer.Draw(context, StudyContext(layout, i));
         DrawInspection(context, layout);
+    }
+
+    private void DrawWatchedPrice(DrawingContext context, ChartLayout layout)
+    {
+        var viewport = layout.Coordinates.Viewport;
+        if (WatchedPrice is not { } price || _watchedPriceLabel is not { } label ||
+            _dataset is null && !viewport.IsPriceManual || viewport.Low == viewport.High && price != viewport.Low) return;
+        var plot = layout.Plot;
+        var y = layout.Coordinates.Y(price);
+        if (y < plot.Top || y > plot.Bottom) return;
+        context.DrawLine(WatchedPricePen, new(plot.Left, y), new(plot.Right, y));
+        if (label.Width + 6 > plot.Width || label.Height > plot.Height) return;
+        var top = Math.Clamp(y - label.Height / 2, plot.Top, plot.Bottom - label.Height);
+        var left = plot.Right - label.Width - 6;
+        context.DrawRectangle(ChartPalette.Background, null, new Rect(left, top, label.Width + 6, label.Height));
+        context.DrawText(label, new(left + 3, top));
     }
 
     private void DrawInspection(DrawingContext context, ChartLayout layout)

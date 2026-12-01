@@ -14,6 +14,8 @@ Run the shared native chart fixture with `dotnet run --project tests/TauTick.Cha
 
 ## Public usage and lifetime
 
+The workspace can arm `PickingPrice` for one plot click. `PricePicked` returns the price from the inverse of the candle and footprint Y transform, including the plot's headroom. Dragging still pans. The host supplies `WatchedPrice` to draw a horizontal line within the plot and owns the pin's lifetime. A flat chart supplies its one price. A viewport with neither priced bars nor a manual price scale accepts exact entry in the workspace. [Price inspection](workspace.md#inspect-resting-liquidity)
+
 Create the control in an Avalonia application and give it layout space, for example
 as a stretching child of a `Grid`. Use the existing foundation API on the UI thread:
 
