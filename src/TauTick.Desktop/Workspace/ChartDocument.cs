@@ -166,6 +166,7 @@ public sealed partial class ChartDocument : IChartDocument
             new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference, Replay?.GroupId ?? UnresolvedGroup, setup)
         {
             ReplayOrigin = Replay is null && HasSavedReplay ? savedReplayOrigin : new(Replay?.GroupId),
+            PinnedPriceNanos = PinnedPriceNanos,
             UnreadableReplay = UnreadableReplay, UnreadableInput = UnreadableInput
         };
     }
@@ -173,6 +174,7 @@ public sealed partial class ChartDocument : IChartDocument
     internal void PrepareRestore(ChartState state)
     {
         IsRestoring = state.Input is not null;
+        PinnedPriceNanos = state.Input is not null && state.PinnedPriceNanos != long.MaxValue ? state.PinnedPriceNanos : null;
         TimeframePreference = Enum.IsDefined(state.Timeframe) ? state.Timeframe : ChartTimeframe.M5;
         UnresolvedGroup = state.ReplayGroup;
         UnresolvedReplay = state.Replay;
@@ -283,7 +285,7 @@ public sealed partial class ChartDocument : IChartDocument
             RetireFootprints();
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
-            if (!IsRestoring) ClearReplayReference();
+            if (!IsRestoring) { ClearReplayReference(); PinnedPriceNanos = null; }
             _acceptedYear = Session.Source?.Instrument.ContractMonth?.Year ?? _attemptYear;
             _unresolvedInput = null;
             UnreadableInput = null;

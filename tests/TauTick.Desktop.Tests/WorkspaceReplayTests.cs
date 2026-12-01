@@ -15,7 +15,7 @@ using TauTick.MarketData;
 
 namespace TauTick.Desktop.Tests;
 
-public sealed class WorkspaceReplayTests
+public sealed partial class WorkspaceReplayTests
 {
     private static readonly DateTimeOffset Start = new(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
     private const ulong Second = 1_000_000_000;
@@ -1014,11 +1014,18 @@ public sealed class WorkspaceReplayTests
         var directory = Directory.CreateTempSubdirectory();
         var path = Path.Combine(directory.FullName, "legacy.csv");
         var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        var view = new ChartView(document);
+        var window = new Window { Content = view };
+        window.Show();
         try
         {
             await File.WriteAllTextAsync(path, csv[..csv.LastIndexOf('\n')], TestContext.Current.CancellationToken);
             await document.Session.OpenAsync();
             Assert.Null(document.Dataset!.Instrument.ContractMonth);
+            Assert.False(document.CanPinPrice);
+            var explanation = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ReplayRange");
+            Assert.True(explanation.IsVisible);
+            Assert.Contains("resting liquidity require the underlying MBO", explanation.Text);
             var saved = document.Capture();
             // Shape written before contract choice and automatic identity resolution.
             var legacy = saved with { Input = saved.Input! with { Symbol = null, InstrumentId = null }, InputContractYear = 2036 };
@@ -1026,7 +1033,7 @@ public sealed class WorkspaceReplayTests
             Assert.Equal(new DateOnly(2036, 12, 1), document.Dataset!.Instrument.ContractMonth);
             Assert.Equal("7", document.Dataset.Source.InstrumentId);
         }
-        finally { document.Close(); directory.Delete(true); }
+        finally { window.Close(); document.Close(); directory.Delete(true); }
     }
 
     [AvaloniaTheory]

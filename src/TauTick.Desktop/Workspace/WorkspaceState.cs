@@ -13,6 +13,8 @@ internal sealed record ChartState(Guid Id, string ViewType, string ContractYearT
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SavedReplayOrigin? ReplayOrigin { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PinnedPriceNanos { get; init; }
     internal UnreadableChartReplay? UnreadableReplay { get; set; }
     internal UnreadableChartInput? UnreadableInput { get; set; }
     internal bool UnverifiedGroup { get; init; }

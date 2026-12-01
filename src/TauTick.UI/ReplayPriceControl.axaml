@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="using:TauTick.UI"
+             x:Class="TauTick.UI.ReplayPriceControl" Classes="tau">
+  <StackPanel Spacing="2">
+    <WrapPanel>
+      <StackPanel x:Name="PriceActions" Orientation="Horizontal" Spacing="4" Margin="0,0,8,0">
+        <TextBox x:Name="Entry" PlaceholderText="Exact price" Width="106" AutomationProperties.Name="Exact price"
+                 AutomationProperties.AutomationId="ReplayPriceEntry" />
+        <Button x:Name="Pin" Content="Pin price" Classes="tau tauCompact" AutomationProperties.AutomationId="PinReplayPrice" />
+        <Button x:Name="Pick" Content="Pick on chart" Classes="tau tauCompact" AutomationProperties.AutomationId="PickReplayPrice" />
+        <Button x:Name="Clear" Content="Clear" Classes="tau tauCompact" AutomationProperties.Name="Clear pinned price"
+                AutomationProperties.AutomationId="ClearReplayPrice" />
+      </StackPanel>
+      <TextBlock x:Name="Readout" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="ReplayPriceReadout" />
+    </WrapPanel>
+    <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" AutomationProperties.AutomationId="ReplayPriceError" />
+    <ComboBox x:Name="History" IsVisible="False" HorizontalAlignment="Stretch" MaxDropDownHeight="260"
+              AutomationProperties.Name="Price history, select an event to inspect" AutomationProperties.AutomationId="ReplayPriceHistory">
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:DataType="ui:ReplayPriceChoice">
+          <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="700" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+  </StackPanel>
+</UserControl>

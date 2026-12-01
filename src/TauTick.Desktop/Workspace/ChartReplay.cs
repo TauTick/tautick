@@ -12,6 +12,8 @@ internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, Re
 {
     internal ImmutableDictionary<VwapSettings, ReplayVwapValue> Vwaps { get; init; } =
         ImmutableDictionary<VwapSettings, ReplayVwapValue>.Empty;
+    internal ImmutableDictionary<long, ReplayPriceHistory> Prices { get; init; } = ImmutableDictionary<long, ReplayPriceHistory>.Empty;
+    internal string? PriceError { get; init; }
     internal static ReplayFrame PreparingAt(DateTimeOffset clock) =>
         new(PlaybackState.Preparing, clock, null, DepthStatus.MissingInitialization, null, null, null);
     private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
@@ -24,7 +26,7 @@ internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, Re
 
 /// <summary>One verified snapshot, reader, book and clock. Decoded lookahead stays private.
 /// All timeframe projections are committed under the same lock at complete-event boundaries.</summary>
-internal sealed class ChartReplay : IDisposable
+internal sealed partial class ChartReplay : IDisposable
 {
     private readonly object gate = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -59,10 +61,12 @@ internal sealed class ChartReplay : IDisposable
 
     internal ChartReplay(WorkspaceSource source, IReadOnlyList<string> paths, RecordedInterval range, TimeProvider? time = null,
         bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null,
-        ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>? studies = null)
+        ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>? studies = null,
+        ImmutableHashSet<long>? prices = null)
     {
         this.source = source; this.range = range; this.time = time ?? TimeProvider.System;
         studySettings = studies ?? ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>.Empty;
+        requestedPrices = prices ?? ImmutableHashSet<long>.Empty;
         state = ReplayFrame.PreparingAt(range.StartUtc) with { Generation = Generation, Revision = range.Revision };
         Completion = Task.Run(() => Run(paths, autoPlay, seek, exactRecord));
     }
@@ -74,17 +78,22 @@ internal sealed class ChartReplay : IDisposable
         {
             using var wake = time.CreateTimer(_ => { lock (gate) Monitor.PulseAll(gate); }, null,
                 Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
+            var snapshot = priceSource = CsvInputSnapshot.CreateTemporaryFile();
             await CsvInputSnapshot.CopyVerifiedRecordingAsync(paths, range.Revision, snapshot, token).ConfigureAwait(false);
-            using var session = MarketDataSession.ForReplayGroup(new DatabentoMboReader(snapshot, source.Instrument.Symbol,
+            await snapshot.FlushAsync(token).ConfigureAwait(false);
+            using var input = new ReplaySnapshotReader(snapshot.SafeFileHandle);
+            using var session = MarketDataSession.ForReplayGroup(new DatabentoMboReader(input, source.Instrument.Symbol,
                 cancellation: token, instrumentId: range.InstrumentId), source.Day!.StartUtc);
             var replay = new IntervalReplay(session, range, token);
+            var executions = new EventExecutions();
+            session.TradePublished += executions.Add;
             if (EligibleAt(session, range) > range.StartUtc)
                 throw new InvalidDataException("The opening event is ahead of the selected interval's clock.");
             views = ChartTimeframes.Choices.ToDictionary(t => t, t => new Projection(source.WithTimeframe(t), range));
             lock (gate)
             {
-                Commit(session, true);
+                state = state with { Prices = SeedPrices(requestedPrices, session) };
+                Commit(session, executions, range.StartUtc, true);
                 opening = Frames(PlaybackState.Stopped, range.StartUtc);
             }
             var target = seek ?? range.StartUtc;
@@ -96,10 +105,11 @@ internal sealed class ChartReplay : IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 bool next = !replay.Ended;
-                if (next) replay.Step();
+                if (next) { executions.Clear(); replay.Step(); }
                 var due = EligibleAt(session, range);
                 lock (gate)
                 {
+                    decodedWork = (session.RecordsRead, session.AppliedUpdates);
                     if (preparing)
                     {
                         bool include = next && (exactRecord is { } exact ? session.LastComplete!.Value.Record <= exact
@@ -108,7 +118,7 @@ internal sealed class ChartReplay : IDisposable
                         {
                             if (due > target)
                                 throw new InvalidDataException("Saved replay cursor is ahead of the playback clock.");
-                            Commit(session);
+                            Commit(session, executions, due);
                             continue;
                         }
                         if (exactRecord is { } saved && (state.Cursor?.Record ?? 0) != saved)
@@ -126,7 +136,7 @@ internal sealed class ChartReplay : IDisposable
                         break;
                     }
                     WaitUntil(due, wake, token);
-                    Commit(session);
+                    Commit(session, executions, due);
                     if (step is not null)
                     {
                         elapsed = (due > state.Clock ? due : state.Clock) - range.StartUtc;
@@ -181,12 +191,14 @@ internal sealed class ChartReplay : IDisposable
         catch (InvalidDataException ex) { return ex.Message; }
     }
 
-    private void Commit(MarketDataSession session, bool all = false)
+    private void Commit(MarketDataSession session, EventExecutions executions, DateTimeOffset due, bool all = false)
     {
         foreach (var (timeframe, view) in views)
             view.Update(session, all, studySettings.GetValueOrDefault(timeframe, ImmutableHashSet<VwapSettings>.Empty), lifetime.Token);
         initialized = true;
-        state = state with { Cursor = session.LastComplete, Bid = session.BestBid, Ask = session.BestAsk, Depth = session.Status };
+        publishedWork = (session.RecordsRead, session.AppliedUpdates);
+        state = state with { Cursor = session.LastComplete, Bid = session.BestBid, Ask = session.BestAsk, Depth = session.Status,
+            Prices = all ? state.Prices : executions.Observe(state.Prices, session, PriceClock(due)) };
     }
 
     internal void ConfigureStudies(ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>> settings)
@@ -291,8 +303,13 @@ internal sealed class ChartReplay : IDisposable
         {
             if (disposed) return;
             disposed = true; FrameAvailable = null; lifetime.Cancel(); Monitor.PulseAll(gate);
+            pricePreparation?.Cancel();
+            _ = Task.WhenAll(Completion, PriceConfiguration).ContinueWith(_ =>
+            {
+                priceSource?.Dispose();
+                lifetime.Dispose();
+            }, TaskScheduler.Default);
         }
-        _ = Completion.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
     }
 
     private sealed class Projection

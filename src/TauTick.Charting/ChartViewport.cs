@@ -186,5 +186,17 @@ internal readonly record struct ChartCoordinates(ChartViewport Viewport, double 
     // Eight percent headroom at each end. A flat dataset sits in the center without invented prices.
     public const double PriceHeightFraction = 0.84;
     public double Y(decimal price) => Top + (0.92 - PriceHeightFraction * Viewport.PriceFraction(price)) * Height;
+    public decimal? PriceAt(double y, decimal? tick)
+    {
+        if (Height <= 0 || !double.IsFinite(y)) return null;
+        try
+        {
+            var fraction = (decimal)((0.92 - (y - Top) / Height) / PriceHeightFraction);
+            var price = Viewport.Low + fraction * (Viewport.High - Viewport.Low);
+            var increment = tick ?? 0.000000001m;
+            return decimal.Round(price / increment, 0, MidpointRounding.AwayFromZero) * increment;
+        }
+        catch (OverflowException) { return null; }
+    }
     public double IntervalWidth(TimeSpan interval) => (double)interval.Ticks / (Viewport.EndTicks - Viewport.StartTicks) * Width;
 }

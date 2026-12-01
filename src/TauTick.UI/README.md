@@ -83,3 +83,5 @@ changes during input selection or loading while transport remains available. The
 no parsing, input verification or replay. `ReplayMembership`, `CreateReplayGroup`,
 `LeaveReplayGroup`, `StepEvent`, `SeekUtc` and `SeekReplay` are stable automation IDs.
 The gallery toolbar uses the same component with synthetic group actions.
+
+`ReplayPriceControl` presents exact entry, chart picking, clearing, a resting-quantity readout and a recent-event selector. The host supplies formatted values and a selection action per row. An open selector updates with the readout as playback advances. The desktop validates prices and owns the resulting seek. The control exposes `ReplayPriceEntry`, `PinReplayPrice`, `PickReplayPrice`, `ClearReplayPrice`, `ReplayPriceReadout` and `ReplayPriceHistory` for native automation.

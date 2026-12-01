@@ -684,3 +684,50 @@ one book. Adding members consumes additional timeframe projections from that
 session, rather than starting additional replay workers. Separate groups have
 separate owners. The native workload exercised this composition with real charts;
 it was not an independent profiler count of decoder invocations.
+
+## Selected-price history
+
+The TAU-33 workspace build uses the TAU-32 merge `d091eaa4` as its base. The following checks used the production `MainWindow`, chart, transport and workspace store, hosted with a disposable layout. The driver supplied the recording, selected range and starting viewport. The price-pick, event selection and Step checks used native input.
+
+### Tied closes, executions and missing depth
+
+The [invented ESZ2023 recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst) is a 568-byte GLBX.MDP3 DBN fixture. Its SHA-256 is `e76ad126ac8a2d3aac7b749c6ab029ae2d385df81965379d118395324c30988f`. Select instrument 7 and the M1 range 12:00–12:01 UTC on 2023-11-14. The opening book at record 4 has zero on both sides at 99. The last included closing record is 31.
+
+| Closing record | Bid before → after | Offer before → after | Reported volume at 99 |
+| ---: | --- | --- | ---: |
+| 5 | 0 → 12 | 0 → 0 | 0 |
+| 6 | 12 → 0 | 0 → 0 | 0 |
+| 9 | 0 → 0 | 0 → 6 | 0 |
+| 22 | 0 → 0 | 6 → 0 | 6 |
+| 23 | 0 → 0 | 0 → 0 | 2 |
+| 25 | 0 → unavailable | 0 → unavailable | 0 |
+| 27 | unavailable → unavailable | unavailable → unavailable | 4 |
+| 30 | unavailable → 4 | unavailable → 0 | 0 |
+| 31 | 4 → 7 | 0 → 0 | 0 |
+
+Records 5 and 6 close separately at 12:00:01.000000037 UTC. Record 22 closes two trades of 5 and 1 at 99 with multiple fill records and a separate trade of 2 at 101. Record 23 carries an older exchange timestamp. A channel gap on the other instrument becomes visible at 25. Record 26 has neither a valid quantity change nor a reported trade. The snapshot at 30 restores the book with undefined exchange UTC. At 31 the eligible playback clock rounds to 12:01 while the event time remains one nanosecond inside the selected minute.
+
+On Windows 11 x64 at 100%, a chart click picked 99 on candles. On Ubuntu 22.04.5 x64 under WSL2, native X11/Skia ran on private Xvfb displays at 100% and 200%, with a private D-Bus session and profile. A chart click picked 99 on a footprint. The drivers used Windows UI Automation or AT-SPI to locate controls and native pointer/keyboard input on the plot. Opening history at 30 showed both tied rows and the six-contract execution. Selecting 5 showed 12 bid and zero offered. Step to 6 showed zero on both sides. Closing and reopening the saved layout at 5 rebuilt the 12 bid readout. The chart retained its original M1 time and manual price ranges. The shared gallery exercised the same selector, clear and reset controls with its separate synthetic scene.
+
+The CLI agreed at 5 and 6 on this fixture. On the [bundled SYN depth recording](../src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst), both records close at 12:00:14.999999999 UTC. The bid at 99 goes from 12 to 7, with the best prices still 100 and 101. The [workspace regression cases](../tests/TauTick.Desktop.Tests/WorkspaceReplayPriceTests.cs) also check 101 qualifying events, an unfinished event, a pin joining an advancing replay, superseded requests, linked and independent cursors, and restore with replaced or missing input.
+
+```sh
+dotnet run --project src/TauTick.Replay -- tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst --symbol ESZ2023 --inspect-cursor --price 99 --at 5 --at 6 --at 22 --at 27 --at 30 --at 31
+```
+
+### ESZ6 price catch-up
+
+Windows 11 x64 build 26200, AMD Ryzen 7 2700X, .NET SDK 10.0.302, Release, native Skia at 100%. The local 2026-10-28 ESZ6 recording had source instrument 10252 and SHA-256 `83fbaa55f35cba1290552b413c68b7bd1569a20909d4e2f2d0a93646f2e27b79`. Each process had already read the recording for Overview. OS file-cache state was uncontrolled. The two-chart run used the same-recording group and separate M1/M5 panes.
+
+Both runs opened the 12:00–12:05 UTC range at record **2,110,317**. The chart and CLI showed **30 bid and zero offered at 7760.75**. About a quarter-second after Play, the single M1 chart switched its pin to 7766.25. In the linked run M5 added that pin while M1 kept 7760.75. The request-to-ready time includes publication to the chart document. Background time covers the extra reader and its reconstruction from the verified snapshot.
+
+| Visible charts | Request record | Ready record | Request to ready | Background time | Background records / book applications | Peak retained rows per chart |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| M1 | 2,110,788 | 2,111,056 | 688 ms | 671 ms | 2,111,056 / 2,111,056 | 100 |
+| Linked M1 and M5 | 2,110,788 | 2,111,148 | 832 ms | 818 ms | 2,111,148 / 2,111,148 | 1 and 100 |
+
+An exact 12:00:10 UTC seek in both runs published record **2,112,456**. The foreground session had applied **2,139** more records since the opening, bringing its total records and book applications to **2,112,456** each with either chart count. Its private lookahead had decoded and applied record 2,112,457. These counters measure logical decoder records and book applications through completed events. Compressed byte buffering and native frame latency are outside the counts.
+
+At that cursor, 7766.25 had **38 bid, zero offered, 100 retained rows and 228 older omitted**. The linked M1 pin at 7760.75 had one change, 30 → 31 bid at 2,110,901. The CLI returned 31 / 0 and 38 / 0 at the two prices respectively. The wall-clock times are individual observations on this machine.
+
+A repeat entered 7760.75 through the native price control while other validation ran on the machine. Catch-up took 1,369 ms for M1 (1,345 ms background, 2,111,271 records and applications) and 885 ms for linked M1/M5 (870 ms background, 2,111,159 records and applications). The ten-second cursor, foreground application counts, quantities and retained-row peaks matched the first runs.
