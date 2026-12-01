@@ -19,7 +19,9 @@ existing loaded bar's UTC start. Before the anchor or with zero cumulative volum
 there is no value. After positive volume, known-zero-volume bars retain the value.
 Missing intervals contribute nothing, remain missing and break the drawn line.
 In workspace replay, VWAP uses the published OHLCV snapshot, including the forming
-candle. A verified anchor later in the recording waits for its first published trade.
+candle. When a replay group changes position, every member clears results from
+superseded datasets before a chart or study subscriber receives the new boundary.
+A verified anchor later in the recording waits for its first published trade.
 Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
 
 Arithmetic uses checked .NET decimal operations, including the HLC3 sum, product

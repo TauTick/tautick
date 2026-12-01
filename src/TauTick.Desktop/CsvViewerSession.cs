@@ -35,12 +35,15 @@ public sealed class CsvViewerSession
 
     public Task OpenAsync() => OpenCoreAsync(picker.PickAsync, null);
 
-    public Task RestoreAsync(CsvInputReference input) => OpenCoreAsync(() =>
+    public Task RestoreAsync(CsvInputReference input) => RestoreAsync(input, null);
+
+    internal Task RestoreAsync(CsvInputReference input, Action<WorkspaceSource, Stream, CancellationToken>? inspect) => OpenCoreAsync(() =>
         Task.FromResult<CsvFile?>(new CsvFile(Path.GetFileName(input.Path),
             () => Task.FromResult<Stream>(new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read)),
-            localPath: input.Path)), input);
+            localPath: input.Path)), input, inspect);
 
-    private async Task OpenCoreAsync(Func<Task<CsvFile?>> select, CsvInputReference? expected)
+    private async Task OpenCoreAsync(Func<Task<CsvFile?>> select, CsvInputReference? expected,
+        Action<WorkspaceSource, Stream, CancellationToken>? inspect = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (IsBusy || IsClosed) return;
@@ -69,8 +72,12 @@ public sealed class CsvViewerSession
             // Keep the stream alive until the reader really finishes, including after cancellation.
             if (loadWorkspace is { } load)
             {
-                var (source, reference) = await Task.Run(() => CsvInputSnapshot.ReadAsync(file,
-                    stream => load(stream, file, expected, token), expected, token), token);
+                var (source, reference) = await Task.Run(() => CsvInputSnapshot.ReadAsync(file, async stream =>
+                {
+                    var accepted = await load(stream, file, expected, token).ConfigureAwait(false);
+                    if (accepted is not null) inspect?.Invoke(accepted, stream, token);
+                    return accepted;
+                }, expected, token), token);
                 file.Dispose();
                 if (IsClosed || token.IsCancellationRequested) return;
                 if (source is null) { Status = "Selection canceled."; return; }

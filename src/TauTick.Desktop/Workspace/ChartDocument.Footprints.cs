@@ -17,18 +17,26 @@ public sealed partial class ChartDocument
         ? failure.GetBaseException() is InvalidDataException invalid ? invalid.Message : "Could not read footprint detail."
         : null;
 
+    internal bool CanChangeTimeframe => !IsClosed && Frame is null && !Session.IsBusy && !IsRestoring &&
+        Source?.Day is not null && Replay?.TransportAvailable != false;
+
     internal void SetTimeframe(ChartTimeframe timeframe)
     {
         VerifyAccess();
-        if (IsClosed || Frame is not null || Session.IsBusy || IsRestoring || Source?.Day is null ||
-            !Enum.IsDefined(timeframe) || timeframe == Source.Timeframe) return;
-        if (Picking != RangePick.None) { Selection = previousSelection; Replay?.SetSelection(previousSelection); }
-        Picking = RangePick.None;
-        TimeframePreference = timeframe;
-        Source = Session.Source!.WithTimeframe(timeframe);
-        _range = Source.Extent;
-        DatasetChanged?.Invoke();
-        Changed?.Invoke();
+        if (!CanChangeTimeframe || !Enum.IsDefined(timeframe) || timeframe == Source!.Timeframe) return;
+        if (Picking != RangePick.None && Replay is { } owner)
+            owner.SetSelection(previousSelection, this, afterSelection: ChangeTimeframe);
+        else ChangeTimeframe();
+
+        void ChangeTimeframe()
+        {
+            SetRangePick(RangePick.None);
+            TimeframePreference = timeframe;
+            Source = Session.Source!.WithTimeframe(timeframe);
+            _range = Source.Extent;
+            DatasetChanged?.Invoke();
+            Changed?.Invoke();
+        }
     }
 
     internal void RequestFootprints()

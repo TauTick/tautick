@@ -4,7 +4,13 @@ using TauTick.MarketData;
 namespace TauTick.Desktop;
 
 /// <summary>Reference to the exact bytes accepted by an import, never embedded market data.</summary>
-public sealed record CsvInputReference(string Path, string Sha256, long Length, string? Symbol = null, uint? InstrumentId = null);
+public sealed record CsvInputReference(string Path, string Sha256, long Length, string? Symbol = null, uint? InstrumentId = null)
+{
+    internal bool IsValid => !string.IsNullOrWhiteSpace(Path) && System.IO.Path.IsPathFullyQualified(Path) &&
+        Length >= 0 && Sha256 is { Length: 64 } && Sha256.All(Uri.IsHexDigit);
+    internal bool MatchesContent(CsvInputReference other) =>
+        Length == other.Length && string.Equals(Sha256, other.Sha256, StringComparison.OrdinalIgnoreCase);
+}
 
 internal static class CsvInputSnapshot
 {
@@ -19,8 +25,7 @@ internal static class CsvInputSnapshot
         await using var snapshot = CreateTemporaryFile();
         var digest = await CopyAndHashAsync(input, snapshot, token).ConfigureAwait(false);
         var reference = new CsvInputReference(System.IO.Path.GetFullPath(file.LocalPath), digest, snapshot.Length);
-        if (expected is not null && (expected.Length != reference.Length
-            || !string.Equals(expected.Sha256, reference.Sha256, StringComparison.OrdinalIgnoreCase)))
+        if (expected is not null && !reference.MatchesContent(expected))
             throw new ChangedCsvInputException();
         return (await read(snapshot).ConfigureAwait(false), reference);
     }
@@ -30,6 +35,26 @@ internal static class CsvInputSnapshot
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         if (await CopyAndHashAsync(file, snapshot, token).ConfigureAwait(false) != revision)
             throw new InvalidDataException("The recording changed. Open the file again.");
+    }
+
+    internal static async Task CopyVerifiedRecordingAsync(IReadOnlyList<string> paths, string revision, FileStream snapshot, CancellationToken token)
+    {
+        for (int i = 0; i < paths.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await CopyVerifiedRecordingAsync(paths[i], revision, snapshot, token).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (i + 1 < paths.Count && ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // A different member can supply the same revision. Discard all bytes from this attempt.
+                snapshot.SetLength(0);
+                snapshot.Position = 0;
+            }
+        }
+        throw new InvalidDataException("No group member has a recording for replay.");
     }
 
     internal static FileStream CreateTemporaryFile()

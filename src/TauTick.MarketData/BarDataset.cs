@@ -38,6 +38,19 @@ public sealed class BarDataset
         Coverage = new BarCoverage(owned[0].StartUtc, owned[^1].EndUtc, hasGaps);
     }
 
+    private BarDataset(BarDataset snapshot, string sourceName)
+    {
+        Instrument = snapshot.Instrument;
+        var source = snapshot.Source;
+        Source = new(source.Provider, source.Dataset, source.Schema, sourceName, source.InstrumentId);
+        _bars = snapshot._bars;
+        Coverage = snapshot.Coverage;
+    }
+
+    /// <summary>Share the immutable bars and coverage when displaying a verified copy under its own filename.</summary>
+    public BarDataset WithSourceName(string sourceName) =>
+        Source.SourceName == sourceName ? this : new(this, sourceName);
+
     public InstrumentIdentity Instrument { get; }
     public DataSourceIdentity Source { get; }
     public IReadOnlyList<Bar> Bars => _bars;

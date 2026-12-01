@@ -2,6 +2,27 @@ namespace TauTick.Adapters.Databento.Tests;
 
 public sealed class FuturesContractTests
 {
+    [Fact]
+    public void MissingYearOnlyRequiresAShortOutrightAndReadableDefinitions()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            string input = Path.Combine(dir.FullName, "invented.mbo.dbn.zst");
+            bool MissingYear(string symbol)
+            {
+                FuturesContract.Resolve(new(symbol, 7), input, null, TestContext.Current.CancellationToken, null, out var missing);
+                return missing;
+            }
+            Assert.True(MissingYear("ESZ6"));
+            Assert.False(MissingYear("ESZ2026"));
+            Assert.False(MissingYear("ESZ6-NQZ6"));
+            File.WriteAllBytes(Path.Combine(dir.FullName, "truncated.definition.dbn.zst"), [0x28, 0xb5, 0x2f]);
+            Assert.False(MissingYear("ESZ6"));
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Theory]
     [InlineData("match.definition.dbn.zst", "conflict.definition.dbn.zst")]
     [InlineData("match.definition.DBN.ZST", "conflict.definition.dbn.zst")]

@@ -86,25 +86,55 @@ Configure each MBO chart's instrument and timeframe independently. In **Replay**
 pauses an active replay without resetting its position. A join adopts the group's exact
 UTC selection and completed-event boundary; it never changes the chart's instrument.
 An accepted join discards that chart's unfinished range pick. Rejected joins retain it.
-Only the same verified recording revision and resolved contract are compatible.
-Identical bytes at different local paths are accepted; CSV and unresolved identities
-receive a reason instead of becoming members.
+For a resolved contract, both charts must match the verified recording revision
+and contract. For a short outright symbol such as `ESZ6` whose only missing
+detail is the contract year, **Create group** offers **Sync same recording**.
+Confirm on the first chart, then select the group labeled **same recording** on
+the second. The group checks the recording fingerprint, source instrument ID and
+symbol. Both charts continue to show the unresolved year. Conflicting or
+unreadable definitions prevent this option.
+Identical bytes at different local paths are accepted. When preparing replay, the
+group can use any current member's copy that verifies against the accepted revision.
+Each chart and its studies receive the shared bars with that chart's own source filename.
+CSV and incompatible inputs receive a reason when joining fails.
+If saved groups have the same name, the membership selector and transport labels
+add a numeric suffix to distinguish them. Saved names and memberships are preserved.
 
 The named group shares Play, Pause, Stop, **Step event**, **Seek UTC**, range selection
 and **Group Overview**. Enter an ISO UTC time inside the displayed half-open interval
 (the exclusive end is also a valid seek destination). Seek reconstructs off the UI
 thread, retains the preceding coherent frame while preparing, and finishes paused.
+An invalid UTC entry shows a prompt beneath the Seek controls. A rejected join
+still shows its reason, and correcting the time clears only the Seek prompt.
 Step publishes exactly one complete event, including quote-only and multi-record events.
-Equal-time events remain distinct. Stop displays the prepared opening state. Overview
+Equal-time events remain distinct. During a Step, including preparation from
+Overview, the transport accepts one enabled follow-up command. That command runs after
+all charts receive the completed event. Commands requested during a chart update
+publish their results after every member has received that update. Accepting
+Step during Play freezes the clock immediately, even while a subscriber is
+handling the playing frame. At the exclusive end of playback, Seek
+remains available and Step is disabled. A failed Seek retains that boundary until
+a new preparation succeeds. If the reader fails during Play, the clock freezes
+with the last completed event and the workspace saves that boundary.
+Step is available only while the interval has another complete event. After the
+final event, Play can resume from a paused clock and advance through the quiet
+remainder of the interval. Stop displays the prepared opening state.
+If a later Seek fails, Stop can still use that opening with the recording offline. Overview
 shows historical data; replay shows only data through its completed event.
-Starting a new group range action or returning to Group Overview cancels obsolete
-range picks on the other members. The initiating chart can finish its two-click
-selection using its own bar boundaries.
+While any member is picking a range, every member can use **Group Overview** to
+cancel the pick. Starting another group range action also cancels the previous
+pick. If a chart requests a range while Stop is being
+delivered, the group finishes publishing Stop, then enters Overview with that
+chart ready for the first click. Both clicks use the initiating chart's bar boundaries.
 
 **Leave group** prepares an independent paused replay at the captured position while
-remaining members keep playing. Replacing a grouped chart's input offers **Change
+remaining members keep playing. If Stop or Seek supersedes Leave, the chart stays
+in the group and its departure progress message clears. Replacing a grouped chart's input offers **Change
 file/instrument and leave replay group**; only a successfully accepted replacement
-leaves. Canceled or failed input reads retain membership. Panning, fitting, price
+leaves. Membership controls wait while that chart chooses or loads an input.
+When the replacement succeeds, chart and study subscribers see the new instrument
+and dataset together, including when the old group disappears from the selector.
+Canceled or failed input reads retain membership. Panning, fitting, price
 scaling, studies and footprint zoom remain local to each chart. A pending group
 preparation must finish or be canceled with Overview before membership changes.
 
@@ -114,8 +144,63 @@ reader, book and clock; its timeframe aggregates are published together. A hidde
 chart may miss paints, but it does not skip market events or drive another clock.
 Workspace version 3 retains group IDs/names, member IDs, verified contract references,
 selection, mode, complete cursor (including record ordering) and quiet-period clock.
-Missing input or invalid group references retain recovery information. Reopening
-never resumes playback automatically. This is setup persistence, not crash recovery.
+An explicitly created same-recording group saves that choice and verifies each
+member again on reopen. Older groups keep their resolved-contract requirement.
+Each save samples a playing group once. Its descriptor and every live member's
+recovery copy carry the same clock and completed event, including across windows.
+If a member's recording is missing on reopen, its saved group and position remain
+recoverable even after the last verified member closes. Restoring a group checks
+each chart's current membership as it attaches, preserving choices made while
+other members are reopening. Attached charts wait for the workspace to collect
+the group's verified inputs before accepting transport or membership commands.
+A chart waiting for saved membership cannot start an independent range pick.
+It keeps its own saved replay setup until the group verifies its input and completed
+boundary. If the group fails verification, a save preserves both the group's
+descriptor and each member's recovery copy. Leaving a failed group can restore
+the member's own verified position as an independent paused replay.
+If the group and member share a rejected setup, Leave preserves it on the independent
+chart. Seek, Play and Step require a verified active interval. Overview remains
+available to discard a rejected interval and select a fresh range.
+Each newly saved recovery copy identifies the group or independent chart it came
+from. A conflicting membership ID leaves the chart in recovery. A returning member
+with matching membership and verified input adopts its group's current range and
+position, even if another group still uses its former range.
+Older version-3 layouts can lack this membership evidence and can contain earlier
+member samples from Play. When a member's copy disagrees with its referenced group
+and matches another compatible group's mode, UTC range, exact cursor and clock,
+the chart retains the conflicting setup for explicit recovery.
+When the two saved setups differ, restore checks the member's mode, interval,
+event and clock against its verified input before adopting the group's setup.
+A restored group keeps its name and saved position available from the first
+attachment. Uppercase and lowercase hexadecimal digits identify the same recording
+digest. A chart whose input conflicts with its saved group shows the reason.
+**Clear saved replay** discards that chart's saved replay and shows its verified
+historical data, including candles from a CSV input. Selecting a fresh independent
+range on an MBO chart also releases the saved reference and clears its warning.
+An unreadable saved input, membership, replay position or group descriptor is isolated
+from the window layout and other groups. Saving retains the unreadable JSON for
+recovery. Clearing replay preserves a damaged input reference until a replacement
+loads successfully. An unreadable input contract year is retained with the original
+file reference. A damaged group collection also leaves independent charts usable.
+Saving preserves the original collection while its memberships await recovery,
+including when new groups are created. A group reference may omit its display symbol
+when the recording revision, source instrument ID and full contract identity match.
+Reopening verifies a chart's saved source instrument ID even if the symbol is absent.
+If the membership ID is unreadable, empty, unknown, missing from a version-3
+chart or incompatible with its verified input, the workspace keeps the chart's saved
+setup and unmatched group descriptors for recovery. An explicit null membership
+identifies an independent chart when it agrees with the saved recovery copy.
+A chart with a missing or unreadable version-3 replay setup keeps its data hidden
+until explicit recovery, including when its group and peers reopen successfully.
+Layouts predating version 3 can omit both fields and reopen independently.
+A group with a failed replay rejects joins until it recovers or returns to Overview.
+The joining chart keeps its current group and cursor. If a saved Overview interval
+is invalid, Group Overview discards it and clears the restore warning. Charts and studies receive their first
+replay data after the saved boundary has been verified. A saved cursor ahead of its
+clock produces a recovery error. The saved setup distinguishes an explicit null
+cursor before the first event from a missing cursor field. A missing cursor or
+mode, or an Overview with a saved cursor or clock, withholds historical data
+until explicit recovery. Reopened replays start paused.
 
 ## Ownership, commands and close policy
 
@@ -168,7 +253,9 @@ restored geometry is clamped to available screen work areas.
 Compatible version 1 files migrate on load: former workspace pages become content
 tabs in the corresponding window, and separately floating chart layouts become
 content tabs in ordinary windows. Chart identities, settings, references and
-internal layouts are retained. The source file is unchanged until save. Saves use
+internal layouts are retained. A damaged version-1 chart input or contract year
+stays available for recovery while the other charts migrate and reopen.
+The source file is unchanged until save. Saves use
 a same-directory temporary file and atomic replacement; the prior file becomes
 `.backup`. Corrupt/unsupported layouts retain their source and produce a recoverable
 explanation; a named load failure keeps the current arrangement.

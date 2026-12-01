@@ -14,6 +14,14 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
     IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, RecordedDay? Day, ChartTimeframe Timeframe = ChartTimeframe.M5)
 {
     internal (string Previous, string Overview)? LegacyBinding { get; private init; }
+    internal bool MissingContractYearOnly { get; private init; }
+
+    internal string? ReplayContractMismatch(bool sameRecordingOnly)
+    {
+        if (sameRecordingOnly)
+            return MissingContractYearOnly ? null : "Same-recording sync requires an outright with only its contract year unresolved.";
+        return Instrument.ContractMonth is null ? "Resolve the contract month before joining a replay group." : null;
+    }
 
     private string IdentitySummary => FormattableString.Invariant(
         $"{Instrument.Symbol} · ID {Source.InstrumentId} · {(Instrument.ContractMonth is { } maturity ? maturity.ToString("yyyy-MM") : "contract year unresolved")} · {Timeframe}\n{FormatCoverage(CoverageStart, ExclusiveEnd, LastIndexedRecord)}\n{Source.Provider} · {Source.Schema} · {Source.SourceName}");
@@ -73,9 +81,13 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
                 uint.Parse(data.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture))).ToArray();
         }
         RecordedContract? selected;
-        if (expected?.Symbol is { } saved)
-            selected = contracts.SingleOrDefault(c => c.Symbol == saved && c.Id == expected.InstrumentId)
-                ?? throw new InvalidDataException("The saved contract is unavailable.");
+        if (expected is { Symbol: not null } or { InstrumentId: not null })
+        {
+            var matches = contracts.Where(c => c.Id == expected.InstrumentId &&
+                (expected.Symbol is null || c.Symbol == expected.Symbol)).ToArray();
+            if (matches.Length != 1) throw new InvalidDataException("The saved contract could not be verified against this recording.");
+            selected = matches[0];
+        }
         else if (contracts.Length == 1) selected = contracts[0];
         else if (contracts.Length == 0) throw new InvalidDataException("No mapped contracts in this recording.");
         else selected = await Dispatcher.UIThread.InvokeAsync(() => choose(contracts));
@@ -90,13 +102,14 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         ChartTimeRange extent;
         DataSourceIdentity source;
         string? legacy = null;
+        bool missingContractYearOnly = false;
         if (mbo)
         {
             var cache = new RecordedDayCache(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "TauTick", "RecordedDays"));
             var (recording, _) = await cache.OpenRecordingAsync(input, selected.Symbol, stop, selected.Id).ConfigureAwait(false);
             identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
-                FuturesContract.RecordingWindow(first, end, recording));
+                FuturesContract.RecordingWindow(first, end, recording), out missingContractYearOnly);
             day = recording.Day;
             from = DbnTime.ToInstant(first);
             exclusiveEnd = end is { } until ? DbnTime.ToInstant(until) : null;
@@ -132,6 +145,7 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         }
         return new(identity, source, extent, from, exclusiveEnd, lastIndexedRecord, bars, overview, day)
         {
+            MissingContractYearOnly = missingContractYearOnly,
             LegacyBinding = legacy is null ? null : (legacy, ChartStudies.Fingerprint(overview!, stop))
         };
     }

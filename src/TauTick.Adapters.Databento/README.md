@@ -34,6 +34,10 @@ if (result is BarReadResult.Success accepted)
 
 The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Conflicting matching years leave the decade unresolved. The recording date and the contract month are independent.
 
+The local contract resolver also reports when a short outright has only its year
+missing. Desktop uses this distinction for explicit same-recording replay groups.
+Conflicting applicable maturities and unreadable definition files do not qualify.
+
 ### Price increments
 
 The stream-only CSV reader sets a 0.25-point fallback for the outright roots ES

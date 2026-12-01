@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using System.Text.Json.Serialization;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop.Workspace;
@@ -9,127 +10,302 @@ internal sealed class ReplayOwner : IDisposable
     private readonly HashSet<ChartDocument> members = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private ChartReplay? worker, pending;
+    private Action? followUp;
+    private bool delivering, followUpPosted;
     private IReadOnlyDictionary<ChartTimeframe, ReplayFrame>? stoppedFrames;
     private int generation;
     private ReplaySetup? recovery;
+    private Dictionary<ChartDocument, ReplaySetup?>? memberRecovery;
+    private string? preparationError;
+    internal string? RestoreError => recovery is null ? null : preparationError;
     private readonly Dictionary<ChartDocument, ChartReplay> departures = [];
+    internal const string DepartureNotice = "Preparing independent paused replay…";
+    internal bool IsPreparingDeparture(ChartDocument chart) => departures.ContainsKey(chart);
     internal Guid? GroupId { get; set; }
+    internal bool SameRecordingOnly { get; set; }
     internal string Name { get; set; } = "Independent";
     internal RecordedInterval? Selection { get; private set; }
     internal WorkspaceSource Source { get; }
-    internal string Path { get; }
+    private CsvInputReference Input { get; }
     internal IReadOnlyCollection<ChartDocument> Members => members;
     internal bool Preparing => pending is not null;
+    internal bool Stepping { get; private set; }
+    // The setup is already visible to members while the workspace collects their verified paths.
+    private bool AwaitingRestore => recovery is not null && pending is null && preparationError is null;
+    internal bool TransportAvailable => !IsDisposed && !AwaitingRestore && followUp is null;
+    internal bool Busy => AwaitingRestore || Preparing || Stepping || followUp is not null;
+    private PlaybackState? PresentedState => members.FirstOrDefault()?.Frame?.State;
+    private IReadOnlyDictionary<ChartTimeframe, ReplayFrame>? Opening => worker?.PreparedAll ?? stoppedFrames;
+    internal bool CanSeek => TransportAvailable && Selection is not null;
+    internal bool CanPlay => CanSeek && !Preparing && PresentedState != PlaybackState.Playing;
+    internal bool CanPause => TransportAvailable && PresentedState == PlaybackState.Playing;
+    internal bool CanStop => CanSeek && PresentedState != PlaybackState.Stopped && Opening is not null;
+    internal bool CanStep => CanSeek && !Busy && (worker?.CanStep ?? Selection!.BeforeRecord < Selection.ThroughRecord);
+    private bool HasRangePick => members.Any(m => m.Picking != RangePick.None);
+    internal bool CanOverview => TransportAvailable && (PresentedState is not null || RestoreError is not null || HasRangePick);
     internal bool IsDisposed { get; private set; }
-    internal event Action<ReplayOwner>? Disposed;
-    internal ReplayOwner(ChartDocument chart)
+    internal event Action<ReplayOwner>? Disposing;
+    internal ReplayOwner(ChartDocument chart, ReplaySetup? saved = null)
     {
-        Source = chart.Source!; Path = chart.Session.InputReference!.Path;
+        Source = chart.Source!;
+        Input = chart.Session.InputReference!;
+        recovery = saved;
         timer.Tick += (_, _) => Refresh();
     }
     internal void Attach(ChartDocument chart)
     {
         if (chart.Replay == this) return;
-        chart.Replay?.Detach(chart);
-        members.Add(chart); chart.Replay = this;
-        Refresh();
+        var previous = chart.Replay;
+        previous?.RemoveMember(chart);
+        members.Add(chart);
+        chart.Replay = this;
+        if (AwaitingRestore && GroupId.HasValue)
+            (memberRecovery ??= [])[chart] = chart.UnresolvedReplay;
+        chart.ClearReplayReference();
+        try
+        {
+            Refresh();
+            if (chart.Replay == this) chart.ReplayGroupsChanged();
+        }
+        finally
+        {
+            // Removing the old group from the catalog notifies charts synchronously.
+            if (previous?.members.Count == 0) previous.Dispose();
+            else previous?.NotifyRemainingTransport();
+        }
     }
     internal void Detach(ChartDocument chart)
     {
-        if (departures.Remove(chart, out var departure)) departure.Dispose();
-        members.Remove(chart); chart.Replay = null;
+        RemoveMember(chart);
+        chart.Replay = null;
         if (members.Count == 0) Dispose();
+        else NotifyRemainingTransport();
     }
-    internal string? Compatibility(ChartDocument chart)
+    private void RemoveMember(ChartDocument chart)
+    {
+        memberRecovery?.Remove(chart);
+        if (departures.Remove(chart, out var departure)) departure.Dispose();
+        members.Remove(chart);
+    }
+    private void NotifyRemainingTransport()
+    {
+        foreach (var member in members.ToArray()) member.NotifyTransportAvailability();
+    }
+    internal string? Compatibility(ChartDocument chart, bool creatingRecordingGroup = false)
+    {
+        var mismatch = InputMismatch(chart, SameRecordingOnly || creatingRecordingGroup);
+        if (mismatch is not null) return mismatch;
+        if (GroupId.HasValue && members.Count == 0) return "This replay group is no longer available.";
+        if (Busy || chart.Replay?.Busy == true) return "Wait for the replay command to finish before changing membership.";
+        if (preparationError is not null || worker?.Snapshot().State == PlaybackState.Failed)
+            return "The destination replay failed. Recover its position or return it to Overview before joining.";
+        return null;
+    }
+    internal string? InputMismatch(ChartDocument chart, bool sameRecordingOnly)
     {
         if (IsDisposed) return "This replay group is no longer available.";
         if (chart.Source?.Day is not { } day) return "Replay groups require an MBO recording.";
-        if (day.Revision != Source.Day!.Revision) return "The recording revision differs from this group.";
-        if (chart.Source.Instrument.ContractMonth is null || Source.Instrument.ContractMonth is null)
-            return "Resolve the contract month before joining a replay group.";
+        if (day.Revision != Source.Day!.Revision || chart.Session.InputReference is not { } input || !Input.MatchesContent(input))
+            return "The recording revision differs from this group.";
+        if ((chart.Source.ReplayContractMismatch(sameRecordingOnly) ?? Source.ReplayContractMismatch(sameRecordingOnly)) is { } reason)
+            return reason;
         if (chart.Source.Instrument != Source.Instrument || day.InstrumentId != Source.Day.InstrumentId ||
             chart.Source.Source.Provider != Source.Source.Provider || chart.Source.Source.Dataset != Source.Source.Dataset)
             return "The selected source instrument or contract differs from this group.";
-        if (Preparing) return "The group is preparing; wait for its completed position before joining.";
         return null;
     }
-    internal void SetSelection(RecordedInterval? range) { recovery = null; Overview(); Selection = range; Refresh(); }
-    internal void Overview()
+    internal void SetSelection(RecordedInterval? range, ChartDocument? initiator = null,
+        RangePick pick = RangePick.None, RecordedInterval? previous = null, Action? afterSelection = null)
+    {
+        Submit(() =>
+        {
+            if (initiator is not null && initiator.Replay != this) return;
+            bool readinessChanged = RestoreError is not null || HasRangePick || pick != RangePick.None;
+            ResetReplay();
+            Selection = range;
+            Refresh(updatePick: member => member == initiator
+                ? member.SetRangePick(pick, previous) : member.SetRangePick(RangePick.None), readinessChanged: readinessChanged);
+            if (initiator?.Replay == this) afterSelection?.Invoke();
+        });
+    }
+    internal void Overview() => SetSelection(Selection);
+    private void ResetReplay()
+    {
+        RetireWorkers();
+        FinishRecovery();
+        preparationError = null;
+        stoppedFrames = null;
+    }
+    private void FinishRecovery()
     {
         recovery = null;
-        foreach (var departure in departures.Values) departure.Dispose();
-        departures.Clear();
-        generation++; pending?.Dispose(); pending = null; worker?.Dispose(); worker = null; stoppedFrames = null; timer.Stop();
-        foreach (var member in members.ToArray())
-        {
-            member.FinishRangePick();
-            member.ReceiveReplay(Selection, null);
-        }
+        memberRecovery = null;
     }
-    internal void Refresh()
+    internal void Refresh(bool deliveringStep = false, Func<ChartDocument, bool>? updatePick = null, bool readinessChanged = false)
     {
         var frames = worker?.SnapshotAll() ?? stoppedFrames;
-        foreach (var member in members.ToArray())
+        timer.IsEnabled = !Preparing && !Stepping && preparationError is null && frames?.Values.First().State == PlaybackState.Playing;
+        // Install the whole group boundary before a chart or study can observe it.
+        var changes = new List<(ChartDocument Member, bool DatasetChanged)>(members.Count);
+        foreach (var member in members)
         {
-            var frame = frames?.GetValueOrDefault(member.Source!.Timeframe);
-            if (Preparing) frame = (frame ?? member.Frame ?? new ReplayFrame(PlaybackState.Preparing,
-                Selection!.StartUtc, null, DepthStatus.MissingInitialization, null, null, null)) with { State = PlaybackState.Preparing };
-            member.ReceiveReplay(Selection, frame);
+            var frame = Stepping && !deliveringStep && !Preparing && preparationError is null && member.Frame is { } previous
+                ? previous with { State = PlaybackState.Stepping, Error = null }
+                : frames?.GetValueOrDefault(member.Source!.Timeframe);
+            if (frame is null && recovery is { } saved) frame = saved.PendingFrame();
+            if (Preparing || preparationError is not null && (Selection is not null || frame is not null))
+            {
+                frame ??= ReplayFrame.PreparingAt(Selection!.StartUtc);
+                frame = frame with { State = Preparing ? PlaybackState.Preparing : PlaybackState.Failed, Error = preparationError };
+            }
+            bool pickChanged = updatePick?.Invoke(member) == true;
+            if (member.ApplyReplay(Selection, frame, out bool datasetChanged) || pickChanged || readinessChanged)
+                changes.Add((member, datasetChanged));
+        }
+        if (changes.Count > 0) Deliver(() =>
+        {
+            foreach (var (member, datasetChanged) in changes)
+                if (datasetChanged && member.Replay == this) member.StageReplayStudies();
+            foreach (var (member, datasetChanged) in changes)
+                if (member.Replay == this) member.NotifyReplay(datasetChanged);
+        });
+    }
+    private void UseWorker(ChartReplay candidate)
+    {
+        worker?.Dispose();
+        worker = candidate;
+        worker.FrameAvailable += FrameAvailable;
+    }
+    private void FrameAvailable(ChartReplay sender) => Dispatcher.UIThread.Post(() =>
+    {
+        if (worker == sender && !Preparing && preparationError is null) Refresh();
+    });
+    private void NotifyTransportChanged()
+    {
+        foreach (var member in members.ToArray()) member.ReplayGroupsChanged();
+    }
+    // Chart and study subscribers can issue another transport command synchronously.
+    // One command may wait until all members have observed the current boundary.
+    private void Submit(Action command)
+    {
+        if (!TransportAvailable) return;
+        if (Stepping || delivering)
+        {
+            followUp = command;
+            NotifyRemainingTransport();
+        }
+        else Deliver(command);
+    }
+    private void Deliver(Action action)
+    {
+        if (delivering) { action(); return; }
+        delivering = true;
+        try { action(); }
+        finally
+        {
+            delivering = false;
+            if (!Stepping && followUp is not null && !followUpPosted)
+            {
+                followUpPosted = true;
+                Dispatcher.UIThread.Post(RunFollowUp);
+            }
         }
     }
-    internal void Pause() { worker?.Pause(); Refresh(); }
+    private void RunFollowUp()
+    {
+        followUpPosted = false;
+        if (delivering || Stepping || IsDisposed || followUp is not { } next) return;
+        followUp = null;
+        Deliver(() => { next(); NotifyTransportChanged(); });
+    }
+    internal void Pause()
+    {
+        if (CanPause && worker?.Pause() == true) Submit(() => Refresh());
+    }
     internal void Play()
     {
-        if (Preparing || Selection is null) return;
-        if (worker?.Snapshot().State is PlaybackState.Paused or PlaybackState.Stopped && !worker.Completion.IsCompleted) { timer.Start(); worker.Resume(); }
-        else _ = Prepare(true);
-        Refresh();
+        if (CanPlay) Submit(() =>
+        {
+            preparationError = null;
+            if (worker?.Snapshot().State == PlaybackState.Paused && !worker.Completion.IsCompleted) worker.Resume();
+            else _ = Prepare(true);
+            Refresh();
+        });
     }
     internal void Step()
     {
-        foreach (var member in members) member.FinishRangePick();
-        if (Preparing || Selection is null) return;
-        if (worker is null) _ = PrepareThenStep();
-        else { timer.Start(); worker.Step(); Refresh(); }
+        // Freeze continuous playback at acceptance, even when a subscriber delays delivery.
+        if (CanStep && worker?.TryPauseForStep() != false) Submit(() => _ = StepOnce());
     }
-    private async Task PrepareThenStep() { if (await Prepare(false)) { worker?.Step(); Refresh(); } }
+    private async Task StepOnce()
+    {
+        Stepping = true;
+        try
+        {
+            preparationError = null;
+            if (worker is null && !await PrepareCore(false)) return;
+            if (worker?.RequestStep() is { } completion)
+            {
+                Refresh(updatePick: member => member.SetRangePick(RangePick.None));
+                await completion.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            }
+            if (!IsDisposed) Refresh(deliveringStep: true);
+        }
+        finally
+        {
+            Stepping = false;
+            if (!IsDisposed) Deliver(NotifyTransportChanged);
+        }
+    }
     internal void Stop()
     {
-        if (Selection is null) return;
-        var opening = worker?.PreparedAll;
-        if (opening is null) { _ = Prepare(false, Selection.StartUtc, Selection.BeforeRecord, stopped: true); return; }
-        Overview(); stoppedFrames = opening; Refresh();
+        if (CanStop && Opening is { } opening) Submit(() =>
+        {
+            ResetReplay();
+            stoppedFrames = opening;
+            Refresh(updatePick: member => member.SetRangePick(RangePick.None));
+        });
     }
-    internal void Seek(DateTimeOffset clock) { if (Selection is { } range && clock >= range.StartUtc && clock <= range.EndUtc) _ = Prepare(false, clock); }
-    internal async Task<bool> Prepare(bool play, DateTimeOffset? clock = null, long? record = null, bool stopped = false)
+    internal void Seek(DateTimeOffset clock)
+    {
+        if (CanSeek && Selection is { } range && clock >= range.StartUtc && clock <= range.EndUtc)
+            Submit(() => _ = Prepare(false, clock));
+    }
+    internal Task<bool> Prepare(bool play, DateTimeOffset? clock = null, long? record = null,
+        ReplaySetup? restoring = null) => Stepping ? Task.FromResult(false) : PrepareCore(play, clock, record, restoring);
+    private async Task<bool> PrepareCore(bool play, DateTimeOffset? clock = null, long? record = null,
+        ReplaySetup? restoring = null)
     {
         if (IsDisposed || Selection is null) return false;
-        foreach (var member in members) member.FinishRangePick();
-        Pause();
+        worker?.Pause();
         int version = ++generation;
+        CancelDepartures();
         pending?.Dispose();
-        var candidate = pending = new ChartReplay(Source, Path, Selection, autoPlay: false, seek: clock, exactRecord: record);
-        Refresh();
+        preparationError = null;
+        var paths = members.Select(member => member.Session.InputReference!.Path).Distinct().ToArray();
+        var candidate = pending = new ChartReplay(Source, paths, Selection, autoPlay: false, seek: clock, exactRecord: record);
+        Refresh(updatePick: member => member.SetRangePick(RangePick.None));
         try
         {
             await candidate.Ready;
             if (IsDisposed || generation != version) { candidate.Dispose(); return false; }
-            recovery = null;
-            pending = null; worker?.Dispose(); worker = candidate; stoppedFrames = null;
-            if (stopped) worker.MarkStopped();
-            if (play) worker.Resume();
-            timer.Start(); Refresh();
-
+            if (restoring is not null && candidate.Snapshot().Cursor != restoring.Cursor)
+                throw new InvalidDataException("Saved cursor metadata differs from the verified recording; setup retained.");
+            FinishRecovery();
+            pending = null;
+            stoppedFrames = null;
+            UseWorker(candidate);
+            if (play) candidate.Resume();
+            Refresh();
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             candidate.Dispose();
             if (IsDisposed || generation != version) return false;
             pending = null;
-            foreach (var member in members) member.ReceiveReplay(Selection,
-                (member.Frame ?? candidate.Snapshot()) with { State = PlaybackState.Failed, Error = candidate.Snapshot().Error ?? "Replay preparation was canceled." });
-            timer.Stop();
+            preparationError = ex is InvalidDataException ? ex.Message : candidate.Snapshot().Error ?? "Replay preparation was canceled.";
+            Refresh();
             return false;
         }
     }
@@ -140,69 +316,68 @@ internal sealed class ReplayOwner : IDisposable
         var frame = worker?.Snapshot() ?? stoppedFrames?.Values.First();
         return new(Selection, frame is not null, frame?.Cursor, frame?.Clock);
     }
-    internal async Task Restore(ReplaySetup setup)
+    internal ReplayGroupState CaptureGroup() => new(GroupId!.Value, Name,
+        members.FirstOrDefault()?.Session.InputReference ?? Input, Source.Instrument, Capture()) { SameRecordingOnly = SameRecordingOnly };
+    internal ReplaySetup? CaptureMember(ChartDocument member, ReplaySetup shared) =>
+        memberRecovery is not null && memberRecovery.TryGetValue(member, out var saved) ? saved : shared;
+    internal async Task Restore()
     {
-        recovery = setup;
-        Selection = setup.Selection;
-        if (Selection is { } saved)
+        if (IsDisposed || !AwaitingRestore || recovery is not { } setup) return;
+        try { Selection = setup.VerifySelection(Source.Day!); }
+        catch (InvalidDataException ex)
         {
-            try
-            {
-                var expected = Source.Day!.SelectRange(saved.StartUtc, saved.EndUtc);
-                if (saved != expected || setup.Clock is { } clock && (clock.Offset != TimeSpan.Zero || clock < saved.StartUtc || clock > saved.EndUtc))
-                    throw new InvalidDataException();
-            }
-            catch (Exception)
-            {
-                foreach (var member in members) member.ReplayNotice("Invalid saved replay interval or position; saved setup retained for recovery.");
-                return;
-            }
+            preparationError = ex.Message;
+            Refresh(readinessChanged: true);
+            return;
         }
-        if (setup.Replaying && Selection is not null)
-        {
-            if (await Prepare(false, setup.Clock, setup.Cursor?.Record ?? Selection.BeforeRecord)
-                && worker!.Snapshot().Cursor != setup.Cursor)
-            {
-                recovery = setup;
-                worker.Dispose(); worker = null; timer.Stop();
-                foreach (var member in members) member.ReceiveReplay(Selection, member.Frame! with
-                    { State = PlaybackState.Failed, Error = "Saved cursor metadata differs from the verified recording; setup retained." });
-            }
-        }
-        else Refresh();
+        if (setup.Replaying)
+            await Prepare(false, setup.Clock, setup.Cursor?.Record ?? Selection!.BeforeRecord, restoring: setup);
+        else { FinishRecovery(); Refresh(readinessChanged: true); }
     }
     internal async Task Leave(ChartDocument chart)
     {
-        if (!members.Contains(chart) || Preparing) { chart.ReplayNotice("Wait for replay preparation before leaving."); return; }
-        var setup = Capture();
-        var independent = new ReplayOwner(chart) { Selection = Selection };
-        // Prepare without changing membership or pausing remaining members.
-        if (setup.Replaying)
+        if (!members.Contains(chart) || Busy) { chart.ReplayNotice("Wait for the replay command to finish before leaving."); return; }
+        var setup = CaptureMember(chart, Capture());
+        var independent = new ReplayOwner(chart);
+        if (recovery is not null && setup?.SameSavedSetup(recovery) == true)
         {
-            var candidate = new ChartReplay(chart.Source!, chart.Session.InputReference!.Path, Selection!,
-                autoPlay: false, seek: setup.Clock, exactRecord: setup.Cursor?.Record ?? Selection!.BeforeRecord);
+            // Only the group's verified interval can enable transport. Keep the failed setup for recovery.
+            independent.Selection = Selection;
+            independent.recovery = recovery;
+            independent.preparationError = preparationError;
+            independent.Attach(chart);
+            return;
+        }
+        try { independent.Selection = setup?.VerifySelection(chart.Source!.Day!); }
+        catch (InvalidDataException ex) { independent.Dispose(); chart.ReplayNotice(ex.Message); return; }
+        // Prepare without changing membership or pausing remaining members.
+        if (setup is { Replaying: true } && independent.Selection is { } range)
+        {
+            var candidate = new ChartReplay(chart.Source!, chart.Session.InputReference!.Path, range,
+                autoPlay: false, seek: setup.Clock, exactRecord: setup.Cursor?.Record ?? range.BeforeRecord);
             if (departures.Remove(chart, out var prior)) prior.Dispose();
             departures.Add(chart, candidate);
-            chart.ReplayNotice("Preparing independent paused replay…");
             int version = generation;
+            chart.ReplayNotice(null);
             bool IsCurrentDeparture() => !IsDisposed && !chart.IsClosed && chart.Replay == this
                 && generation == version && departures.TryGetValue(chart, out var current) && ReferenceEquals(current, candidate);
             try
             {
                 await candidate.Ready;
                 if (!IsCurrentDeparture()) { candidate.Dispose(); independent.Dispose(); return; }
+                if (candidate.Snapshot().Cursor != setup.Cursor)
+                    throw new InvalidDataException("The saved member cursor differs from the verified recording.");
                 // Transfer the prepared worker rather than reconstructing it again.
                 departures.Remove(chart);
-                independent.worker = candidate;
+                independent.UseWorker(candidate);
                 independent.Attach(chart);
-                independent.timer.Start(); independent.Refresh();
-                chart.ReplayNotice(null);
             }
             catch (Exception)
             {
                 bool current = IsCurrentDeparture();
                 candidate.Dispose(); independent.Dispose();
-                if (current) chart.ReplayNotice("Could not prepare independent replay; membership retained.");
+                if (current && chart.Notice == DepartureNotice)
+                    chart.ReplayNotice("Could not prepare independent replay; membership retained.");
             }
             finally
             {
@@ -215,11 +390,60 @@ internal sealed class ReplayOwner : IDisposable
     public void Dispose()
     {
         if (IsDisposed) return;
+        IsDisposed = true;
+        followUp = null;
+        Disposing?.Invoke(this);
+        Disposing = null;
+        RetireWorkers();
+    }
+    private void CancelDepartures()
+    {
         foreach (var departure in departures.Values) departure.Dispose();
         departures.Clear();
-        IsDisposed = true; generation++; timer.Stop(); pending?.Dispose(); worker?.Dispose(); pending = worker = null;
-        Disposed?.Invoke(this); Disposed = null;
+    }
+    private void RetireWorkers()
+    {
+        CancelDepartures();
+        generation++;
+        timer.Stop();
+        pending?.Dispose();
+        worker?.Dispose();
+        pending = worker = null;
     }
 }
-internal sealed record ReplaySetup(RecordedInterval? Selection, bool Replaying, ReplayPosition? Cursor, DateTimeOffset? Clock);
-internal sealed record ReplayGroupState(Guid Id, string Name, CsvInputReference Input, InstrumentIdentity Instrument, ReplaySetup Setup);
+internal sealed record ReplaySetup(RecordedInterval? Selection, [property: JsonRequired] bool Replaying,
+    [property: JsonRequired] ReplayPosition? Cursor, DateTimeOffset? Clock)
+{
+    internal bool RequiresReplayBoundary => Replaying || Cursor.HasValue || Clock.HasValue;
+    // DateTimeOffset equality compares instants. A saved replay also requires the original UTC offsets.
+    internal bool SameSavedSetup(ReplaySetup other) => this == other && Clock?.Offset == other.Clock?.Offset &&
+        Selection?.StartUtc.Offset == other.Selection?.StartUtc.Offset && Selection?.EndUtc.Offset == other.Selection?.EndUtc.Offset;
+    internal bool SameBoundary(ReplaySetup other) => Replaying == other.Replaying &&
+        Selection?.StartUtc == other.Selection?.StartUtc && Selection?.EndUtc == other.Selection?.EndUtc &&
+        Cursor == other.Cursor && Clock == other.Clock;
+    internal ReplayFrame PendingFrame() => ReplayFrame.PreparingAt(Selection?.StartUtc ?? Clock ?? DateTimeOffset.UnixEpoch);
+    internal RecordedInterval? VerifySelection(RecordedDay day)
+    {
+        if (!Replaying && RequiresReplayBoundary)
+            throw new InvalidDataException("Saved Overview contains a replay position. Return to Overview to discard the saved position.");
+        if (Replaying && (Selection is null || Clock is null))
+            throw new InvalidDataException("Saved replay is missing its interval or clock; setup retained for recovery.");
+        if (Selection is not { } saved) return null;
+        const string invalid = "Invalid saved replay interval or position; saved setup retained for recovery.";
+        RecordedInterval expected;
+        try { expected = day.SelectRange(saved.StartUtc, saved.EndUtc); }
+        catch (ArgumentOutOfRangeException ex) { throw new InvalidDataException(invalid, ex); }
+        if (!string.Equals(saved.Revision, expected.Revision, StringComparison.OrdinalIgnoreCase) ||
+            saved with { Revision = expected.Revision } != expected ||
+            Clock is { } clock && (clock.Offset != TimeSpan.Zero || clock < saved.StartUtc || clock > saved.EndUtc) ||
+            Replaying && ((Cursor?.Record ?? 0) < saved.BeforeRecord || (Cursor?.Record ?? 0) > saved.ThroughRecord ||
+                Cursor is { Record: <= 0 }))
+            throw new InvalidDataException(invalid);
+        return expected;
+    }
+}
+internal sealed record ReplayGroupState(Guid Id, string Name, CsvInputReference Input, InstrumentIdentity Instrument, ReplaySetup Setup)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SameRecordingOnly { get; init; }
+}

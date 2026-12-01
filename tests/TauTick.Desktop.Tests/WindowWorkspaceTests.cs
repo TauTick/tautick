@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -340,6 +341,54 @@ public sealed partial class WorkspaceTests
             Assert.Equal(2, owner.Windows.Count); Assert.Single(owner.Charts);
             Assert.Empty(owner.Windows[0].Tabs[0].Charts); Assert.Equal(chart.Id, owner.ActiveChart!.Id);
             await store.SaveAsync(owner.Capture()); Assert.Equal(json, await File.ReadAllTextAsync(store.Path + ".backup"));
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("digest")]
+    [InlineData("contract year")]
+    public async Task LegacyMigrationIsolatesAndPreservesAnUnreadableChartInput(string damage)
+    {
+        using var temp = new TempInput(Csv);
+        var owner = new WorkspaceController(picker: new PathPicker(temp.File));
+        try
+        {
+            var first = owner.InitialChart;
+            first.ContractYearText = "2025";
+            await first.Session.OpenAsync();
+            var healthy = owner.AddChart(picker: new PathPicker(temp.File));
+            healthy.ContractYearText = "2025";
+            await healthy.Session.OpenAsync();
+            var candles = healthy.Dataset!.Bars.ToArray();
+            var tab = owner.Capture().Windows.Single().Tabs.Single();
+            var shell = new LayoutNode("root", null, null, false, 0,
+                [new("tabs", null, null, false, 0, [new("view", tab.Id, null, false, -1, [])])]);
+            var json = JsonSerializer.SerializeToNode(new LegacyWorkspaceState(1, new(shell, [], tab.Id), [tab], null, healthy.Id))!;
+            var damaged = json["Workspaces"]![0]!["Charts"]!.AsArray().Single(c => (Guid)c!["Id"]! == first.Id)!;
+            if (damage == "digest") damaged["Input"]!["Sha256"] = "bad";
+            else damaged["InputContractYear"] = "bad";
+            var original = json.ToJsonString();
+            var store = new WorkspaceStore(Path.Combine(temp.Directory, "legacy.json"));
+            await File.WriteAllTextAsync(store.Path, original);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var (state, notice) = await store.LoadAsync();
+                Assert.NotNull(state);
+                if (pass == 0) Assert.Contains("migrated", notice);
+                await owner.RestoreAsync(state);
+                var recovered = owner.Charts.OfType<ChartDocument>().Single(c => c.Id == healthy.Id);
+                Assert.Equal(candles, recovered.Dataset!.Bars.ToArray());
+                var affected = owner.Charts.OfType<ChartDocument>().Single(c => c.Id == first.Id);
+                Assert.Null(affected.Dataset);
+                Assert.Equal(ChartDocument.InputRecoveryNotice, affected.Notice);
+                await store.SaveAsync(owner.Capture());
+                if (pass == 0) Assert.Equal(original, await File.ReadAllTextAsync(store.Path + ".backup"));
+                var saved = JsonNode.Parse(await File.ReadAllTextAsync(store.Path))!;
+                var chart = saved["Windows"]![0]!["Tabs"]![0]!["Charts"]!.AsArray().Single(c => (Guid)c!["Id"]! == first.Id)!;
+                Assert.True(JsonNode.DeepEquals(damaged["Input"], chart["Input"]));
+                Assert.True(JsonNode.DeepEquals(damaged["InputContractYear"], chart["InputContractYear"]));
+            }
         }
         finally { owner.Close(); }
     }
