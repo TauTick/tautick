@@ -62,7 +62,7 @@ public sealed class InspectorTests
         {
             using (var fixture = InspectorSource.Fixture.OpenStream())
             using (var output = File.Create(path)) fixture.CopyTo(output);
-            var frames = Read(new InspectorSource("Local file", path, "SYN"));
+            var frames = Read(new DbnInspectorSource("Local file", path, "SYN"));
             using var report = new StringWriter();
             var args = new List<string> { path, "--symbol", "SYN", "--price", "99" };
             foreach (var frame in frames) args.AddRange(["--at", frame.Cursor!.Value.Record.ToString()]);

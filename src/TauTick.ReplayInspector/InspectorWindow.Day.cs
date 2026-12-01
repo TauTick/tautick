@@ -1,4 +1,3 @@
-using System.Globalization;
 using TauTick.Adapters.Databento;
 using TauTick.Charting;
 using TauTick.MarketData;
@@ -17,6 +16,12 @@ public partial class InspectorWindow
     private void ConfigureDayControls()
     {
         BrowseSample.Click += async (_, _) => await OpenDayAsync(InspectorSource.Fixture);
+        CancelOpen.Click += (_, _) =>
+        {
+            CancelDayLoad();
+            notice = "Day opening canceled.";
+            Refresh();
+        };
         Chart.BarClicked += ChooseBar;
         FitDay.Click += (_, _) => Chart.FitToData();
         FitTrades.Click += (_, _) =>
@@ -42,51 +47,50 @@ public partial class InspectorWindow
         };
     }
 
-    internal Task OpenDayAsync(InspectorSource source)
+    internal Task OpenDayAsync(DbnInspectorSource source) => StartDayLoad(source.Label, () => source);
+
+    private Task StartDayLoad(string label, Func<InspectorSource> resolveSource, bool saveRecipe = false)
     {
         CancelDayLoad();
         Retire(pending);
         pending = null;
         active?.Play(false);
         dayLoad = new CancellationTokenSource();
-        var load = LoadDayAsync(source, dayLoad);
+        notice = $"Opening {label}…";
+        var load = LoadDayAsync(resolveSource, saveRecipe, dayLoad);
         retiring.Add(load);
         Refresh();
         return load;
     }
 
-    private async Task LoadDayAsync(InspectorSource source, CancellationTokenSource request)
+    private async Task LoadDayAsync(Func<InspectorSource> resolveSource, bool saveRecipe, CancellationTokenSource request)
     {
-        notice = $"Opening day from {source.Label}…";
         try
         {
-            var result = await Task.Run(async () =>
+            var (source, result) = await Task.Run(async () =>
             {
-                using var stream = source.OpenStream();
-                var (_, start, end) = DatabentoMboReader.ReadHeader(stream);
-                var (recording, hit) = await cache.OpenRecordingAsync(stream, source.Symbol, request.Token);
-                var overview = recording.Day;
-                bool synthetic = source.Path is null;
-                var instrument = synthetic ? new InstrumentIdentity(overview.Symbol, "Synthetic", InstrumentKind.GenericSymbol)
-                    : FuturesContract.Resolve(new(overview.Symbol, overview.InstrumentId), source.Path, null, request.Token,
-                        FuturesContract.RecordingWindow(start, end, recording));
-                var data = overview.Project(instrument,
-                    new(synthetic ? "Synthetic" : "Databento", synthetic ? "Synthetic" : "GLBX.MDP3", "MBO",
-                        source.Label, overview.InstrumentId.ToString(CultureInfo.InvariantCulture)));
-                return (overview, hit, data);
+                var input = resolveSource();
+                var opened = await input.ReadDayAsync(cache, request.Token).ConfigureAwait(false);
+                if (saveRecipe && input is GeneratedInspectorDay generated)
+                {
+                    string path = recipes.Save(generated.Recipe, request.Token);
+                    opened = opened with { Notice = $"Recipe saved to {path}" };
+                }
+                return (input, opened);
             }, request.Token);
             if (dayLoad != request) return;
             StopReplay();
-            day = result.overview;
+            day = result.Day;
             daySource = source;
             selection = null;
-            dayTitle = $"{day.Symbol}  ·  ID {day.InstrumentId}  ·  {day.StartUtc:yyyy-MM-dd} UTC  ·  {source.Label}";
+            dayTitle = FormattableString.Invariant($"{day.Symbol}  ·  ID {day.InstrumentId}  ·  {day.StartUtc:yyyy-MM-dd} UTC  ·  {source.Label}");
             Identity.Text = dayTitle;
-            selectedInterval = result.data is null ? "No priced intervals in this day." : "Select a priced candle on the chart.";
+            SetRecipeNavigation(source as GeneratedInspectorDay);
+            selectedInterval = result.Data is null ? "No priced intervals in this day." : "Select a priced candle on the chart.";
             var range = new ChartTimeRange(day.StartUtc.Ticks, day.StartUtc.AddDays(1).Ticks);
-            if (result.data is null) Chart.SetEmptyTimeRange(range, RecordedDay.Width);
-            else Chart.SetDataset(result.data, range);
-            notice = result.hit ? "Day opened from cache." : "Day imported and cached.";
+            if (result.Data is null) Chart.SetEmptyTimeRange(range, RecordedDay.Width);
+            else Chart.SetDataset(result.Data, range);
+            notice = result.Notice;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) { if (dayLoad == request) notice = error.Message; }
@@ -134,5 +138,6 @@ public partial class InspectorWindow
         daySource = null;
         selection = null;
         dayTitle = null;
+        SetRecipeNavigation(null);
     }
 }

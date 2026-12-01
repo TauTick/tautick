@@ -2,27 +2,47 @@
         xmlns:chart="using:TauTick.Charting" x:Class="TauTick.ReplayInspector.InspectorWindow"
         Title="TauTick Replay Inspector" Width="1050" Height="780" MinWidth="680" MinHeight="660"
         FontFamily="{DynamicResource TauFont}">
-  <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+  <Grid Margin="20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
     <WrapPanel Orientation="Horizontal">
       <Button Name="Replay" Classes="tau" Content="Synthetic replay" Margin="0,0,6,4"/>
       <Button Name="BrowseSample" Classes="tau" Content="Browse synthetic day" Margin="0,0,6,4"/>
+      <Button Name="GenerateSynthetic" Classes="tau" Content="Generate synthetic data…" Margin="0,0,6,4"
+              AutomationProperties.AutomationId="GenerateSynthetic"/>
+      <Button Name="PickRecipe" Classes="tau" Content="Open recipe…" Margin="0,0,6,4"
+              AutomationProperties.AutomationId="PickRecipe"/>
       <Button Name="Trades" Classes="tau" Content="Trades only" Margin="0,0,6,4"/>
       <Button Name="Live" Classes="tau" Content="Simulated live" Margin="0,0,14,4"/>
       <TextBox Name="Symbol" Width="128" PlaceholderText="Raw symbol" AutomationProperties.Name="Recording raw symbol" Margin="0,0,6,4"/>
       <Button Name="Open" Classes="tau" Content="Open day…" Margin="0,0,6,4"/>
-      <Button Name="CloseSource" Classes="tau" Content="Close session"/>
+      <Button Name="CloseSource" Classes="tau" Content="Close session" Margin="0,0,6,4"/>
+      <Button Name="CancelOpen" Classes="tau" Content="Cancel opening" IsVisible="False"
+              AutomationProperties.AutomationId="CancelOpen"/>
     </WrapPanel>
-    <StackPanel Grid.Row="1" Name="PriceControls" Orientation="Horizontal" Spacing="8">
-      <TextBlock Text="Inspect price" VerticalAlignment="Center"/>
-      <TextBox Name="Price" Text="99" Width="120" AutomationProperties.Name="Selected price"/>
-      <Button Name="Apply" Classes="tau" Content="Apply price"/>
+    <StackPanel Grid.Row="1" Spacing="8">
+      <WrapPanel Name="RecipeNavigation" IsVisible="False">
+        <TextBlock Name="RecipeRange" VerticalAlignment="Center" Margin="0,0,12,4" AutomationProperties.AutomationId="RecipeRange"/>
+        <Button Name="FirstDay" Classes="tau" Content="First day" Margin="0,0,4,4" AutomationProperties.AutomationId="FirstDay"/>
+        <Button Name="LastDay" Classes="tau" Content="Last day" Margin="0,0,10,4" AutomationProperties.AutomationId="LastDay"/>
+        <TextBox Name="BrowseDate" Width="122" Margin="0,0,4,4" PlaceholderText="YYYY-MM-DD"
+                 AutomationProperties.Name="UTC day to open" AutomationProperties.AutomationId="BrowseDate"/>
+        <Button Name="OpenDate" Classes="tau" Content="Open date" Margin="0,0,0,4" AutomationProperties.AutomationId="OpenDate"/>
+      </WrapPanel>
+      <StackPanel Name="PriceControls" Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="Inspect price" VerticalAlignment="Center"/>
+        <TextBox Name="Price" Text="99" Width="120" AutomationProperties.Name="Selected price"/>
+        <Button Name="Apply" Classes="tau" Content="Apply price"/>
+      </StackPanel>
     </StackPanel>
-    <SelectableTextBlock Grid.Row="2" Name="Readout" TextWrapping="Wrap" LineSpacing="5">
-      <Run x:Name="Identity" FontSize="21" FontWeight="SemiBold"/>
-      <Run x:Name="Details"/>
-    </SelectableTextBlock>
-    <chart:BarChart Grid.Row="3" Name="Chart" AutomationProperties.Name="15-second candle"/>
-    <WrapPanel Grid.Row="4" Orientation="Horizontal">
+    <Grid Grid.Row="2" Name="InspectionArea" RowDefinitions="Auto,*" RowSpacing="12">
+      <ScrollViewer Name="ReadoutScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <SelectableTextBlock Name="Readout" TextWrapping="Wrap" LineSpacing="5">
+          <Run x:Name="Identity" FontSize="21" FontWeight="SemiBold"/>
+          <Run x:Name="Details"/>
+        </SelectableTextBlock>
+      </ScrollViewer>
+      <chart:BarChart Grid.Row="1" Name="Chart" AutomationProperties.Name="15-second candle"/>
+    </Grid>
+    <WrapPanel Grid.Row="3" Orientation="Horizontal">
       <Button Name="ReplayInterval" Classes="tau" Content="Replay this interval" IsVisible="False" Margin="0,0,6,4"/>
       <Button Name="Back" Classes="tau" Content="Back to browsing" IsVisible="False" Margin="0,0,6,4"/>
       <Button Name="FitDay" Classes="tau" Content="Fit day" IsVisible="False" Margin="0,0,6,4"/>

@@ -38,6 +38,8 @@ half-open exchange-time range at its enclosing completed cursor. In-memory sourc
 must explicitly supply those ranges; the absence of trades alone proves nothing.
 Overlapping and adjacent ranges are merged only after applying the as-of limit.
 
+The version 1 synthetic day source explicitly confirms contiguous coverage at each completed trade event. Its final no-action record confirms the rest of the UTC day. The Inspector can therefore show partial coverage at an interval's ending replay cursor and complete coverage in the historical day. [Generated source contract](market-data-engine.md#generated-utc-days)
+
 `TimeBarInterval.Coverage` is Complete, Partial or Missing. `IsClosed` describes
 clock progress and `IsComplete` requires both closure and complete coverage.
 An interval with complete coverage and no prints is `IsKnownQuiet`: its volume is
