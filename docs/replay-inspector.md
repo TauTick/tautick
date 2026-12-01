@@ -28,6 +28,14 @@ The first individual trade of at least three contracts in the interval receives 
 
 The original **Synthetic replay**, **Simulated live** and **Trades only** modes inspect the interval containing the closing record. A missing exchange time leaves that interval unavailable. The latest published trade can precede the displayed interval. **Close session** releases the source.
 
+### Go to a UTC time
+
+With a day open, enter a 24-hour time as `HH:mm:ss` in **Go to time (UTC)** and choose **Go** or press Enter. The Inspector selects the 15-second interval containing that time. For example, `11:00:17` selects `11:00:15–11:00:30 UTC`; `11:00:30` selects the next interval. The historical OHLC, volume, coverage and **Replay this interval** boundaries are the same as selecting that candle by chart click. This works with local MBO recordings, **Browse synthetic day** and generated days.
+
+A successful jump centers the candle in a view of at most five minutes, retaining a closer time zoom and restoring automatic price fitting. Near midnight the view stays inside the open UTC day. Selecting a candle stops active replay, as a chart click does; use **Replay this interval** to start replay at the new selection.
+
+An interval without prices reports its UTC bounds and actual coverage. **Known quiet** means complete coverage with no trades and zero volume. Partial or missing coverage leaves volume unavailable. These results keep the current selection and viewport. Invalid input, including `24:00:00`, also keeps them and shows the expected format. A time always refers to the currently open day; use the date controls to change a generated day first.
+
 ## Generate synthetic data
 
 Choose **Generate synthetic data…**, select a period and press **Generate**. **One UTC day** takes a date such as `2028-02-29`. **Calendar month** takes `2028-02` for all 29 days of that month. **Custom range** includes both dates. For example, `2028-01-01` through `2028-03-30` includes 90 days. The default seed is 34. Enter another signed 32-bit integer to change the activity.
@@ -53,6 +61,8 @@ dotnet test tests/TauTick.ReplayInspector.Tests
 
 The CLI emits the requested event followed by an end-of-file observation. For native Linux input and chart inspection see the [private display and session setup](development.md#native-visual-checks-on-linux).
 
+To check time navigation, generate a day and enter `11:00:17`, then `11:00:30`. Check the highlighted candle and historical readout against chart selection, repeat from a panned view, and try `00:00:00` and `23:59:59` at the day edges. Invalid input must retain the selection and view. With **Browse synthetic day**, enter `12:00:17`, choose **Replay this interval** and check the paused record 6; **Step event** reaches record 9. Try `11:00:17` on that sparse fixture to see missing coverage without changing the selection. The focused Inspector tests also cover known-quiet and partially covered unpriced intervals.
+
 
 ## Day comparison and measurements
 
@@ -72,6 +82,12 @@ $recording = Join-Path $env:TAUTICK_DATABENTO_DIR 'glbx-mdp3-20261028.mbo.dbn.zs
 ```
 
 For native measurements, build the Inspector in Release, start it in a fresh local profile, and use **Open day…**. Time from confirming the file to the first visible candle, then from **Replay this interval** to the prepared, paused cursor. Close and restart the application with the same profile and file for the cached run. Keep recordings, cache files and captures outside Git. On Linux use the [isolated X11 procedure](development.md#native-visual-checks-on-linux).
+
+### UTC time navigation validation on Linux
+
+On December 2, 2026, the Release Inspector with TAU-35 changes on base `201aa29f2388e83a6d6b56437d0093b09431f1fc` ran on Ubuntu 24.04.5 x86-64, .NET SDK 10.0.115, a private 1350×1000 Xvfb display at scale 1, Openbox, D-Bus and a temporary XDG profile. Inspector assembly SHA-256 was `ffebd73a56a0c3fd1a464b2aeb7b71d78fe56b06e2a1664c02824556767db80f`.
+
+Native Go and Enter input selected `11:00:15–11:00:30` on the generated February 29, 2028 day with seed 34: OHLC 84.75 / 84.75 / 84.5 / 84.5, volume three and complete coverage. A chart click matched the readout; `11:00:30` selected the next candle. Inspected captures showed the selected candle after panning, at both day edges and at the minimum 680×660 window size. Invalid `24:00:00` retained the selection and time view. On the built-in SYN day, `12:00:17` selected the second candle; an unpriced `11:00:17` request reported missing coverage and retained it. Replay opened paused at record 6 and stepped to record 9 with the trade marker. Normal window close exited with code 0. Windows native time navigation remains unverified.
 
 ### Generated-day validation on Linux
 

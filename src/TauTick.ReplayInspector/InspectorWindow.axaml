@@ -27,6 +27,13 @@
                  AutomationProperties.Name="UTC day to open" AutomationProperties.AutomationId="BrowseDate"/>
         <Button Name="OpenDate" Classes="tau" Content="Open date" Margin="0,0,0,4" AutomationProperties.AutomationId="OpenDate"/>
       </WrapPanel>
+      <WrapPanel Name="DayNavigation" IsVisible="False">
+        <TextBlock Text="Go to time (UTC)" VerticalAlignment="Center" Margin="0,0,8,4"/>
+        <TextBox Name="JumpTime" Width="112" Margin="0,0,4,4" PlaceholderText="HH:mm:ss"
+                 AutomationProperties.Name="UTC time to select" AutomationProperties.AutomationId="JumpTime"/>
+        <Button Name="GoTime" Classes="tau" Content="Go" Margin="0,0,0,4"
+                AutomationProperties.AutomationId="GoTime"/>
+      </WrapPanel>
       <StackPanel Name="PriceControls" Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Inspect price" VerticalAlignment="Center"/>
         <TextBox Name="Price" Text="99" Width="120" AutomationProperties.Name="Selected price"/>
