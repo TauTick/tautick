@@ -73,9 +73,13 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
                 uint.Parse(data.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture))).ToArray();
         }
         RecordedContract? selected;
-        if (expected?.Symbol is { } saved)
-            selected = contracts.SingleOrDefault(c => c.Symbol == saved && c.Id == expected.InstrumentId)
-                ?? throw new InvalidDataException("The saved contract is unavailable.");
+        if (expected is { Symbol: not null } or { InstrumentId: not null })
+        {
+            var matches = contracts.Where(c => c.Id == expected.InstrumentId &&
+                (expected.Symbol is null || c.Symbol == expected.Symbol)).ToArray();
+            if (matches.Length != 1) throw new InvalidDataException("The saved contract could not be verified against this recording.");
+            selected = matches[0];
+        }
         else if (contracts.Length == 1) selected = contracts[0];
         else if (contracts.Length == 0) throw new InvalidDataException("No mapped contracts in this recording.");
         else selected = await Dispatcher.UIThread.InvokeAsync(() => choose(contracts));

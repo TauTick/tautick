@@ -29,7 +29,8 @@ public partial class ReplayGroupControl : UserControl
             else LeaveRequested?.Invoke();
         };
     }
-    public void ShowGroups(IReadOnlyList<ReplayGroupChoice> groups, Guid? selected, bool canReplay, bool preparing)
+    public void ShowGroups(IReadOnlyList<ReplayGroupChoice> groups, Guid? selected, bool canReplay, bool preparing,
+        bool canStep = true, bool canChangeMembership = true)
     {
         updating = true;
         try
@@ -38,10 +39,10 @@ public partial class ReplayGroupControl : UserControl
             var choices = new[] { new ReplayGroupChoice(null, "Independent") }.Concat(groups).ToArray();
             if (combo.ItemsSource is not ReplayGroupChoice[] old || !old.SequenceEqual(choices)) combo.ItemsSource = choices;
             combo.SelectedItem = ((IEnumerable<ReplayGroupChoice>)combo.ItemsSource!).FirstOrDefault(c => c.Id == selected);
-            combo.IsEnabled = !preparing;
-            this.FindControl<Button>("Create")!.IsEnabled = selected is null && !preparing;
-            this.FindControl<Button>("Leave")!.IsEnabled = selected is not null && !preparing;
-            this.FindControl<Button>("Step")!.IsEnabled = canReplay && !preparing;
+            combo.IsEnabled = !preparing && canChangeMembership;
+            this.FindControl<Button>("Create")!.IsEnabled = selected is null && combo.IsEnabled;
+            this.FindControl<Button>("Leave")!.IsEnabled = selected is not null && combo.IsEnabled;
+            this.FindControl<Button>("Step")!.IsEnabled = canReplay && canStep && !preparing;
             this.FindControl<Button>("Seek")!.IsEnabled = canReplay;
         }
         finally { updating = false; }

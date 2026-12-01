@@ -405,6 +405,175 @@ joins retain the unfinished pick. A separate case verifies that another member's
 range action or Group Overview invalidates obsolete picks without reviving an old
 selection when the timeframe changes.
 
+On Windows with .NET SDK 10.0.302, the final Release solution build completed with
+zero warnings and errors, and all 542 tests passed. Headless desktop tests used an invented MBO
+recording and a byte-identical copy. They observed chart publications during
+Stop, startup verification and consecutive Steps. They checked Step availability
+at the control and observed the event before a subsequent Stop, Play or Seek.
+The first follow-up command retained its place, including during preparation
+from Overview, when a disabled Play request left Seek available. Both charts
+observed Step, Stop and Overview in order when a subscriber requested Overview
+while Stop was being delivered. A range selection requested during Stop accepted
+both candle clicks and applied their endpoints to both members. After both recording copies were removed and
+Seek failed, the Stop button restored the verified opening. At playback end, Step was disabled and Seek remained
+available, including after a failed Seek retained the ended worker.
+A playing-frame subscriber requested Step and held the dispatcher across the next
+event deadline. Only that event advanced. The Step control became unavailable
+at the final event and stayed unavailable on seeking into the quiet tail. Play
+resumed from the paused quiet clock. Workspace tests covered
+duplicate saved names, creating groups and changing membership during restore,
+recovering a missing member across a save and preparing from a surviving copy.
+In a three-chart restore, the second chart kept a newly created group and the
+third recovered its saved cursor, including when the first chart closed during attachment.
+Group controls waited for attachment when reopening either Overview or a saved replay.
+A group with a cursor inside a multi-record event rejected a join from a healthy
+group. The chart retained its original frame and could join after the destination
+returned to Overview. Returning a failed saved replay or Overview to history
+cleared the restore warning, and a fresh range stepped to record 1.
+During the last saved member's attachment, a capture included its group
+descriptor and a new group received a different name. Selecting an independent
+range cleared the warning about the discarded reference while preserving a newer
+notice. Stop subscribers could inspect both members' study values without seeing
+the prior cursor's VWAP, including when a subscriber requested Overview.
+An uppercase digest in both the group reference and saved interval restored the
+exact tied event. A different digest, byte length or source instrument kept the
+group recoverable. CSV members with stale references to saved Overview and paused
+replay groups could clear the reference and reopen with their original candles.
+File-based regressions damaged a saved contract month, group ID, chart membership,
+group clock and independent clock in separate layouts. A healthy group reopened at
+its quiet clock in each case. The affected chart kept its input, withheld replay
+data and retained the original JSON through two saves. Clearing its saved replay
+restored historical candles and removed the obsolete reference.
+An empty or unknown membership ID also retained the unmatched descriptor. A
+malformed source instrument ID or digest stayed in the input reference after
+clearing replay and saving twice. Other groups reopened normally, and accepting
+a replacement restored the affected chart. A saved ID with no symbol matched
+only the verified source contract. A forced read failure after record 8 froze
+the clock at or after the event's exchange time. The saved clock and cursor
+reconstructed that boundary on the verified interval.
+
+Headless tests reopened grouped and independent charts with a missing replay mode
+and with an Overview carrying a saved cursor. Subscribers saw no bars before
+recovery, and saving retained each damaged setup. A malformed group collection
+survived a save, creation of a new group and another reopen. Clearing the broken
+membership preserved the new group. A replacement test observed chart, catalog and
+study notifications and checked that none retained a result from the old contract.
+
+In a native two-window Windows Release run at 100%, UI Automation stepped both
+synthetic ESZ2023 charts to record 1 and confirmed the last member's replacement
+with NQZ2023. Each chart change after input acceptance exposed NQZ2023 candles in
+Overview. A group with an omitted display symbol restored paused at record 1.
+Saved layouts with a missing mode, an Overview carrying that position, and a
+damaged group collection retained their recovery data on disk.
+
+A Windows Release run at 100% scale used a synthetic four-record fixture.
+UI Automation observed Step disabled at record 4 and 12:00:35 UTC. Play and
+Pause advanced and held the quiet clock. Stop restored the opening, Step reached
+record 1, and Seek returned to record 4 at 12:00:35. Removing the saved cursor
+field or damaging the chart's input contract year left a second group at record 1.
+Saving preserved the affected fields for recovery. A separate disk regression
+restored an explicit null cursor at the opening and stepped to the first tied event.
+
+A saved ESZ2023 chart at record 1 referenced an incompatible NQZ2023 Overview
+group. Chart subscribers received no historical bars, and two saves retained
+the ES chart's own position and original group descriptor. A pending H1 chart
+could not start a range pick before attachment or change its peer's interval
+with a subsequent candle click. Two saves preserved an omitted version-3
+membership and the healthy group's record 4. A version-2
+chart without the membership field reopened independently.
+
+On Windows at 100% and Ubuntu 22.04 X11 at 100% and 200%, a chart paused at
+record 4 on a synthetic recording rejected a join to a different revision after
+an empty Seek. Both the rejection reason and UTC prompt were visible, and the
+chart kept its group and cursor. Seeking to 12:00:35 UTC reached record 8,
+cleared the prompt and left the rejection reason visible.
+
+A native Windows Release save used two members and a synthetic four-record MBO
+recording. A settings participant took 350 ms to capture while the worker advanced
+to record 4. Both member copies and the descriptor saved record 3 with the exact
+same clock. An independent chart with its replay setup field removed exposed no
+historical bars, and its peer reopened at record 1. Redirecting a paused member
+to a same-recording Overview group preserved both descriptors and the member's
+original position for recovery. Desktop regressions also covered two-window saves,
+earlier member samples from playing layouts and a returning input after the
+surviving group member changed the range and closed.
+
+A native Windows Release run at 100% reopened two groups on one synthetic
+recording, paused at tied records 1 and 3. Changing a member's saved group ID
+left its record 3 available for recovery and a verified peer active in each group.
+A malformed member clock survived a save while both groups reopened. In a separate
+reopen, a missing copy returned after its group changed range. The returning chart
+joined that group at record 4 and 12:00:35 UTC while the other group stayed at
+record 1. File-based desktop tests also covered layouts without saved origin IDs
+and preserved missing or unreadable member fields through two save/reopen cycles.
+
+In a native Windows Release workspace at 100%, a group saved inside an unfinished
+event remained at failed record 2 on disk, while both member recovery copies kept
+completed record 3. Leaving restored one member independently at record 3. A
+redirected legacy member with no display symbol and a member with a contradictory
+Overview flag each kept its own recovery copy alongside usable peers.
+Desktop regressions also reopened member copies with an incomplete event, altered
+event metadata, an ineligible clock or a non-UTC offset.
+
+On Windows 11 at 100% and Ubuntu 22.04.5 X11 at 100% and 200%, three native
+H1/M5/M1 windows restored a synthetic four-record group. Windows UI Automation
+and Linux AT-SPI invoked range selection from H1 and Group Overview and Step
+from M1. Stop superseded a pending Leave and all three members stepped to
+record 1. On reopening with the saved opening incorrectly set to record 4,
+Leave preserved the rejected setup. The independent chart kept Play, Step and
+Seek disabled and showed no trades. Overview restored history and a fresh range
+stepped to record 1. The Linux Release runs used SDK 10.0.114, private Xvfb
+displays and D-Bus sessions. The Windows host reported 100% scale even with
+the application scale override. Separate disk tests damaged the digest and
+contract year of one version-1 CSV chart. The healthy chart kept its candles,
+the affected fields survived a subsequent save and reopen, and the first save
+backed up the original legacy file.
+
+In a two-window Windows Release run at 100%, UI Automation opened a replacement
+picker on one chart. Create and the membership selector were disabled on that
+chart while Step in the other window reached record 1. Canceling the picker
+enabled Create. After joining from a byte-identical copy, both charts shared the
+same bar collection. Closing the creator and seeking to record 4 retained the
+surviving chart's verified filename in its published bars.
+
+A native Windows Release run at 100% used three H1/M5/M1 windows and the synthetic
+four-record MBO fixture. Windows UI Automation started a range pick on H1 and
+canceled it with Group Overview on M1. Stop superseded a pending Leave at record 3,
+and a native Step advanced all three charts to record 1 with the departure notice
+cleared. Removing the dated contract month from a fourth chart's saved group left
+the other three windows paused at record 1 on reopen. Saving retained the damaged
+descriptor.
+
+On Windows 11 Pro build 26200 at 100%, a native Release run reopened three synthetic
+MBO charts at record 3 with an uppercase saved digest. Reopening the workspace with
+one verified CSV chart assigned to the MBO group showed the incompatibility. Windows
+UI Automation invoked **Clear saved replay** in that chart. Its CSV candle appeared
+and both MBO charts retained record 3. After saving and reopening, the CSV chart
+remained independent.
+
+During the correction cycle, the Windows native gallery ran its synthetic toolbar in the compact layout at
+100% scale. UI Automation located the controls and Space invoked Create group,
+Step event, Seek UTC, Leave group and Reset. The scene reported the Step request
+and the entered UTC time. An inspected capture showed the group and Step on the
+first row with Seek on the next. The process closed normally.
+
+On Windows 11 Pro build 26200 at 100%, a disposable Release host using the production
+desktop windows and .NET SDK 10.0.302 saved and reopened three windows with H1,
+M5 and M1 charts. Its synthetic ESZ2023/ID 7 recording had four source records.
+Windows UI Automation invoked Step from H1 and M5. All three charts reached
+record 1, then record 3 at the same exchange timestamp. Seek from M1 reached
+record 4 at 12:00:35 UTC. Play and Pause advanced the quiet clock. Stop restored
+the opening. Subscribers on all three charts observed the record-4 VWAP clear
+at that boundary. Overview restored history and Step from Overview reached record 1.
+The host moved the H1 tab into the M5 window and closed the M1 window through
+the workspace APIs. A further native Step advanced the two surviving charts to
+record 3. With an invalid final record in a saved Overview interval, the native
+Group Overview button discarded the invalid selection and cleared the warning.
+The host checked the visible clock states and exited successfully.
+Windows pointer-driven tab transfer, desktop keyboard traversal and 200% Windows
+scale remain open. The Linux walkthroughs and recording measurements below
+describe the earlier PR build.
+
 Linux native X11 checks used separate Xvfb displays, D-Bus sessions and disposable
 profiles with AT-SPI targets and XTEST input. The gallery's compact toolbar at
 100% and 200% exercised create, leave, event Step and typed UTC seek requests;
@@ -427,7 +596,7 @@ no interval, and clicked the chart again without a crash or a new selection. The
 same operation against a paused replay preserved record 1 on all three members.
 Starting a range action on another member, canceling it through a timeframe change,
 and clicking the original chart also retained the group's empty selection. Captures
-were inspected and the application exited normally. Windows native acceptance, exhaustive keyboard traversal,
+were inspected and the application exited normally. Exhaustive keyboard traversal,
 physical mixed-DPI transitions and native replacement read-failure handling remain
 unverified. Headless checks do not substitute for those scenarios.
 

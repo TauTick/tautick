@@ -224,12 +224,32 @@ internal sealed partial class WorkspaceController : IChartHost
         Changed?.Invoke();
     }
 
-    internal WorkspaceState Capture(WindowGeometry? geometry = null) => new(3, Name,
-        _windows.Select((w, i) => new WorkspaceWindowState(w.Id,
+    internal WorkspaceState Capture(WindowGeometry? geometry = null)
+    {
+        // Keep the catalog order and sample each group when its first member is captured.
+        var groups = ReplayGroups.ToDictionary(g => g.GroupId!.Value, _ => (ReplayGroupState?)null);
+        ReplaySetup CaptureShared(ReplayOwner owner)
+        {
+            var id = owner.GroupId!.Value;
+            if (groups.GetValueOrDefault(id) is not { } saved)
+            {
+                saved = owner.CaptureGroup();
+                groups[id] = saved;
+            }
+            return saved.Setup;
+        }
+        var windows = _windows.Select((w, i) => new WorkspaceWindowState(w.Id,
             i == 0 && geometry is not null ? geometry : w.Host?.CaptureGeometry() ?? w.Geometry,
             w.Tabs.Select(t => new ContentTabState(t.Id, t.Name, t.Factory.Capture(t.Root) with { FocusedView = t.ActiveChartId },
-                t.Charts.Values.Select(c => c.Capture()).ToList())).ToList(), w.SelectedTabId ?? w.Tabs[0].Id)).ToList(),
-        ActiveWindow.Id, _active?.Id, CaptureReplayGroups());
+                t.Charts.Values.Select(c => c.Capture(CaptureShared)).ToList())).ToList(), w.SelectedTabId ?? w.Tabs[0].Id)).ToList();
+        var descriptors = groups.Values.OfType<ReplayGroupState>()
+            .Concat(ReferencedUnresolvedGroups().Where(g => groups.GetValueOrDefault(g.Id) is null)).ToList();
+        return new(3, Name, windows, ActiveWindow.Id, _active?.Id, descriptors)
+        {
+            UnreadableGroups = ReferencedUnreadableGroups().ToList(),
+            UnreadableReplayGroups = HasUnresolvedMember(null) ? unreadableGroupCatalog : null
+        };
+    }
 
     internal async Task RestoreAsync(WorkspaceState state, WorkspaceWindow? receivingWindow = null)
     {
@@ -237,6 +257,10 @@ internal sealed partial class WorkspaceController : IChartHost
         WorkspaceStore.Validate(state);
         var generation = ++_generation;
         var restore = new List<(ChartDocument Document, ChartState State)>();
+        var savedGroups = (state.ReplayGroups ?? []).OfType<ReplayGroupState>().GroupBy(g => g.Id)
+            .Where(g => g.Key != Guid.Empty && g.Count() == 1 && !state.UnreadableGroups.Any(raw => raw.Id == g.Key))
+            .ToDictionary(g => g.Key, g => g.Single());
+        var unavailable = new Dictionary<ChartDocument, string>();
         _restoringLayout = true;
         try
         {
@@ -249,6 +273,10 @@ internal sealed partial class WorkspaceController : IChartHost
                 if (window != retained) window.Host?.CloseForLayout();
             }
             _windows.Clear();
+            unresolvedGroups.Clear();
+            unresolvedGroups.AddRange((state.ReplayGroups ?? []).OfType<ReplayGroupState>());
+            unreadableGroups = state.UnreadableGroups;
+            unreadableGroupCatalog = state.UnreadableReplayGroups;
             SetActive(null);
             Name = state.Name;
             Notice = null;
@@ -269,8 +297,10 @@ internal sealed partial class WorkspaceController : IChartHost
                         if (chart.ViewType != "candles") { skipped++; continue; }
                         var document = new ChartDocument(chart.Id);
                         AddDocument(tab, document);
-                        document.PrepareRestore(chart);
-                        restore.Add((document, chart));
+                        var savedChart = ResolveSavedMembership(chart, savedGroups, out var membershipError);
+                        if (membershipError is not null) unavailable[document] = membershipError;
+                        document.PrepareRestore(savedChart);
+                        restore.Add((document, savedChart));
                     }
                     tab.Root = tab.Factory.Restore(saved.Layout, tab.Views);
                     tab.ActiveChartId = saved.Layout.FocusedView is { } focused && tab.Charts.ContainsKey(focused)
@@ -294,8 +324,13 @@ internal sealed partial class WorkspaceController : IChartHost
         if (IsClosed || generation != _generation) return;
         ActiveWindow.Host?.Activate();
         // Parallel verification avoids serializing unrelated saved inputs. Each document owns cancellation.
-        await Task.WhenAll(restore.Where(x => !x.Document.IsClosed).Select(x => x.Document.RestoreAsync(x.State)));
-        if (!IsClosed && generation == _generation) await RestoreReplayGroups(state, restore);
+        await Task.WhenAll(restore.Where(x => !x.Document.IsClosed).Select(async x =>
+        {
+            var group = x.State.ReplayGroup is { } id ? savedGroups.GetValueOrDefault(id) : null;
+            var error = await x.Document.RestorePreparedInputAsync(x.State, group?.Setup);
+            if (error is not null) unavailable.TryAdd(x.Document, error);
+        }));
+        if (!IsClosed && generation == _generation) await RestoreReplayGroups(state, restore, unavailable);
     }
 
     internal WorkspaceWindow Owner(ContentTab tab) => _windows.Single(w => w.Tabs.Contains(tab));

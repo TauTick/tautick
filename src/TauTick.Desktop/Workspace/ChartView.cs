@@ -20,6 +20,10 @@ internal sealed class ChartView : UserControl
     private readonly TextBlock _status = new() { Name = "LoadStatus", FontSize = 11 };
     private readonly TextBlock _error = new() { Name = "LoadError", Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+    private readonly TextBlock _seekError = new() { Text = "Enter a UTC time within the selected interval.",
+        TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+    private readonly Button _clearSavedReplay = new() { Content = "Clear saved replay", HorizontalAlignment = HorizontalAlignment.Left,
+        Classes = { "tau", "tauCompact" } };
     private readonly StackPanel _legend = new() { Spacing = 2 };
     private readonly ReplayGroupControl _groups = new();
     private readonly WrapPanel _transport = new();
@@ -33,12 +37,15 @@ internal sealed class ChartView : UserControl
     private readonly TextBlock _clock = new() { Name = "ReplayClock", FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private readonly Button _select, _start, _end, _play, _pause, _stop, _overview;
     private WorkspaceSource? _shownSource;
+    private (ReplayOwner Owner, RecordedInterval Range)? _invalidSeek;
     private bool _refreshing;
     private bool _attached;
 
     internal ChartView(ChartDocument document, Func<Control?>? commands = null)
     {
         _document = document;
+        AutomationProperties.SetAutomationId(_clearSavedReplay, "ClearSavedReplay");
+        _clearSavedReplay.Click += (_, _) => { document.Activate?.Invoke(); document.ClearSavedReplay(); };
         _groups.CreateRequested += document.CreateReplayGroup;
         _groups.LeaveRequested += document.LeaveReplayGroup;
         _groups.StepRequested += document.StepReplay;
@@ -48,11 +55,20 @@ internal sealed class ChartView : UserControl
         };
         _groups.SeekRequested += text =>
         {
+            if (document.Replay is not { CanSeek: true, Selection: { } range } owner) return;
             if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var clock)
-                && document.Selection is { } range && clock >= range.StartUtc && clock <= range.EndUtc)
+                && clock >= range.StartUtc && clock <= range.EndUtc)
+            {
+                _invalidSeek = null;
+                RefreshNotice();
                 document.SeekReplay(clock);
-            else document.ReplayNotice("Enter a UTC time within the selected interval.");
+            }
+            else
+            {
+                _invalidSeek = (owner, range);
+                RefreshNotice();
+            }
         };
         Chart = new BarChart { Name = "BarChart", Focusable = true };
         document.SurfaceCreated(Chart);
@@ -79,7 +95,7 @@ internal sealed class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
         if (commands?.Invoke() is { } menu) _toolbar.AdditionalContent = menu;
-        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _groups, _transport, _interval, _clock, _detail, _legend } };
+        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _clearSavedReplay, _groups, _seekError, _transport, _interval, _clock, _detail, _legend } };
         var panel = new DockPanel();
         DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         panel.Children.Add(header);
@@ -123,21 +139,25 @@ internal sealed class ChartView : UserControl
         var range = _document.Selection;
         var frame = _document.Frame;
         var picking = _document.Picking;
-        Chart.PickingBars = picking != RangePick.None;
+        Chart.PickingBars = picking != RangePick.None && _document.CanPick;
         Chart.HighlightRange(range is null ? null : new(range.StartUtc.Ticks, range.EndUtc.Ticks));
         _groups.IsVisible = source is not null;
-        _groups.ShowGroups(documentGroups(), _document.Replay?.GroupId, range is not null, _document.Replay?.Preparing == true);
-        var target = _document.Replay?.GroupId is not null ? _document.Replay.Name + " · " : "Independent · ";
+        var owner = _document.Replay;
+        var choices = _document.Workspace?.ReplayChoices ?? [];
+        _groups.ShowGroups(choices, owner?.GroupId, owner?.CanSeek == true, owner?.Busy == true,
+            canStep: owner?.CanStep == true, canChangeMembership: _document.CanChangeMembership);
+        var target = (choices.FirstOrDefault(g => g.Id == owner?.GroupId)?.Name ?? owner?.Name ?? "Independent") + " · ";
         _select.Content = _document.Replay?.GroupId is not null ? "Select group range" : "Select range";
         _overview.Content = _document.Replay?.GroupId is not null ? "Group Overview" : "Overview";
         _transport.IsVisible = source?.Day is not null;
         _timeframe.SelectedItem = source?.Timeframe ?? ChartTimeframe.M5;
-        _timeframe.IsEnabled = frame is null && !_document.IsRestoring && !_document.Session.IsBusy;
-        _start.IsEnabled = _end.IsEnabled = range is not null;
-        _play.IsEnabled = range is not null && frame?.State is not (PlaybackState.Playing or PlaybackState.Preparing);
-        _pause.IsEnabled = frame?.State == PlaybackState.Playing;
-        _stop.IsEnabled = frame?.State is PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Ended;
-        _overview.IsEnabled = frame is not null || picking != RangePick.None;
+        _timeframe.IsEnabled = _document.CanChangeTimeframe;
+        _select.IsEnabled = _document.CanPick;
+        _start.IsEnabled = _end.IsEnabled = range is not null && _select.IsEnabled;
+        _play.IsEnabled = owner?.CanPlay == true;
+        _pause.IsEnabled = owner?.CanPause == true;
+        _stop.IsEnabled = owner?.CanStop == true;
+        _overview.IsEnabled = owner?.CanOverview ?? (!_document.AwaitingReplayRestore && (frame is not null || picking != RangePick.None));
         var prompt = picking switch
         {
             RangePick.First => $"Click the first {source?.Timeframe} candle.",
@@ -149,18 +169,15 @@ internal sealed class ChartView : UserControl
         _interval.IsVisible = source is not null;
         _interval.Text = source?.Day is null ? "Event replay requires the underlying MBO recording."
             : target + (frame is null ? "Overview · " : "Replay · ") + (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
-        _clock.IsVisible = frame is not null;
+        _clock.IsVisible = frame is not null || owner?.RestoreError is not null;
         _clock.Text = frame switch
         {
-            null => "",
+            null => owner?.RestoreError ?? "",
             { State: PlaybackState.Preparing } => "Preparing the opening book…",
             { Error: { } error } => error,
             _ => $"{frame.State} · {ReplayFrame.LocalClock(frame.Clock)} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
         };
     }
-
-    private ReplayGroupChoice[] documentGroups() => _document.Workspace?.ReplayGroups
-        .Select(g => new ReplayGroupChoice(g.GroupId, g.Name)).ToArray() ?? [];
 
     private void RefreshDetail()
     {
@@ -197,6 +214,7 @@ internal sealed class ChartView : UserControl
         if (_attached) return;
         _attached = true;
         _document.Changed += Refresh;
+        _document.TransportAvailabilityChanged += RefreshTransport;
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
         Chart.ViewportChanged += RangeChanged;
@@ -211,6 +229,7 @@ internal sealed class ChartView : UserControl
     {
         _attached = false;
         _document.Changed -= Refresh;
+        _document.TransportAvailabilityChanged -= RefreshTransport;
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
         Chart.ViewportChanged -= RangeChanged;
@@ -262,7 +281,7 @@ internal sealed class ChartView : UserControl
             }
             if (_document.VisibleTimeRange is { } range && !Equals(Chart.VisibleTimeRange, range)) Chart.TryRestoreTimeRange(range);
             if (_document.ManualPriceRange != Chart.ManualPriceRange) Chart.TryRestorePriceRange(_document.ManualPriceRange);
-            _toolbar.CanOpen = !session.IsBusy && !session.IsClosed && !_document.IsRestoring;
+            _toolbar.CanOpen = _document.CanChangeMembership;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
             var observations = _document.Frame is { } frame ? frame.Intervals : _document.Source?.Intervals;
             Chart.SetIntervals(observations);
@@ -275,10 +294,19 @@ internal sealed class ChartView : UserControl
             _status.IsVisible = session.IsBusy || session.Error is not null || session.Dataset is null;
             _error.Text = session.Error;
             _error.IsVisible = session.Error is not null;
-            _notice.Text = _document.Notice;
-            _notice.IsVisible = _document.Notice is not null;
+            RefreshNotice();
+            _clearSavedReplay.IsVisible = _document.CanClearSavedReplay;
         }
         finally { _refreshing = false; }
         if (dataChanged) RefreshStudies();
+    }
+
+    private void RefreshNotice()
+    {
+        if (_invalidSeek is { } target && (target.Owner != _document.Replay || target.Range != _document.Selection))
+            _invalidSeek = null;
+        _seekError.IsVisible = _invalidSeek.HasValue;
+        _notice.Text = _document.Notice;
+        _notice.IsVisible = _notice.Text is not null;
     }
 }

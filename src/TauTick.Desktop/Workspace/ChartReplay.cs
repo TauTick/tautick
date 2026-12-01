@@ -4,11 +4,13 @@ using TauTick.MarketData;
 
 namespace TauTick.Desktop.Workspace;
 
-internal enum PlaybackState { Preparing, Playing, Paused, Stopped, Ended, Failed }
+internal enum PlaybackState { Preparing, Stepping, Playing, Paused, Stopped, Ended, Failed }
 
 internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, ReplayPosition? Cursor,
     DepthStatus Depth, BookLevel? Bid, BookLevel? Ask, BarDataset? Dataset, IReadOnlyList<TimeBarInterval>? Intervals = null, string? Error = null, FootprintSeries? Footprints = null, Guid Generation = default, string? Revision = null)
 {
+    internal static ReplayFrame PreparingAt(DateTimeOffset clock) =>
+        new(PlaybackState.Preparing, clock, null, DepthStatus.MissingInitialization, null, null, null);
     private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
     internal static string LocalClock(DateTimeOffset utc)
     {
@@ -26,29 +28,38 @@ internal sealed class ChartReplay : IDisposable
     private readonly WorkspaceSource source;
     private readonly RecordedInterval range;
     private readonly TimeProvider time;
-    private readonly Dictionary<ChartTimeframe, Projection> views;
+    private Dictionary<ChartTimeframe, Projection> views = [];
     private Dictionary<ChartTimeframe, ReplayFrame>? opening;
     private ReplayFrame state;
     private long started;
     private TimeSpan elapsed;
-    private bool step, disposed, initialized;
+    private TaskCompletionSource? step;
+    private bool disposed, initialized;
+    // The timer samples continuous playback. Terminal states also wake an idle view.
+    internal event Action<ChartReplay>? FrameAvailable;
     internal Guid Generation { get; } = Guid.NewGuid();
     internal Task Completion { get; }
     internal Task Ready => ready.Task;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal IReadOnlyDictionary<ChartTimeframe, ReplayFrame>? PreparedAll { get { lock (gate) return opening; } }
     internal ReplayFrame? Prepared { get { lock (gate) return opening?.GetValueOrDefault(source.Timeframe); } }
+    private bool HasNextStep => !disposed && step is null && state.State is (PlaybackState.Playing or PlaybackState.Paused) &&
+        (state.Cursor?.Record ?? 0) < range.ThroughRecord;
+    internal bool CanStep { get { lock (gate) return HasNextStep; } }
 
     internal ChartReplay(WorkspaceSource source, string path, RecordedInterval range, TimeProvider? time = null,
         bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null)
+        : this(source, [path], range, time, autoPlay, seek, exactRecord) { }
+
+    internal ChartReplay(WorkspaceSource source, IReadOnlyList<string> paths, RecordedInterval range, TimeProvider? time = null,
+        bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null)
     {
         this.source = source; this.range = range; this.time = time ?? TimeProvider.System;
-        views = ChartTimeframes.Choices.ToDictionary(t => t, t => new Projection(source.WithTimeframe(t), range));
-        state = new(PlaybackState.Preparing, range.StartUtc, null, DepthStatus.MissingInitialization, null, null, null, Generation: Generation, Revision: range.Revision);
-        Completion = Task.Run(() => Run(path, autoPlay, seek, exactRecord));
+        state = ReplayFrame.PreparingAt(range.StartUtc) with { Generation = Generation, Revision = range.Revision };
+        Completion = Task.Run(() => Run(paths, autoPlay, seek, exactRecord));
     }
 
-    private async Task Run(string path, bool autoPlay, DateTimeOffset? seek, long? exactRecord)
+    private async Task Run(IReadOnlyList<string> paths, bool autoPlay, DateTimeOffset? seek, long? exactRecord)
     {
         var token = lifetime.Token;
         try
@@ -56,10 +67,13 @@ internal sealed class ChartReplay : IDisposable
             using var wake = time.CreateTimer(_ => { lock (gate) Monitor.PulseAll(gate); }, null,
                 Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
-            await CsvInputSnapshot.CopyVerifiedRecordingAsync(path, range.Revision, snapshot, token).ConfigureAwait(false);
+            await CsvInputSnapshot.CopyVerifiedRecordingAsync(paths, range.Revision, snapshot, token).ConfigureAwait(false);
             using var session = MarketDataSession.ForReplayGroup(new DatabentoMboReader(snapshot, source.Instrument.Symbol,
                 cancellation: token, instrumentId: range.InstrumentId), source.Day!.StartUtc);
             var replay = new IntervalReplay(session, range, token);
+            if (EligibleAt(session, range) > range.StartUtc)
+                throw new InvalidDataException("The opening event is ahead of the selected interval's clock.");
+            views = ChartTimeframes.Choices.ToDictionary(t => t, t => new Projection(source.WithTimeframe(t), range));
             lock (gate)
             {
                 Commit(session, true);
@@ -75,15 +89,20 @@ internal sealed class ChartReplay : IDisposable
                 token.ThrowIfCancellationRequested();
                 bool next = !replay.Ended;
                 if (next) replay.Step();
-                var due = session.ExchangeWatermark is { } nanos
-                    ? DateTimeOffset.UnixEpoch.AddTicks((long)(nanos / 100) + (nanos % 100 == 0 ? 0 : 1)) : range.StartUtc;
+                var due = EligibleAt(session, range);
                 lock (gate)
                 {
                     if (preparing)
                     {
                         bool include = next && (exactRecord is { } exact ? session.LastComplete!.Value.Record <= exact
                             : seek.HasValue && due <= target);
-                        if (include) { Commit(session); continue; }
+                        if (include)
+                        {
+                            if (due > target)
+                                throw new InvalidDataException("Saved replay cursor is ahead of the playback clock.");
+                            Commit(session);
+                            continue;
+                        }
                         if (exactRecord is { } saved && (state.Cursor?.Record ?? 0) != saved)
                             throw new InvalidDataException("Saved cursor is not a completed event boundary.");
                         elapsed = target - range.StartUtc;
@@ -95,29 +114,63 @@ internal sealed class ChartReplay : IDisposable
                     if (!next)
                     {
                         WaitUntil(range.EndUtc, wake, token);
-                        state = state with { State = step ? PlaybackState.Paused : PlaybackState.Ended,
-                            Clock = range.EndUtc };
-                        step = false;
-                        return;
+                        state = state with { State = PlaybackState.Ended, Clock = range.EndUtc };
+                        break;
                     }
                     WaitUntil(due, wake, token);
                     Commit(session);
-                    if (step)
+                    if (step is not null)
                     {
                         elapsed = (due > state.Clock ? due : state.Clock) - range.StartUtc;
                         state = state with { State = PlaybackState.Paused, Clock = range.StartUtc + elapsed };
-                        step = false;
+                        step.SetResult();
+                        step = null;
                     }
                 }
             }
+            FrameAvailable?.Invoke(this);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { ready.TrySetCanceled(token); }
         catch (Exception ex)
         {
-            lock (gate) state = state with { State = PlaybackState.Failed,
-                Error = ex is InvalidDataException ? ex.Message : "Could not read the recording for replay." };
+            lock (gate)
+            {
+                PauseClock();
+                state = state with { State = PlaybackState.Failed,
+                    Error = ex is InvalidDataException ? ex.Message : "Could not read the recording for replay." };
+            }
             ready.TrySetException(ex);
+            FrameAvailable?.Invoke(this);
         }
+        finally
+        {
+            lock (gate) { step?.TrySetResult(); step = null; }
+        }
+    }
+
+    private static DateTimeOffset EligibleAt(MarketDataSession session, RecordedInterval range) =>
+        session.ExchangeWatermark is { } nanos
+            ? DateTimeOffset.UnixEpoch.AddTicks((long)(nanos / 100) + (nanos % 100 == 0 ? 0 : 1)) : range.StartUtc;
+
+    // Matching member copies use the group's verification. A differing recovery copy must be valid
+    // in its own right before restore can replace it with a newer shared boundary.
+    internal static string? VerifyMemberCopy(ReplaySetup setup, WorkspaceSource source, Stream snapshot, CancellationToken stop)
+    {
+        if (source.Day is not { } day) return null;
+        try
+        {
+            var range = setup.VerifySelection(day);
+            if (range is null || setup.Cursor is not { } cursor) return null;
+            snapshot.Position = 0;
+            using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(snapshot,
+                source.Instrument.Symbol, cancellation: stop, instrumentId: day.InstrumentId));
+            while ((session.LastComplete?.Record ?? 0) < cursor.Record && session.Step())
+                stop.ThrowIfCancellationRequested();
+            if (session.LastComplete != cursor || EligibleAt(session, range) > setup.Clock)
+                return "The chart's saved replay cursor or clock does not match the recording. Its setup is retained.";
+            return null;
+        }
+        catch (InvalidDataException ex) { return ex.Message; }
     }
 
     private void Commit(MarketDataSession session, bool all = false)
@@ -132,7 +185,7 @@ internal sealed class ChartReplay : IDisposable
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            if (step) return;
+            if (step is not null) return;
             if (state.State != PlaybackState.Playing) { Monitor.Wait(gate); continue; }
             var remaining = due - range.StartUtc - Elapsed;
             if (remaining <= TimeSpan.Zero) return;
@@ -146,40 +199,56 @@ internal sealed class ChartReplay : IDisposable
     {
         lock (gate)
         {
-            if (!initialized || state.State == PlaybackState.Preparing) return views.ToDictionary(p => p.Key, _ => state);
+            if (!initialized || state.State == PlaybackState.Preparing) return ChartTimeframes.Choices.ToDictionary(t => t, _ => state);
             var clock = state.State == PlaybackState.Playing ? range.StartUtc + TimeSpan.FromTicks(
                 Math.Min((range.EndUtc - range.StartUtc).Ticks, Elapsed.Ticks)) : state.Clock;
             return Frames(state.State, clock);
         }
     }
     internal ReplayFrame Snapshot() => SnapshotAll()[source.Timeframe];
-    internal void Pause()
+    internal bool Pause()
     {
         lock (gate)
         {
-            if (state.State != PlaybackState.Playing) return;
-            elapsed = TimeSpan.FromTicks(Math.Min((range.EndUtc - range.StartUtc).Ticks, Elapsed.Ticks));
-            state = state with { State = PlaybackState.Paused, Clock = range.StartUtc + elapsed };
+            PauseClock();
             Monitor.PulseAll(gate);
+            return !disposed && state.State == PlaybackState.Paused;
         }
+    }
+    private void PauseClock()
+    {
+        if (state.State != PlaybackState.Playing) return;
+        elapsed = TimeSpan.FromTicks(Math.Min((range.EndUtc - range.StartUtc).Ticks, Elapsed.Ticks));
+        state = state with { State = PlaybackState.Paused, Clock = range.StartUtc + elapsed };
     }
     internal void Resume()
     {
         lock (gate)
         {
-            if (state.State is not (PlaybackState.Paused or PlaybackState.Stopped) || Completion.IsCompleted) return;
-            started = time.GetTimestamp(); state = state with { State = PlaybackState.Playing };
+            if (state.State != PlaybackState.Paused || Completion.IsCompleted) return;
+            started = time.GetTimestamp();
+            state = state with { State = PlaybackState.Playing };
             Monitor.PulseAll(gate);
         }
     }
-    internal void MarkStopped() { lock (gate) state = state with { State = PlaybackState.Stopped }; }
-    internal void Step()
+    internal bool TryPauseForStep()
     {
-        Pause();
         lock (gate)
         {
-            if (state.State is not (PlaybackState.Paused or PlaybackState.Stopped) || Completion.IsCompleted) return;
-            step = true; Monitor.PulseAll(gate);
+            if (!HasNextStep) return false;
+            PauseClock();
+            return true;
+        }
+    }
+    internal Task? RequestStep()
+    {
+        lock (gate)
+        {
+            if (!HasNextStep) return null;
+            PauseClock();
+            step = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Monitor.PulseAll(gate);
+            return step.Task;
         }
     }
     public void Dispose()
@@ -187,7 +256,7 @@ internal sealed class ChartReplay : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            disposed = true; lifetime.Cancel(); Monitor.PulseAll(gate);
+            disposed = true; FrameAvailable = null; lifetime.Cancel(); Monitor.PulseAll(gate);
         }
         _ = Completion.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
     }
@@ -204,7 +273,8 @@ internal sealed class ChartReplay : IDisposable
             this.source = source;
             var width = source.Timeframe.Width();
             // Allocate by interval count, preserving the member's original UTC alignment.
-            bars = new TimeBarInterval[(int)(((range.EndUtc - source.Intervals[0].StartUtc).Ticks + width.Ticks - 1) / width.Ticks)];
+            var visibleTicks = Math.Max(0, (range.EndUtc - source.Intervals[0].StartUtc).Ticks);
+            bars = new TimeBarInterval[(int)((visibleTicks + width.Ticks - 1) / width.Ticks)];
             levels = new PriceLevels[bars.Length];
         }
         internal void Update(MarketDataSession session, bool all)
@@ -237,7 +307,7 @@ internal sealed class ChartReplay : IDisposable
                 cached = state with { Intervals = Array.AsReadOnly((TimeBarInterval[])bars.Clone()),
                     Dataset = priced.Length == 0 ? null : new(source.Instrument, source.Source, priced),
                     Footprints = new(source.Day!.Revision, source.Instrument.Symbol, source.Day.InstrumentId,
-                        bars[0].StartUtc, source.Timeframe.Width(), state.Cursor, levels.ToImmutableArray()) };
+                        source.Intervals[0].StartUtc, source.Timeframe.Width(), state.Cursor, levels.ToImmutableArray()) };
                 dirty = false;
             }
             if (cached.Footprints!.AsOf != state.Cursor) cached = cached with { Footprints = cached.Footprints.WithCursor(state.Cursor) };
