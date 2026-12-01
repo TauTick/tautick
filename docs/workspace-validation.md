@@ -581,9 +581,20 @@ the workspace APIs. A further native Step advanced the two surviving charts to
 record 3. With an invalid final record in a saved Overview interval, the native
 Group Overview button discarded the invalid selection and cleared the warning.
 The host checked the visible clock states and exited successfully.
-Windows pointer-driven tab transfer, desktop keyboard traversal and 200% Windows
-scale remain open. The Linux walkthroughs and recording measurements below
-describe the earlier PR build.
+
+On Windows 11 Pro build 26200, the Release build at `6973847` (.NET SDK
+10.0.302) ran the production workspace in three native windows on a synthetic
+four-record ES MBO recording. Windows reported 192 DPI for the H1 window
+(660 × 500 DIPs) and 96 DPI for M5 and M1. Using Tab and native keystrokes, the
+test created and joined the group, traversed the interval and transport controls,
+played, paused, stopped, stepped through tied records 1 and 3, and sought to
+record 4 at 12:00:35 UTC. Dragging the H1 content tab with the native pointer
+from the 200% window onto the M5 tab strip at 100% transferred the original tab.
+All three charts retained their group, cursor and paused clock. Keyboard Leave
+preserved the M1 position. The other two members stopped, stepped to record 1
+and returned to Overview together.
+
+The Linux walkthroughs and recording measurements below describe the earlier PR build.
 
 Linux native X11 checks used separate Xvfb displays, D-Bus sessions and disposable
 profiles with AT-SPI targets and XTEST input. The gallery's compact toolbar at
@@ -608,8 +619,8 @@ same operation against a paused replay preserved record 1 on all three members.
 Starting a range action on another member, canceling it through a timeframe change,
 and clicking the original chart also retained the group's empty selection. Captures
 were inspected and the application exited normally. Exhaustive keyboard traversal,
-physical mixed-DPI transitions and native replacement read-failure handling remain
-unverified. Headless checks do not substitute for those scenarios.
+physical mixed-DPI transitions and native replacement read-failure handling were
+outside that Linux walkthrough.
 
 A disposable headless probe used the production `ChartReplay` worker on the October
 28, 2026 GLBX.MDP3 ESZ6 recording, instrument 10252, compressed SHA-256
