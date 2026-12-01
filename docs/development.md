@@ -207,6 +207,8 @@ source and timeframe; the model cannot authenticate this metadata.
 the sequence into its own read-only collection of immutable values. The producer
 must not mutate the input during construction; afterwards it can reuse/change
 its collection without changing the dataset. No mutable array is exposed.
+For a verified recording copy, `WithSourceName` shares those immutable bars and
+coverage while retaining the filename accepted by that chart.
 
 The constructor rejects null bars, different intervals, duplicate/out-of-order
 starts and overlapping bars. It never sorts or fills. Gaps are valid and preserved.

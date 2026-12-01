@@ -12,6 +12,15 @@ public partial class ToolbarScene : UserControl
     private void InitializeComponentState()
     {
         if (!_tabsWired) { InitializeTabs(); _tabsWired = true; }
+        var groups = this.FindControl<ReplayGroupControl>("ReplayGroups")!;
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        void Show(Guid? selected) => groups.ShowGroups([new(id, "Synthetic replay")], selected, true, false);
+        Show(null);
+        groups.CreateRequested += () => { Show(id); if (DataContext is GalleryState state) state.Report("Created synthetic replay group."); };
+        groups.JoinRequested += selected => Show(selected);
+        groups.LeaveRequested += () => Show(null);
+        groups.StepRequested += () => { if (DataContext is GalleryState state) state.Report("Step event requested."); };
+        groups.SeekRequested += utc => { if (DataContext is GalleryState state) state.Report("Seek UTC requested: " + utc); };
         var chart = this.FindControl<BarChart>("PreviewChart")!;
         chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
         this.FindControl<ChartToolbar>("Toolbar")!.FitCommand = new PresentationCommand(chart.FitToData);

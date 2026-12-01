@@ -35,6 +35,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
     private readonly List<StudyInstance> _instances = [];
     private readonly Dictionary<string, StudyRegistration> _catalog;
     private BarDataset? _dataset;
+    private bool _datasetStaged;
     private Task<string>? _fingerprint;
     private BarDataset? _fingerprintData;
     private CancellationTokenSource? _fingerprintCancellation;
@@ -117,6 +118,15 @@ public sealed class ChartStudies : IChartSettingsParticipant
     }
     private void DatasetChanged()
     {
+        StageDataset();
+        if (!_datasetStaged || _disposed) return;
+        _datasetStaged = false;
+        Changed?.Invoke();
+    }
+
+    // A replay group invalidates each member's old study values before notifying any member.
+    internal void StageDataset()
+    {
         var workspace = (_document as ChartDocument)?.Source;
         var data = _document.Dataset;
         var input = workspace?.Overview ?? data;
@@ -131,17 +141,21 @@ public sealed class ChartStudies : IChartSettingsParticipant
             _fingerprint = workspace?.LegacyBinding is { } binding ? Task.FromResult(binding.Overview) :
                 input is null ? null : Task.Run(() => Fingerprint(input, source!.Token));
         }
-        // Clear every old result before any subscriber sees the replacement dataset.
+        _datasetStaged = true;
         foreach (var instance in _instances) Release(instance);
-        foreach (var instance in _instances) Start(instance);
-        Changed?.Invoke();
+        foreach (var instance in _instances) StartCalculation(instance);
     }
     private void Start(StudyInstance instance)
     {
         Release(instance);
+        StartCalculation(instance);
+        Changed?.Invoke();
+    }
+    private void StartCalculation(StudyInstance instance)
+    {
         if (_disposed) return;
         if (!_catalog.TryGetValue(instance.Saved.Descriptor.TypeId, out var registration))
-        { instance.Status = StudyStatus.Unsupported; instance.Message = "Unknown study; saved settings retained."; Changed?.Invoke(); return; }
+        { instance.Status = StudyStatus.Unsupported; instance.Message = "Unknown study; saved settings retained."; return; }
         try
         {
             registration.Definition.Validate(instance.Saved.Descriptor.Version, instance.Saved.Descriptor.Settings);
@@ -149,11 +163,11 @@ public sealed class ChartStudies : IChartSettingsParticipant
             if (!Color.TryParse(appearance.Color, out _) || !double.IsFinite(appearance.Width) || appearance.Width is < 0.5 or > 10)
                 throw new ArgumentException("Unsupported saved appearance; settings retained.");
         }
-        catch (Exception e) { instance.Status = StudyStatus.Unsupported; instance.Message = e.Message; Changed?.Invoke(); return; }
+        catch (Exception e) { instance.Status = StudyStatus.Unsupported; instance.Message = e.Message; return; }
         if ((registration.Definition.RequiredInput & ~StudyInput.Bars) != 0)
-        { instance.Status = StudyStatus.Unsupported; instance.Message = $"Required input unavailable: {registration.Definition.RequiredInput}."; Changed?.Invoke(); return; }
+        { instance.Status = StudyStatus.Unsupported; instance.Message = $"Required input unavailable: {registration.Definition.RequiredInput}."; return; }
         if (_dataset is not { } data)
-        { instance.Status = StudyStatus.WaitingForData; instance.Message = "Waiting for OHLCV bars."; Changed?.Invoke(); return; }
+        { instance.Status = StudyStatus.WaitingForData; instance.Message = "Waiting for OHLCV bars."; return; }
         var overview = _fingerprintData!;
         var descriptor = instance.Saved.Descriptor;
         var anchor = descriptor.TypeId == VwapDefinition.Id ? descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks : null;
@@ -169,7 +183,6 @@ public sealed class ChartStudies : IChartSettingsParticipant
         instance.Message = "Calculating over available data…";
         var operation = CalculateAsync();
         Pending = Task.WhenAll(Pending, operation);
-        Changed?.Invoke();
         async Task CalculateAsync()
         {
             object? result = null;
@@ -186,7 +199,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
                         && !data.Bars.Any(b => b.StartUtc.Ticks == anchor) && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
                         return null;
                     return registration.Definition.Calculate(data, saved.Descriptor.Settings, cancellation.Token);
-                });
+                }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception e) { error = e is OverflowException ? "Numeric limit exceeded; no VWAP values published." : e.Message; }

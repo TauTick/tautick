@@ -75,3 +75,11 @@ dotnet test tests/TauTick.Desktop.Tests --no-build --no-restore
 Build affected projects first after C# changes. Tests cover meaningful bindings, availability, commands, settings drafts and deterministic scene setup/reset; desktop tests cover the production import/chart/indicator seam. AXAML/template/resource changes also require the native edit → reload → inspect → exercise → refine loop. Source inspection and headless tests cannot establish native behavior. See the [validation record](../../samples/TauTick.UI.Gallery/VALIDATION.md) for actual checks and platform limits.
 
 HotAvalonia and the matching runtime XAML loader are pinned, private development dependencies. HotAvalonia's build targets disable weaving and remove their runtime references for Release (`HotAvaloniaIncludeXamlLoader=false`). The production Release output must contain neither reload binaries nor gallery/fixture dependencies. Do not add developer inspectors, endpoints or license requirements to production composition.
+
+`ReplayGroupControl` presents membership choices, create/leave requests, event Step
+and a UTC seek field. Its owner supplies names, readiness and actions, and can
+disable Step while keeping Seek available. The host can also disable membership
+changes during input selection or loading while transport remains available. The control performs
+no parsing, input verification or replay. `ReplayMembership`, `CreateReplayGroup`,
+`LeaveReplayGroup`, `StepEvent`, `SeekUtc` and `SeekReplay` are stable automation IDs.
+The gallery toolbar uses the same component with synthetic group actions.

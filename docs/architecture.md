@@ -46,7 +46,7 @@ MarketData aggregates executions by price and side. Charting presents Bid × Ask
 | [TauTick.Studies](../src/TauTick.Studies) | UI-independent calculation definitions and immutable results. The production catalog currently contains bar-based VWAP. |
 | [TauTick.MarketData](../src/TauTick.MarketData) | Owns bars, identity, coverage and the sequential session that publishes the book, trades and time bars. Builds the recorded-day intervals and their replay boundaries. Its simulated-live source pushes normalized records to a headless consumer in bounded batches. |
 
-Desktop verifies the local input and builds the initial candle overview from minute CSV bars or a cached MBO day on a worker. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. The chart document publishes the book, clock, cursor-visible bars and price levels together. Charting draws the prepared dataset and Desktop's studies consume the same bars.
+Desktop verifies the local input and builds the initial candle overview from minute CSV bars or a cached MBO day on a worker. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. A workspace replay owner holds one verified snapshot, reader, book and clock for independent replay or a named group. MarketData applies each event once and updates supported timeframe aggregates. The owner publishes coherent immutable timeframe frames with a generation and exact cursor to member chart documents; superseded preparation cannot publish. Charting draws the prepared dataset and Desktop's studies consume the same bars.
 Failed replacement keeps the accepted chart; closed or superseded work cannot
 publish into the current document. Drawing does no provider I/O or market-state
 reconstruction. See the [workspace](workspace.md), [chart](chart-control.md) and
@@ -67,7 +67,7 @@ MarketData streams completed-event trades and coverage to build interval aggrega
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.
-Linked replay across charts, detector warmup and saved experiments remain future work. Entry Trigger
+Replay groups share recorded playback across charts without linking their instruments or viewports. Detector warmup and saved experiments remain future work. Entry Trigger
 reuse from TradingLab is a proposed integration whose mechanism needs validation;
 see the [recorded-session brief](recorded-session-research.md). Live connections
 come after the historical workflow. The diagram does not claim performance or

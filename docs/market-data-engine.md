@@ -135,3 +135,11 @@ Record **achieved replay speed** as covered market duration divided by elapsed p
 ### Decisions to settle with fixtures
 
 Before publishing catalog-wide reusable series, confirm the ES session calendar and how the [implemented time-bar correction rules](time-bars.md) carry across days. Choose the month catalog encoding and checkpoint spacing from measured read, write, seek and storage costs. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
+
+### Recorded workspace replay groups
+
+The recorded subset of workspace adoption is implemented through a shared owner and
+all supported timeframes from one sequential session. Event Step and UTC Seek retain
+complete-event boundaries; exact saved cursors distinguish equal timestamps. See
+[workspace group behavior](workspace.md#replay-groups) and its validation record.
+Live group switching, generalized checkpoints and experiment storage remain proposed.

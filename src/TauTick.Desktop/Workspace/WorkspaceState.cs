@@ -1,12 +1,22 @@
 using TauTick.MarketData;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using TauTick.Charting;
 
 namespace TauTick.Desktop.Workspace;
 
+internal sealed record SavedReplayOrigin([property: JsonRequired] Guid? GroupId);
 internal sealed record ChartState(Guid Id, string ViewType, string ContractYearText, int? InputContractYear,
     CsvInputReference? Input, ChartTimeRange? TimeRange, Dictionary<string, SavedChartSettings> Settings,
-    ChartPriceRange? ManualPriceRange = null, ChartTimeframe Timeframe = ChartTimeframe.M5);
+    ChartPriceRange? ManualPriceRange = null, ChartTimeframe Timeframe = ChartTimeframe.M5, Guid? ReplayGroup = null, ReplaySetup? Replay = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedReplayOrigin? ReplayOrigin { get; init; }
+    internal UnreadableChartReplay? UnreadableReplay { get; set; }
+    internal UnreadableChartInput? UnreadableInput { get; set; }
+    internal bool UnverifiedGroup { get; init; }
+}
 internal sealed record LayoutNode(string Kind, Guid? ViewId, double? Proportion, bool Vertical,
     int ActiveIndex, List<LayoutNode> Children);
 internal sealed record FloatingLayout(LayoutNode Root, WindowGeometry Geometry);
@@ -14,7 +24,12 @@ internal sealed record DockLayoutState(LayoutNode Root, List<FloatingLayout> Win
 internal sealed record ContentTabState(Guid Id, string Name, DockLayoutState Layout, List<ChartState> Charts);
 internal sealed record WorkspaceWindowState(Guid Id, WindowGeometry Geometry, List<ContentTabState> Tabs, Guid SelectedTab);
 internal sealed record WorkspaceState(int Version, string Name, List<WorkspaceWindowState> Windows,
-    Guid? ActiveWindow, Guid? ActiveChart);
+    Guid? ActiveWindow, Guid? ActiveChart, List<ReplayGroupState>? ReplayGroups = null)
+{
+    internal IReadOnlyList<UnreadableReplayGroup> UnreadableGroups { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonNode? UnreadableReplayGroups { get; init; }
+}
 internal sealed record LegacyWorkspaceState(int Version, DockLayoutState Shell, List<ContentTabState> Workspaces,
     WindowGeometry? MainWindow, Guid? ActiveChart);
 
@@ -37,10 +52,7 @@ public sealed class WorkspaceStore(string path)
                 var json = await File.ReadAllTextAsync(Path);
                 using var document = JsonDocument.Parse(json);
                 var legacy = document.RootElement.GetProperty("Version").GetInt32() == 1;
-                var state = legacy ? Migrate(JsonSerializer.Deserialize<LegacyWorkspaceState>(json, JsonOptions)
-                    ?? throw new InvalidDataException("Layout is empty.")) : JsonSerializer.Deserialize<WorkspaceState>(json, JsonOptions)
-                    ?? throw new InvalidDataException("Layout is empty.");
-                Validate(state);
+                var state = WorkspaceReplayJson.Read(document.RootElement, JsonOptions);
                 return (state, legacy ? "The previous layout was migrated to windows and content tabs. Its file is retained until save, then backed up." : null);
             });
         }
@@ -53,7 +65,7 @@ public sealed class WorkspaceStore(string path)
     internal Task SaveAsync(WorkspaceState state) => Task.Run(async () =>
     {
         Validate(state);
-        var json = JsonSerializer.Serialize(state, JsonOptions);
+        var json = WorkspaceReplayJson.Write(state, JsonOptions);
         if (System.Text.Encoding.UTF8.GetByteCount(json) > 4 * 1024 * 1024)
             throw new InvalidDataException("Layout file is too large.");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
@@ -142,7 +154,7 @@ public sealed class WorkspaceStore(string path)
 
     internal static void Validate(WorkspaceState state)
     {
-        if (state.Version != 2 || state.Windows is null || state.Windows.Count is < 1 or > 64)
+        if (state.Version is not (2 or 3) || state.Windows is null || state.Windows.Count is < 1 or > 64)
             throw new InvalidDataException("Unsupported workspace format.");
         ValidateName(state.Name);
         var ids = new HashSet<Guid>();
@@ -167,9 +179,7 @@ public sealed class WorkspaceStore(string path)
                         || chart.Settings.Any(x => string.IsNullOrWhiteSpace(x.Key) || x.Key.Length > 200 || x.Value is null
                             || x.Value.Version < 1 || x.Value.Value.ValueKind == JsonValueKind.Undefined))
                         throw new InvalidDataException("Invalid chart descriptor.");
-                    if (chart.Input is { } input && (string.IsNullOrWhiteSpace(input.Path) || !System.IO.Path.IsPathFullyQualified(input.Path)
-                        || input.Length < 0 || input.Sha256 is null || input.Sha256.Length != 64
-                        || !input.Sha256.All(Uri.IsHexDigit))) throw new InvalidDataException("Invalid input reference.");
+                    if (chart.Input is { IsValid: false }) throw new InvalidDataException("Invalid input reference.");
                     allCharts.Add(chart.Id);
                 }
                 if (workspace.Layout is null || workspace.Layout.Windows is null || workspace.Layout.Windows.Count != 0)

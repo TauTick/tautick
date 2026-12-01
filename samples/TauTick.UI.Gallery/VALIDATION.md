@@ -119,3 +119,12 @@ was restored, and captures/drivers remain outside Git at
 `/tmp/tautick-tau11-gallery/`. Windows, physical DPI/monitors and Wayland were not
 verified. The [workspace validation](../../docs/workspace-validation.md) records
 cross-window application checks separately.
+
+### Replay group presentation — 2026-12-01
+
+On Ubuntu/Aquila Debug (.NET 10.0.115), isolated native X11 gallery sessions at
+100% and 200% exercised the shared membership create/leave actions, event Step
+and typed UTC Seek. AT-SPI targets supplied bounds for XTEST input. Inspected
+compact-window captures showed wrapped, reachable controls and the expected
+synthetic result text. Windows, full keyboard traversal and physical mixed-DPI
+behavior remain unverified. Desktop group evidence is in `docs/workspace-validation.md`.

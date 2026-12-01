@@ -8,6 +8,9 @@ TauTick connects discretionary observation of recorded markets with repeatable e
 The complete arrangement of TauTick's windows and their contents. One workspace is active at a time; a named saved layout records that arrangement.
 _Avoid_: Workspace tab for a content tab
 
+**Replay group**:
+A persistent association of charts sharing a selected replay interval, playback clock, completed-event cursor and transport controls, independently of their content tabs and native windows. Instrument selection and chart navigation remain per chart.
+
 **Content tab**:
 A named page in a workspace window that contains an independent chart layout or is empty. Moving a content tab carries its contents and settings to its receiving window.
 

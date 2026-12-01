@@ -8,6 +8,7 @@ public sealed class MarketDataSession : IDisposable
     private readonly RestingOrderBook book;
     private readonly SessionTradeHistory? trades;
     private readonly CursorCandleIndex? candleIndex;
+    private Dictionary<ChartTimeframe, CursorCandleIndex>? chartIndexes;
     private SessionState state;
 
     public MarketDataSession(IOrderBookSource source, bool retainTradeHistory = true)
@@ -29,6 +30,22 @@ public sealed class MarketDataSession : IDisposable
         return new(source, false, new CursorCandleIndex(timeframe.Width(), start,
             checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true));
     }
+
+    /// <summary>One book and event stream with independent aggregates for each supported chart interval.</summary>
+    public static MarketDataSession ForReplayGroup(IOrderBookSource source, DateTimeOffset midnight)
+    {
+        ulong start = checked((ulong)(midnight - DateTimeOffset.UnixEpoch).Ticks * 100);
+        var indexes = ChartTimeframes.Choices.ToDictionary(t => t, t => new CursorCandleIndex(t.Width(), start,
+            checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true));
+        var session = new MarketDataSession(source, false, indexes[ChartTimeframe.M1]);
+        session.chartIndexes = indexes;
+        session.trades!.AdditionalIndexes = indexes.Where(p => p.Key != ChartTimeframe.M1).Select(p => p.Value).ToArray();
+        return session;
+    }
+
+    public TimeBarInterval ReadCursorBar(ChartTimeframe timeframe, DateTimeOffset startUtc) => chartIndexes![timeframe].Read(startUtc);
+    public PriceLevels ReadCursorLevels(ChartTimeframe timeframe, DateTimeOffset startUtc) => chartIndexes![timeframe].ReadLevels(startUtc);
+    public (ulong Start, ulong End) CursorChanges(ChartTimeframe timeframe) => chartIndexes![timeframe].Changes;
 
     public PriceLevels ReadCursorLevels(DateTimeOffset startUtc) => (candleIndex
         ?? throw new InvalidOperationException("Expected a chart replay session.")).ReadLevels(startUtc);

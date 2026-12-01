@@ -19,6 +19,8 @@ public sealed partial class ChartDocument : IChartDocument
     private int? _restoreYear;
     private int? _unresolvedYear;
     private CsvInputReference? _unresolvedInput;
+    internal UnreadableChartInput? UnreadableInput { get; private set; }
+    internal const string InputRecoveryNotice = "The saved input reference could not be read. Use Open Databento file to choose a replacement.";
     private ChartTimeRange? _range;
     private string _year = "";
 
@@ -82,7 +84,13 @@ public sealed partial class ChartDocument : IChartDocument
     }
     public int? ContractYear => _year is { Length: 4 } text && text.All(c => c is >= '0' and <= '9')
         && int.TryParse(text, out var year) && year > 0 ? year : null;
-    public string? Notice { get; private set; }
+    private string? notice;
+    public string? Notice
+    {
+        get => notice ?? (UnreadableInput is not null ? InputRecoveryNotice :
+            Replay?.IsPreparingDeparture(this) == true ? ReplayOwner.DepartureNotice : null);
+        private set => notice = value;
+    }
     public event Action? Changed;
     public event Action? DatasetChanged;
     public event Action? Closed;
@@ -144,22 +152,34 @@ public sealed partial class ChartDocument : IChartDocument
         else if (Notice == pending) Notice = null;
     }
 
-    internal ChartState Capture()
+    internal ChartState Capture(Func<ReplayOwner, ReplaySetup>? captureShared = null)
     {
         VerifyAccess();
         // Materialize legacy study bindings even when a restored chart has no attached view yet.
         if (Session.Source?.LegacyBinding is not null && _settings.ContainsKey("indicators")) _ = Studies;
         foreach (var (key, participant) in _participants)
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
+        var setup = Replay is { GroupId: not null } group
+            ? group.CaptureMember(this, captureShared?.Invoke(group) ?? group.Capture()) : Replay?.Capture() ?? UnresolvedReplay;
         return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
             Session.InputReference ?? _unresolvedInput, _range,
-            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference);
+            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference, Replay?.GroupId ?? UnresolvedGroup, setup)
+        {
+            ReplayOrigin = Replay is null && HasSavedReplay ? savedReplayOrigin : new(Replay?.GroupId),
+            UnreadableReplay = UnreadableReplay, UnreadableInput = UnreadableInput
+        };
     }
 
     internal void PrepareRestore(ChartState state)
     {
         IsRestoring = state.Input is not null;
         TimeframePreference = Enum.IsDefined(state.Timeframe) ? state.Timeframe : ChartTimeframe.M5;
+        UnresolvedGroup = state.ReplayGroup;
+        UnresolvedReplay = state.Replay;
+        UnreadableReplay = state.UnreadableReplay;
+        savedReplayOrigin = state.ReplayOrigin;
+        unverifiedGroup = state.UnverifiedGroup;
+        Frame = PendingRestoreFrame();
         _year = state.ContractYearText;
         foreach (var (key, value) in state.Settings) _settings[key] = value;
         foreach (var (key, participant) in _participants)
@@ -168,27 +188,37 @@ public sealed partial class ChartDocument : IChartDocument
                 catch (Exception) { _unappliedSettings.Add(key); }
         RefreshSettingsNotice();
         _unresolvedInput = state.Input;
+        UnreadableInput = state.UnreadableInput;
         _restoreYear = _unresolvedYear = state.InputContractYear;
         _range = state.TimeRange;
         ManualPriceRange = state.ManualPriceRange;
         Changed?.Invoke();
     }
 
-    internal async Task RestoreAsync(ChartState state)
+    internal Task RestoreAsync(ChartState state)
     {
         PrepareRestore(state);
-        if (state.Input is null) { _restoreYear = null; return; }
-        if (_restoreYear is not (>= 1 and <= 9999) && state.Input.Symbol is null)
+        return RestorePreparedInputAsync(state);
+    }
+
+    internal async Task<string?> RestorePreparedInputAsync(ChartState state, ReplaySetup? groupSetup = null)
+    {
+        if (state.Input is null) { _restoreYear = null; return null; }
+        if (_restoreYear is not (>= 1 and <= 9999) && state.Input is { Symbol: null, InstrumentId: null })
         {
             _restoreYear = null;
             IsRestoring = false;
             Notice = "The saved input has no valid full contract year. Use Open Databento file to load it explicitly.";
             Changed?.Invoke();
-            return;
+            return null;
         }
-        await Session.RestoreAsync(state.Input);
+        string? memberError = null;
+        if (state.Replay is { } member && groupSetup is not null && !member.SameSavedSetup(groupSetup) && state.UnreadableReplay is null)
+            await Session.RestoreAsync(state.Input, (source, snapshot, stop) =>
+                memberError = ChartReplay.VerifyMemberCopy(member, source, snapshot, stop));
+        else await Session.RestoreAsync(state.Input);
         IsRestoring = false;
-        if (IsClosed) return;
+        if (IsClosed) return null;
         if (Extent is { } extent)
         {
             if (state.TimeRange is { } range && range.StartUtcTicks >= extent.StartUtcTicks
@@ -204,6 +234,7 @@ public sealed partial class ChartDocument : IChartDocument
         // Keep unresolved reference/year/range for a future restart instead of forgetting missing data.
         _restoreYear = null;
         Changed?.Invoke();
+        return memberError;
     }
 
     internal void Close()
@@ -222,6 +253,7 @@ public sealed partial class ChartDocument : IChartDocument
         _range = null;
         ManualPriceRange = null;
         _unresolvedInput = null;
+        UnreadableInput = null;
         LatestChart.ClearDataset();
         Changed?.Invoke();
         foreach (var participant in _participants.Values)
@@ -233,6 +265,7 @@ public sealed partial class ChartDocument : IChartDocument
         Closed?.Invoke();
         Changed = null;
         DatasetChanged = null;
+        TransportAvailabilityChanged = null;
         Closed = null;
         FitRequested = null;
         WindowOwner = null;
@@ -244,18 +277,22 @@ public sealed partial class ChartDocument : IChartDocument
         object? accepted = (object?)Session.Source ?? Session.Dataset;
         if (!ReferenceEquals(_accepted, accepted))
         {
-            RetireReplay();
             Selection = null;
-            Frame = null;
+            Frame = IsRestoring ? PendingRestoreFrame() : null;
             Picking = RangePick.None;
             RetireFootprints();
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
+            if (!IsRestoring) ClearReplayReference();
             _acceptedYear = Session.Source?.Instrument.ContractMonth?.Year ?? _attemptYear;
             _unresolvedInput = null;
+            UnreadableInput = null;
             _unresolvedYear = null;
             _range = Extent;
             ManualPriceRange = null;
+            // Detaching can immediately notify every chart that the group catalog changed.
+            _studies?.StageDataset();
+            RetireReplay();
             DatasetChanged?.Invoke();
         }
         Changed?.Invoke();

@@ -1,0 +1,44 @@
+using Avalonia.Controls;
+using Avalonia.Layout;
+
+namespace TauTick.Desktop.Workspace;
+
+public sealed partial class ChartDocument
+{
+    private bool openingInput;
+    internal bool CanChangeMembership => !IsClosed && !IsRestoring && !Session.IsBusy && !openingInput;
+
+    internal async Task OpenInputAsync()
+    {
+        if (!CanChangeMembership) return;
+        openingInput = true;
+        try
+        {
+            Changed?.Invoke();
+            if ((Replay?.GroupId is not null || UnresolvedGroup.HasValue && !HasUnidentifiedMembership && !CanClearSavedReplay) &&
+                (WindowOwner?.Invoke() is not { } host || !await ConfirmReplacement(host))) return;
+            if (!IsClosed) await Session.OpenAsync();
+        }
+        finally
+        {
+            openingInput = false;
+            if (!IsClosed) Changed?.Invoke();
+        }
+    }
+
+    private static Task<bool> ConfirmReplacement(Window host)
+    {
+        var dialog = new Window { Title = "Replace grouped chart input", Width = 440, Height = 170,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
+        var accept = new Button { Content = "Change file/instrument and leave replay group" };
+        var cancel = new Button { Content = "Cancel" };
+        accept.Click += (_, _) => dialog.Close(true);
+        cancel.Click += (_, _) => dialog.Close(false);
+        dialog.Content = new StackPanel { Margin = new(16), Spacing = 10, Children =
+        {
+            new TextBlock { Text = "Only this chart will leave after a replacement is successfully loaded.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            accept, cancel
+        } };
+        return dialog.ShowDialog<bool>(host);
+    }
+}

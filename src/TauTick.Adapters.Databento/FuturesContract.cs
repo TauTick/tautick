@@ -55,12 +55,18 @@ public static class FuturesContract
 
     public static InstrumentIdentity Resolve(RecordedContract contract, string? inputPath, int? verifiedYear,
         CancellationToken stop, Interval? recording)
+        => Resolve(contract, inputPath, verifiedYear, stop, recording, out _);
+
+    public static InstrumentIdentity Resolve(RecordedContract contract, string? inputPath, int? verifiedYear,
+        CancellationToken stop, Interval? recording, out bool missingYearOnly)
     {
+        missingYearOnly = false;
         bool outright = TryResolve(contract.Symbol, verifiedYear, out var identity);
         if (!outright && verifiedYear.HasValue) throw new InvalidDataException("The saved maturity conflicts with the selected contract.");
         if (!outright || inputPath is null) return identity;
         stop.ThrowIfCancellationRequested();
         var definitions = new List<Definition>();
+        bool incomplete = false;
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(inputPath))!;
@@ -79,6 +85,7 @@ public static class FuturesContract
                 {
                     // A decoded update can contradict a constant tick even if later bytes fail.
                     // Keep the matches for their own maturity and time without certifying from this file.
+                    incomplete = true;
                     for (int i = firstMatch; i < definitions.Count; i++)
                         definitions[i] = definitions[i] with { IncompleteFile = true };
                 }
@@ -89,7 +96,11 @@ public static class FuturesContract
             return definitions.Count == 0 ? identity : new(identity.Symbol, identity.Venue, identity.Kind, identity.ContractMonth);
         }
 
-        if (definitions.Count == 0) return identity;
+        if (definitions.Count == 0)
+        {
+            missingYearOnly = !incomplete && identity.ContractMonth is null;
+            return identity;
+        }
         var maturities = definitions.GroupBy(d => d.Month);
         DateOnly? month = identity.ContractMonth;
         decimal? tick = null;
@@ -103,7 +114,11 @@ public static class FuturesContract
                 tick = candidates[0].State.Tick;
             }
             else if (candidates.Length == 0 && !definitions.Any(d => d.Overlaps(window.Start, window.End)))
-                return identity; // Only unrelated lifetimes, so the product fallback still applies.
+            {
+                // Only unrelated lifetimes, so the product fallback still applies.
+                missingYearOnly = !incomplete && identity.ContractMonth is null;
+                return identity;
+            }
         }
         else
         {
