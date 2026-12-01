@@ -155,6 +155,7 @@ public partial class InspectorWindow : Window
         CloseSource.IsEnabled = dayLoad is not null || day is not null || pending is not null || active is not null;
         CancelOpen.IsVisible = dayLoad is not null;
         FitDay.IsVisible = FitTrades.IsVisible = ReplayInterval.IsVisible = day is not null;
+        DayNavigation.IsVisible = day is not null;
         FitTrades.IsEnabled = Chart.Dataset is not null;
         ReplayInterval.IsEnabled = selection is not null && pending is null && dayLoad is null;
         PriceControls.IsVisible = day is null || frame is not null;

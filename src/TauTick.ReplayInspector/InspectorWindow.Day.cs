@@ -1,3 +1,5 @@
+using System.Globalization;
+using Avalonia.Input;
 using TauTick.Adapters.Databento;
 using TauTick.Charting;
 using TauTick.MarketData;
@@ -23,6 +25,11 @@ public partial class InspectorWindow
             Refresh();
         };
         Chart.BarClicked += ChooseBar;
+        GoTime.Click += (_, _) => JumpToTime();
+        JumpTime.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; JumpToTime(); }
+        };
         FitDay.Click += (_, _) => Chart.FitToData();
         FitTrades.Click += (_, _) =>
         {
@@ -119,6 +126,37 @@ public partial class InspectorWindow
         selectedInterval = FormattableString.Invariant($"Historical  {bar.StartUtc:HH:mm:ss}–{bar.EndUtc:HH:mm:ss} UTC   ·   O {bar.Open}   H {bar.High}   L {bar.Low}   C {bar.Close}   V {bar.Volume}   ·   Coverage {interval.Coverage}");
         notice = null;
         Refresh();
+    }
+
+    private void JumpToTime()
+    {
+        if (day is null) return;
+        if (!TimeOnly.TryParseExact(JumpTime.Text?.Trim(), "HH:mm:ss", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var time))
+        {
+            notice = "Enter a UTC time as HH:mm:ss (00:00:00–23:59:59) within the open day.";
+            Refresh();
+            return;
+        }
+
+        var interval = day.Bars[(int)(time.Ticks / RecordedDay.Width.Ticks)];
+        if (interval.Values is not { } bar)
+        {
+            string activity = interval.IsKnownQuiet ? "Known quiet (no trades; volume 0)." : "No observed trades; volume unavailable.";
+            notice = FormattableString.Invariant(
+                $"No priced candle in {interval.StartUtc:HH:mm:ss}–{interval.StartUtc + interval.Interval:HH:mm:ss} UTC. {activity} Coverage {interval.Coverage}.");
+            Refresh();
+            return;
+        }
+
+        // Keep a closer zoom, but make an overview's target wide enough to identify.
+        long span = Math.Min(TimeSpan.FromMinutes(5).Ticks,
+            Chart.VisibleTimeRange is { } visible ? visible.EndUtcTicks - visible.StartUtcTicks : TimeSpan.TicksPerDay);
+        long start = Math.Clamp(bar.StartUtc.Ticks + bar.Interval.Ticks / 2 - span / 2,
+            day.StartUtc.Ticks, day.StartUtc.AddDays(1).Ticks - span);
+        ChooseBar(bar);
+        Chart.TryRestoreTimeRange(new(start, start + span));
+        Chart.TryRestorePriceRange(null);
     }
 
     private void StopReplay()
