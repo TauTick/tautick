@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="TauTick.UI.ReplayGroupControl" Classes="tau">
+  <WrapPanel>
+    <TextBlock Text="Replay" VerticalAlignment="Center" Margin="0,0,4,0" />
+    <ComboBox x:Name="Membership" AutomationProperties.AutomationId="ReplayMembership" MinWidth="120" MaxWidth="180" />
+    <Button x:Name="Create" Content="Create group" Classes="tau tauCompact" AutomationProperties.AutomationId="CreateReplayGroup" />
+    <Button x:Name="Leave" Content="Leave group" Classes="tau tauCompact" AutomationProperties.AutomationId="LeaveReplayGroup" />
+    <Button x:Name="Step" Content="Step event" Classes="tau tauCompact" AutomationProperties.AutomationId="StepEvent" />
+    <TextBox x:Name="Position" PlaceholderText="UTC: yyyy-MM-dd HH:mm:ss" MinWidth="215" AutomationProperties.AutomationId="SeekUtc" />
+    <Button x:Name="Seek" Content="Seek UTC" Classes="tau tauCompact" AutomationProperties.AutomationId="SeekReplay" />
+  </WrapPanel>
+</UserControl>

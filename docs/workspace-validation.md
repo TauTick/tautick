@@ -375,3 +375,121 @@ One Linux Release process on a six-vCPU Intel Broadwell VM read the October 28, 
 | Peak process working set across these operations | 86.9 MiB |
 
 These are single observations of data-ready latency and a clock-accelerated replay workload. They exclude native rendering and presentation. [Local recording guide](sample-data/README.md#verify-a-local-daily-mbo-recording)
+
+## Replay groups
+
+TAU-31 development validation, 2026-12-01, based on `7c4b744` plus the uncommitted
+replay-group change. Ubuntu x64 on Aquila, six virtual Intel Broadwell CPUs, .NET
+SDK 10.0.115, Debug builds. Locked restore and solution tests passed (415 tests
+before review corrections). The final desktop suite passed 123 tests, including
+28 replay-group cases; the focused group/standalone replay run passed 60 tests.
+Focused desktop tests compare H1/M5/M1 bars, footprints and book observations to
+sequential session queries at multi-record and tied-time boundaries. They cover
+independent groups, join/leave, content-tab transfer, last-member disposal, exact
+cursor restore, quiet-period seek, supersession and changed-input failure. Existing
+standalone replay, studies, chart navigation and persistence regressions also ran.
+Additional cases cover
+Play and Step after failed seek, saved instrument/symbol/length conflicts, catalog
+notifications and unique default names, canceled/failed/successful grouped input
+replacement, and all five timeframe projections against sequential references
+through a late correction and coverage gap. Window-level Ctrl+O uses the grouped
+replacement action. The desktop build passed without warnings or errors.
+Regression cases hold Leave completions until a newer request has
+superseded them, checking both successful preparation and a changed-file failure.
+The successful independent chart remains able to Step; a failed replacement Leave
+retains the original group. A disk save/reopen case verifies that recovering a
+missing group by creating and leaving a new one persists an independent paused
+replay. Range-pick regressions cover First, Last, Adjust start and Adjust end when
+joining a group with no interval, an Overview selection or paused replay. Rejected
+joins retain the unfinished pick. A separate case verifies that another member's
+range action or Group Overview invalidates obsolete picks without reviving an old
+selection when the timeframe changes.
+
+Linux native X11 checks used separate Xvfb displays, D-Bus sessions and disposable
+profiles with AT-SPI targets and XTEST input. The gallery's compact toolbar at
+100% and 200% exercised create, leave, event Step and typed UTC seek requests;
+inspected captures showed the controls wrapping within the window. The desktop
+opened an invented ESZ2023/ID 7 DBN recording, created a group, selected an M5
+range with native chart input, stepped to record 31, sought to 12:30:20 UTC while
+remaining at record 31, played/paused, stopped at opening record 30, returned to
+Overview and left the group. The same single-chart workflow also ran at 200%. Subsequent native checks used
+H1/M5/M1 in three windows: all members joined directly from the restored catalog,
+shared Step/Seek/Play/Pause/Stop/Overview, left/rejoined and continued after a member
+closed. Dragging the H1 content tab into the M5 window retained membership and
+record 1; stepping advanced both visible and hidden members to record 2. Selecting
+the previously hidden M5 tab showed that same completed cursor. Captures were
+inspected and the owned native processes exited normally. UTC Seek was also
+invoked with Tab/Enter. Canceling the grouped replacement confirmation and then
+canceling the native file picker retained all three memberships and paused
+cursors. Ctrl+O from the content-tab header also displayed the explicit combined
+replacement action. A native regression started a range pick, joined a group with
+no interval, and clicked the chart again without a crash or a new selection. The
+same operation against a paused replay preserved record 1 on all three members.
+Starting a range action on another member, canceling it through a timeframe change,
+and clicking the original chart also retained the group's empty selection. Captures
+were inspected and the application exited normally. Windows native acceptance, exhaustive keyboard traversal,
+physical mixed-DPI transitions and native replacement read-failure handling remain
+unverified. Headless checks do not substitute for those scenarios.
+
+A disposable headless probe used the production `ChartReplay` worker on the October
+28, 2026 GLBX.MDP3 ESZ6 recording, instrument 10252, compressed SHA-256
+`83fbaa55f35cba1290552b413c68b7bd1569a20909d4e2f2d0a93646f2e27b79`.
+It selected [12:00,12:05) UTC, reconstructed to 12:00:10 and consumed either one
+(H1) or three (H1/M5/M1) prepared projections at roughly 20 Hz for five seconds.
+This measures worker/projection consumption, not native rendering or membership
+validation. The probe's short raw symbol had unresolved contract-month metadata;
+production membership correctly requires a resolved contract. The first open took
+44.265 seconds; recorded-day cache state before that open was not controlled.
+OS file-cache state was uncontrolled throughout. Subsequent passes were warm in the
+same process; peak working set is cumulative process high-water, not per-group memory.
+
+| Pass / projection consumers | Preparation + seek | Five-second playback wall time | Process peak after playback |
+| --- | ---: | ---: | ---: |
+| First / 1 | 10.921 s | 5.065 s | 81.1 MiB |
+| Warm / 3 | 9.352 s | 5.031 s | 84.8 MiB |
+| Warm / 1 | 9.555 s | 5.061 s | 88.7 MiB |
+| Warm / 3 | 9.617 s | 5.080 s | 93.4 MiB |
+
+Every preparation reached source record 2,112,456. Each worker uses one source,
+book and clock and maintains all five supported timeframe aggregates, irrespective
+of presentation count; attaching another view does not reconstruct another book.
+No cold-cache latency, UI responsiveness under this real-file workload, native
+three-chart throughput, hardware presentation latency or Windows performance
+claim follows from this projection-only measurement. Native workload measurements
+are recorded separately below.
+
+### Native recorded-day workload
+
+The same Debug build and machine then ran the actual desktop with one H1 chart,
+and in a separate process with H1/M5/M1 in three native windows at 100% scale.
+All charts used the reference recording above, with explicitly verified contract
+year 2026 (December 2026, instrument 10252). Each process began with a fresh
+profile and empty recorded-day cache. Loading Overview populated that cache before
+the measured replay commands; replay measurements therefore used an already-read
+file. OS file-cache state was uncontrolled, and no cold-OS-cache claim is made.
+The first seek in each process reconstructed [12:00,12:05) to 12:00:10 UTC;
+the warm seek repeated it after playback. Each preparation reached record
+2,112,456, and all three views reported identical clocks, cursors and best quotes.
+
+| Actual chart views / pass | Seek command to visible paused result | Observed playback duration | Peak process resident memory after seek / playback |
+| --- | ---: | ---: | ---: |
+| H1 / first | 17.831 s | 6.087 s | 228.9 / 235.2 MiB |
+| H1 / warm | 12.735 s | 6.134 s | 240.0 / 240.6 MiB |
+| H1, M5, M1 / first | 12.552 s | 7.338 s | 258.8 / 259.4 MiB |
+| H1, M5, M1 / warm | 10.995 s | 7.010 s | 263.1 / 263.3 MiB |
+
+AT-SPI located the controls and XTEST invoked Seek, Play and Pause. Timings include
+native command delivery and accessibility observation. The driver waited five
+seconds before locating and pressing Pause, so the observed playback durations
+include that input/observation overhead and are not latency or throughput targets.
+Memory is Linux `VmHWM`, cumulative within each process, including native charts
+and loaded history. Captures of the paused chart views were inspected. Both
+processes closed normally. These single observations do not establish comparative
+speed, frame-time percentiles or Windows performance.
+
+The desktop integration tests establish that the members reference the same
+`ReplayOwner`; its single `ChartReplay` owns one session/source and reconstructs
+one book. Adding members consumes additional timeframe projections from that
+session, rather than starting additional replay workers. Separate groups have
+separate owners. The native workload exercised this composition with real charts;
+it was not an independent profiler count of decoder invocations.

@@ -103,7 +103,7 @@ public sealed class MainWindow : Window
             {
                 e.Handled = true;
                 if (!chart.IsRestoring && !chart.Session.IsBusy)
-                { Controller.ActivateChart(id); await chart.Session.OpenAsync(); }
+                { Controller.ActivateChart(id); await chart.OpenInputAsync(); }
             }
             else if (e.Key == Key.D0) { e.Handled = true; Controller.ActivateChart(id); chart.FitToData(); }
             else if (e.Key == Key.I) { e.Handled = true; chart.OpenIndicators(); }

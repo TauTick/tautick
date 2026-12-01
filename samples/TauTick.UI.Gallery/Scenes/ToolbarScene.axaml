@@ -5,6 +5,7 @@
     <TextBlock Text="Toolbar and content tabs" Classes="tauHeading" />
     <TextBlock Text="SYNTHETIC · invented minute bars, including a gap and known zero volume" TextWrapping="Wrap" />
     <ui:ChartToolbar x:Name="Toolbar" ShowContractYear="False" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+    <ui:ReplayGroupControl x:Name="ReplayGroups" />
     <Grid>
       <chart:BarChart x:Name="PreviewChart" Height="300" Focusable="True" AutomationProperties.AutomationId="BarChart" />
       <TextBlock x:Name="EmptyTab" Margin="16" Text="Empty synthetic content tab" IsVisible="False" />

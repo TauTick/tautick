@@ -75,9 +75,47 @@ Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol 
 1. Open a daily recording and use **Select range**. Click the first and last priced candles in the selected timeframe. The highlight covers both, and the UTC readout shows the exclusive right edge. On M5, clicking 16:50 and 16:55 selects [16:50, 17:00). Choose **Play** after the first click for a single candle.
 2. Use **Adjust start** or **Adjust end** and click the replacement candle. Drag to pan, use the wheel to zoom or choose **Fit**. The selected UTC times stay anchored to the recording. While replay advances, manually positioned prices stay fixed. Switch to a second chart, adjust its view and return to the first to recover its own time and price ranges.
 3. **Play** copies the recording to a private temporary file on a worker and verifies its SHA-256 against the selected revision. The worker prepares the opening book and replays from that copy, so editing the original during playback keeps the active run on the verified revision. A new run verifies the file again. The clock starts after warmup, follows exchange time at 1× and displays New York local time with EST or EDT. An event between two 100 ns playback ticks becomes eligible on the later tick. The cursor and quotes identify the last complete event. The plotted OHLCV and studies use trades published through that cursor, including corrections to preceding candles. Hover over an interval to inspect its coverage and closed state at that cursor. A fully covered quiet interval shows zero volume. Partial or missing coverage with no prints shows unknown volume.
-4. **Pause** holds the clock, book and candles. **Play** resumes. The exclusive end holds the last eligible event. **Stop** restores the prepared opening frame. **Overview** returns to the historical chart with the range available. Each chart has its own transport.
+4. **Pause** holds the clock, book and candles. **Play** resumes. The exclusive end holds the last eligible event. **Stop** restores the prepared opening frame. **Overview** returns to the historical chart with the range available. Independent charts have their own transport; replay group controls target the named group.
 
 Zoom around a bar with the wheel or stretch the time axis. When the columns fit and the price rows have enough vertical space, the candle narrows and its Bid × Ask quantities appear. Stretch the right price axis if rows are crowded. Sellers are on the left, buyers on the right, and `?` marks unknown aggressor volume. Hover a row for its exact price, quantities, UTC bar time and coverage. Zooming out returns to candles. Your first close view of a recording prepares historical detail in the background. During replay, even the first close view uses the current completed event. [Chart zoom and layout](chart-control.md#bid--ask-footprints)
+
+## Replay groups
+
+Configure each MBO chart's instrument and timeframe independently. In **Replay**, choose
+**Create group** on an accepted chart, or select an existing group by name. Creation
+pauses an active replay without resetting its position. A join adopts the group's exact
+UTC selection and completed-event boundary; it never changes the chart's instrument.
+An accepted join discards that chart's unfinished range pick. Rejected joins retain it.
+Only the same verified recording revision and resolved contract are compatible.
+Identical bytes at different local paths are accepted; CSV and unresolved identities
+receive a reason instead of becoming members.
+
+The named group shares Play, Pause, Stop, **Step event**, **Seek UTC**, range selection
+and **Group Overview**. Enter an ISO UTC time inside the displayed half-open interval
+(the exclusive end is also a valid seek destination). Seek reconstructs off the UI
+thread, retains the preceding coherent frame while preparing, and finishes paused.
+Step publishes exactly one complete event, including quote-only and multi-record events.
+Equal-time events remain distinct. Stop displays the prepared opening state. Overview
+shows historical data; replay shows only data through its completed event.
+Starting a new group range action or returning to Group Overview cancels obsolete
+range picks on the other members. The initiating chart can finish its two-click
+selection using its own bar boundaries.
+
+**Leave group** prepares an independent paused replay at the captured position while
+remaining members keep playing. Replacing a grouped chart's input offers **Change
+file/instrument and leave replay group**; only a successfully accepted replacement
+leaves. Canceled or failed input reads retain membership. Panning, fitting, price
+scaling, studies and footprint zoom remain local to each chart. A pending group
+preparation must finish or be canceled with Overview before membership changes.
+
+Groups belong to the workspace and survive content-tab/window transfers. Closing the
+last member releases the worker and verified temporary snapshot. Each group has one
+reader, book and clock; its timeframe aggregates are published together. A hidden
+chart may miss paints, but it does not skip market events or drive another clock.
+Workspace version 3 retains group IDs/names, member IDs, verified contract references,
+selection, mode, complete cursor (including record ordering) and quiet-period clock.
+Missing input or invalid group references retain recovery information. Reopening
+never resumes playback automatically. This is setup persistence, not crash recovery.
 
 ## Ownership, commands and close policy
 
@@ -112,7 +150,7 @@ ignores cancellation retains its borrowed stream until it returns.
 The active arrangement is stored at `TauTick/workspace-v1.json` under .NET's
 `LocalApplicationData` (`$XDG_DATA_HOME` or `~/.local/share` on Linux and
 `%LOCALAPPDATA%` on Windows). The filename is retained for compatibility; its current
-schema is **version 2**. Earlier named snapshots in `TauTick/layouts/` and their
+schema is **version 3**. Earlier named snapshots in `TauTick/layouts/` and their
 stored names remain intact and compatible with the existing persistence layer.
 The interface exposes no workspace name, switcher or named save/load action.
 Automatic close/exit saves update only the active snapshot and preserve its
@@ -120,7 +158,7 @@ stored workspace name. Save/load operations are coordinated across windows;
 an exit requested during restore waits for persistence to finish.
 This is local layout persistence, not continuous crash recovery or experiment storage.
 
-Version 2 records the workspace name, stable window/tab/chart identities, each
+Version 3 records the workspace name, stable window/tab/chart identities, each
 window's ordered tabs and selection, the active window/chart, normal geometry and
 maximized state, empty tabs, each tab's root/tab/split tree, proportions, focused
 chart and chart input/settings state. Dock runtime objects and market data are
@@ -135,7 +173,7 @@ a same-directory temporary file and atomic replacement; the prior file becomes
 `.backup`. Corrupt/unsupported layouts retain their source and produce a recoverable
 explanation; a named load failure keeps the current arrangement.
 
-Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview with the saved time and manual price ranges. The chart stores its MBO timeframe preference. Older charts default to M5. Layouts saved before manual price navigation use automatic price fitting. The replay position and selection last for the lifetime of the chart document. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
+Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview with the saved time and manual price ranges. The chart stores its MBO timeframe preference. Older charts default to M5. Layouts saved before manual price navigation use automatic price fitting. Replay selections and precise completed-event positions are saved, including the clock between events. Saved replays reconstruct paused; Overview stays historical. Version 1 and 2 charts migrate as independent. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
 Verification and parsing use the same private temporary snapshot on a worker.
 Missing/changed inputs retain the saved reference, accepted year and range for
 recovery. Opening the file explicitly accepts replacement input. Unknown study settings are

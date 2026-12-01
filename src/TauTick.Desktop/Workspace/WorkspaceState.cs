@@ -6,7 +6,7 @@ namespace TauTick.Desktop.Workspace;
 
 internal sealed record ChartState(Guid Id, string ViewType, string ContractYearText, int? InputContractYear,
     CsvInputReference? Input, ChartTimeRange? TimeRange, Dictionary<string, SavedChartSettings> Settings,
-    ChartPriceRange? ManualPriceRange = null, ChartTimeframe Timeframe = ChartTimeframe.M5);
+    ChartPriceRange? ManualPriceRange = null, ChartTimeframe Timeframe = ChartTimeframe.M5, Guid? ReplayGroup = null, ReplaySetup? Replay = null);
 internal sealed record LayoutNode(string Kind, Guid? ViewId, double? Proportion, bool Vertical,
     int ActiveIndex, List<LayoutNode> Children);
 internal sealed record FloatingLayout(LayoutNode Root, WindowGeometry Geometry);
@@ -14,7 +14,7 @@ internal sealed record DockLayoutState(LayoutNode Root, List<FloatingLayout> Win
 internal sealed record ContentTabState(Guid Id, string Name, DockLayoutState Layout, List<ChartState> Charts);
 internal sealed record WorkspaceWindowState(Guid Id, WindowGeometry Geometry, List<ContentTabState> Tabs, Guid SelectedTab);
 internal sealed record WorkspaceState(int Version, string Name, List<WorkspaceWindowState> Windows,
-    Guid? ActiveWindow, Guid? ActiveChart);
+    Guid? ActiveWindow, Guid? ActiveChart, List<ReplayGroupState>? ReplayGroups = null);
 internal sealed record LegacyWorkspaceState(int Version, DockLayoutState Shell, List<ContentTabState> Workspaces,
     WindowGeometry? MainWindow, Guid? ActiveChart);
 
@@ -142,7 +142,7 @@ public sealed class WorkspaceStore(string path)
 
     internal static void Validate(WorkspaceState state)
     {
-        if (state.Version != 2 || state.Windows is null || state.Windows.Count is < 1 or > 64)
+        if (state.Version is not (2 or 3) || state.Windows is null || state.Windows.Count is < 1 or > 64)
             throw new InvalidDataException("Unsupported workspace format.");
         ValidateName(state.Name);
         var ids = new HashSet<Guid>();

@@ -98,3 +98,7 @@ Close with the window close button or Alt+F4, require process exit code 0, then 
 Add an AXAML UserControl under `Scenes`, using real shared controls and a typed `GalleryState` or a separate gallery-owned sample model. Add its stable key to `GalleryOptions.SceneNames` and the `GalleryWindow.ResetScene` factory; keep startup and reset deterministic, then add a focused setup/state test. Restart after adding a file/class. Use existing `SyntheticBars.Create` and `BarChart.SetDataset` for chart context; fixtures are explicitly invented, immutable and prepared before rendering.
 
 Extend the library through presentation APIs, demonstrate the exact implementation here, then integrate at a narrow desktop seam. The production chart toolbar already uses `ChartToolbar` and `Theme`, with the same base theme order and Inter font. Do not copy its appearance into a gallery lookalike. Design values remain provisional; record accepted source-backed conventions in the [library guide](../../src/TauTick.UI/README.md), and measurements/limitations in [VALIDATION.md](VALIDATION.md).
+
+The toolbar scene includes `ReplayGroupControl`: create/join/leave the synthetic
+group, step an event, enter a UTC seek value and inspect `SceneResult`. These are
+presentation requests; the desktop integration exercises market reconstruction.

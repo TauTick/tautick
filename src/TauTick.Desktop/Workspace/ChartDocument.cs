@@ -153,13 +153,15 @@ public sealed partial class ChartDocument : IChartDocument
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
             Session.InputReference ?? _unresolvedInput, _range,
-            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference);
+            new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference, Replay?.GroupId ?? UnresolvedGroup, Replay?.Capture() ?? UnresolvedReplay);
     }
 
     internal void PrepareRestore(ChartState state)
     {
         IsRestoring = state.Input is not null;
         TimeframePreference = Enum.IsDefined(state.Timeframe) ? state.Timeframe : ChartTimeframe.M5;
+        UnresolvedGroup = state.ReplayGroup;
+        UnresolvedReplay = state.Replay;
         _year = state.ContractYearText;
         foreach (var (key, value) in state.Settings) _settings[key] = value;
         foreach (var (key, participant) in _participants)
@@ -251,6 +253,7 @@ public sealed partial class ChartDocument : IChartDocument
             RetireFootprints();
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
+            if (!IsRestoring) { UnresolvedGroup = null; UnresolvedReplay = null; }
             _acceptedYear = Session.Source?.Instrument.ContractMonth?.Year ?? _attemptYear;
             _unresolvedInput = null;
             _unresolvedYear = null;

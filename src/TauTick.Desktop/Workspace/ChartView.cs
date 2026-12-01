@@ -21,6 +21,7 @@ internal sealed class ChartView : UserControl
     private readonly TextBlock _error = new() { Name = "LoadError", Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
     private readonly StackPanel _legend = new() { Spacing = 2 };
+    private readonly ReplayGroupControl _groups = new();
     private readonly WrapPanel _transport = new();
     private readonly ComboBox _timeframe = new() { Name = "Timeframe", ItemsSource = ChartTimeframes.Choices,
         MinWidth = 68, Margin = new(0, 0, 8, 0) };
@@ -38,6 +39,21 @@ internal sealed class ChartView : UserControl
     internal ChartView(ChartDocument document, Func<Control?>? commands = null)
     {
         _document = document;
+        _groups.CreateRequested += document.CreateReplayGroup;
+        _groups.LeaveRequested += document.LeaveReplayGroup;
+        _groups.StepRequested += document.StepReplay;
+        _groups.JoinRequested += id =>
+        {
+            if (document.Workspace?.ReplayGroups.FirstOrDefault(g => g.GroupId == id) is { } group) document.JoinReplayGroup(group);
+        };
+        _groups.SeekRequested += text =>
+        {
+            if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var clock)
+                && document.Selection is { } range && clock >= range.StartUtc && clock <= range.EndUtc)
+                document.SeekReplay(clock);
+            else document.ReplayNotice("Enter a UTC time within the selected interval.");
+        };
         Chart = new BarChart { Name = "BarChart", Focusable = true };
         document.SurfaceCreated(Chart);
         _toolbar.ShowContractYear = false;
@@ -63,13 +79,13 @@ internal sealed class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
         if (commands?.Invoke() is { } menu) _toolbar.AdditionalContent = menu;
-        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _transport, _interval, _clock, _detail, _legend } };
+        var header = new StackPanel { Spacing = 2, Margin = new(6, 3), Children = { _toolbar, _summary, _status, _error, _notice, _groups, _transport, _interval, _clock, _detail, _legend } };
         var panel = new DockPanel();
         DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         panel.Children.Add(header);
         panel.Children.Add(Chart);
         Content = panel;
-        _toolbar.OpenRequested += async (_, _) => { document.Activate?.Invoke(); await document.Session.OpenAsync(); };
+        _toolbar.OpenRequested += async (_, _) => { document.Activate?.Invoke(); await document.OpenInputAsync(); };
         _toolbar.FitRequested += (_, _) => { document.Activate?.Invoke(); document.FitToData(); };
         AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel, true);
         AddHandler(GotFocusEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Bubble, true);
@@ -80,7 +96,7 @@ internal sealed class ChartView : UserControl
             {
                 e.Handled = true;
                 document.Activate?.Invoke();
-                await document.Session.OpenAsync();
+                await document.OpenInputAsync();
             }
             else if (e.Key == Key.I) { e.Handled = true; document.OpenIndicators(); }
             else if (e.Key == Key.D0)
@@ -109,6 +125,11 @@ internal sealed class ChartView : UserControl
         var picking = _document.Picking;
         Chart.PickingBars = picking != RangePick.None;
         Chart.HighlightRange(range is null ? null : new(range.StartUtc.Ticks, range.EndUtc.Ticks));
+        _groups.IsVisible = source is not null;
+        _groups.ShowGroups(documentGroups(), _document.Replay?.GroupId, range is not null, _document.Replay?.Preparing == true);
+        var target = _document.Replay?.GroupId is not null ? _document.Replay.Name + " · " : "Independent · ";
+        _select.Content = _document.Replay?.GroupId is not null ? "Select group range" : "Select range";
+        _overview.Content = _document.Replay?.GroupId is not null ? "Group Overview" : "Overview";
         _transport.IsVisible = source?.Day is not null;
         _timeframe.SelectedItem = source?.Timeframe ?? ChartTimeframe.M5;
         _timeframe.IsEnabled = frame is null && !_document.IsRestoring && !_document.Session.IsBusy;
@@ -127,7 +148,7 @@ internal sealed class ChartView : UserControl
         };
         _interval.IsVisible = source is not null;
         _interval.Text = source?.Day is null ? "Event replay requires the underlying MBO recording."
-            : (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
+            : target + (frame is null ? "Overview · " : "Replay · ") + (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
         _clock.IsVisible = frame is not null;
         _clock.Text = frame switch
         {
@@ -137,6 +158,9 @@ internal sealed class ChartView : UserControl
             _ => $"{frame.State} · {ReplayFrame.LocalClock(frame.Clock)} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
         };
     }
+
+    private ReplayGroupChoice[] documentGroups() => _document.Workspace?.ReplayGroups
+        .Select(g => new ReplayGroupChoice(g.GroupId, g.Name)).ToArray() ?? [];
 
     private void RefreshDetail()
     {

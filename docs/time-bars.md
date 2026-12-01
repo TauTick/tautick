@@ -128,7 +128,7 @@ The workspace projects the selected UTC day to M1, M5, M30, H1 or H4. H4 starts 
 
 Historical detail is a second, cancellable streaming read of the verified recording. An ordered UTC grid of 1,440 minutes retains executed quantities at their exact billionth-unit prices. Higher timeframes sum each side at each price. Per-chart projections share the minute basis. Bars and coverage come from the same verified day. Footprint grids identify the revision, symbol, instrument ID, interval, UTC origin and completed publication cursor.
 
-Replay warms only the selected timeframe’s candle and level indexes alongside the opening book. Each completed event updates the affected exchange-time buckets. The worker transfers the changed bars and immutable levels together when the event is due. Previously published frames retain their rows. Stop restores the opening frame, the exclusive end displays the last eligible event, and Overview selects the historical grid. The workspace holds bounded interval and price aggregates without a raw event history.
+Workspace replay warms candle and level indexes for all five supported timeframes alongside one opening book. Each completed event updates the affected exchange-time buckets. The worker transfers the changed bars and immutable levels together when the event is due, and each chart consumes its own timeframe projection. Previously published frames retain their rows. Stop restores the opening frame, the exclusive end displays the last eligible event, and Overview selects the historical grid. The workspace holds bounded interval and price aggregates without a raw event history.
 
 ## Scope and verification
 
@@ -162,4 +162,14 @@ their chart.
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-a-recorded-range) share recorded-day replay boundaries. The Inspector maintains 15-second cursor buckets. The workspace publishes candles and Bid × Ask rows at its selected timeframe. Tick bars, general seeking and strategy execution remain proposed. Windows synthetic validation alone leaves Linux runtime acceptance and production-day throughput unverified.
+The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-a-recorded-range) share recorded-day replay boundaries. The Inspector maintains 15-second cursor buckets. The workspace publishes candles and Bid × Ask rows at each chart’s selected timeframe and supports seeking within the selected UTC interval. Tick bars and strategy execution remain proposed. Native platform acceptance and recording-based measurements are tracked in the [workspace validation record](workspace-validation.md#replay-groups).
+
+## Shared replay projections
+
+`MarketDataSession.ForReplayGroup` uses one source and book, publishing each completed
+event to incremental M1/M5/M30/H1/H4 aggregates. Each timeframe independently computes
+its closure, correction and coverage semantics; it does not roll up a finished
+historical overview. Desktop copies all changed intervals and price levels before
+advancing its public cursor. The decoded next event stays private until eligible.
+Owned frames retain the recording revision and worker generation as well as the
+complete source position. Seeking reconstructs sequentially from initialization.

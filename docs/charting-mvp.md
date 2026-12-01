@@ -58,6 +58,6 @@ MBO will require separate correctness, sustained-throughput and burst tests with
 - Measure presented-frame time, input latency and lifetime across repeated opens on named target machines. Use the earlier CSV and software redraw records as workload-specific baselines.
 - The exact-price Bid × Ask renderer uses fixed thresholds. Price grouping and additional representations remain open.
 - Define session boundaries and adequate trade coverage before offering exact session VWAP. The desktop's current study uses loaded bars.
-- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. The [workspace](workspace.md#replay-a-recorded-range) replays selected UTC ranges independently per chart. Linked charts and repeatable experiments remain proposed. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
+- The headless engine reconstructs MBO depth and the standalone Inspector replays recorded intervals. The [workspace](workspace.md#replay-a-recorded-range) replays selected UTC ranges independently or through [replay groups](workspace.md#replay-groups) sharing a completed-event cursor. Linked live feeds and repeatable experiments remain proposed. [Engine design](market-data-engine.md) · [Recorded-session brief](recorded-session-research.md)
 
 Supported OS versions, future source contracts and quantitative performance targets beyond the initial workload still need validation.

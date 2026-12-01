@@ -9,7 +9,7 @@ using TauTick.MarketData;
 namespace TauTick.Desktop.Workspace;
 
 /// <summary>One live workspace owns windows; windows own tabs; tabs own chart lifetimes.</summary>
-internal sealed class WorkspaceController : IChartHost
+internal sealed partial class WorkspaceController : IChartHost
 {
     private readonly List<WorkspaceWindow> _windows = [];
     private IChartDocument? _active;
@@ -155,6 +155,7 @@ internal sealed class WorkspaceController : IChartHost
     {
         var label = $"Chart {tab.Charts.Count + 1}";
         var view = tab.Factory.View(document.Id, label, () => new ChartView(document, () => ChartMenu(tab, document)));
+        document.Workspace = this;
         document.IsWorkspaceHosted = true;
         document.WindowOwner = () => _windows.FirstOrDefault(w => w.Tabs.Contains(tab))?.Host;
         document.Activate = () => ActivateChart(document.Id);
@@ -223,12 +224,12 @@ internal sealed class WorkspaceController : IChartHost
         Changed?.Invoke();
     }
 
-    internal WorkspaceState Capture(WindowGeometry? geometry = null) => new(2, Name,
+    internal WorkspaceState Capture(WindowGeometry? geometry = null) => new(3, Name,
         _windows.Select((w, i) => new WorkspaceWindowState(w.Id,
             i == 0 && geometry is not null ? geometry : w.Host?.CaptureGeometry() ?? w.Geometry,
             w.Tabs.Select(t => new ContentTabState(t.Id, t.Name, t.Factory.Capture(t.Root) with { FocusedView = t.ActiveChartId },
                 t.Charts.Values.Select(c => c.Capture()).ToList())).ToList(), w.SelectedTabId ?? w.Tabs[0].Id)).ToList(),
-        ActiveWindow.Id, _active?.Id);
+        ActiveWindow.Id, _active?.Id, CaptureReplayGroups());
 
     internal async Task RestoreAsync(WorkspaceState state, WorkspaceWindow? receivingWindow = null)
     {
@@ -294,6 +295,7 @@ internal sealed class WorkspaceController : IChartHost
         ActiveWindow.Host?.Activate();
         // Parallel verification avoids serializing unrelated saved inputs. Each document owns cancellation.
         await Task.WhenAll(restore.Where(x => !x.Document.IsClosed).Select(x => x.Document.RestoreAsync(x.State)));
+        if (!IsClosed && generation == _generation) await RestoreReplayGroups(state, restore);
     }
 
     internal WorkspaceWindow Owner(ContentTab tab) => _windows.Single(w => w.Tabs.Contains(tab));

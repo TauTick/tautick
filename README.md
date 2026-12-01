@@ -55,3 +55,7 @@ Download the public minute CSV outside the checkout. Choose **Open Databento fil
 ## License
 
 To be determined.
+
+Recorded charts can join a named [replay group](docs/workspace.md#replay-groups)
+to share playback, event stepping and UTC seeking while keeping their own timeframe
+and viewport. Saved replay positions reopen paused. See the [validation record](docs/workspace-validation.md#replay-groups) for platform limits.

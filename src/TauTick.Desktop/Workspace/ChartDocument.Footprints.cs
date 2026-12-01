@@ -22,7 +22,7 @@ public sealed partial class ChartDocument
         VerifyAccess();
         if (IsClosed || Frame is not null || Session.IsBusy || IsRestoring || Source?.Day is null ||
             !Enum.IsDefined(timeframe) || timeframe == Source.Timeframe) return;
-        if (Picking != RangePick.None) Selection = previousSelection;
+        if (Picking != RangePick.None) { Selection = previousSelection; Replay?.SetSelection(previousSelection); }
         Picking = RangePick.None;
         TimeframePreference = timeframe;
         Source = Session.Source!.WithTimeframe(timeframe);

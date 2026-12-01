@@ -7,8 +7,35 @@ internal enum RangePick { None, First, Last, AdjustStart, AdjustEnd }
 
 public sealed partial class ChartDocument
 {
-    private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private ChartReplay? worker;
+    internal ReplayOwner? Replay { get; set; }
+    internal WorkspaceController? Workspace { get; set; }
+    internal Guid? UnresolvedGroup { get; set; }
+    internal ReplaySetup? UnresolvedReplay { get; set; }
+    private ReplayOwner Owner()
+    {
+        if (Replay is null) { var owner = new ReplayOwner(this); owner.Attach(this); }
+        return Replay!;
+    }
+    internal void ReceiveReplay(RecordedInterval? selection, ReplayFrame? frame)
+    {
+        Selection = selection;
+        Publish(frame);
+        Changed?.Invoke();
+    }
+    internal void ReplayGroupsChanged() => Changed?.Invoke();
+    internal void ReplayNotice(string? message) { Notice = message; Changed?.Invoke(); }
+    internal void CreateReplayGroup() => Workspace?.CreateReplayGroup(this);
+    internal void JoinReplayGroup(ReplayOwner group)
+    {
+        var reason = group.Compatibility(this);
+        if (reason is not null) { ReplayNotice(reason); return; }
+        FinishRangePick();
+        group.Attach(this); UnresolvedGroup = null; UnresolvedReplay = null; ReplayNotice(null);
+    }
+    internal void LeaveReplayGroup() { if (Replay?.GroupId is not null) _ = Replay.Leave(this); }
+    internal void FinishRangePick() { Picking = RangePick.None; previousSelection = null; }
+    internal void StepReplay() { if (Source?.Day is not null && Selection is not null) Owner().Step(); }
+    internal void SeekReplay(DateTimeOffset clock) { if (Source?.Day is not null && Selection is not null) Owner().Seek(clock); }
     private RecordedInterval? previousSelection;
     internal RangePick Picking { get; private set; }
     internal RecordedInterval? Selection { get; private set; }
@@ -17,8 +44,9 @@ public sealed partial class ChartDocument
     internal void BeginPick(RangePick mode)
     {
         if (IsClosed || Source?.Day is null) return;
-        if (Picking == RangePick.None) previousSelection = Selection;
+        var previous = Picking == RangePick.None ? Selection : previousSelection;
         Overview();
+        previousSelection = previous;
         Picking = mode;
         Changed?.Invoke();
     }
@@ -41,56 +69,29 @@ public sealed partial class ChartDocument
             else end = Selection.StartUtc.UtcTicks % bar.Interval.Ticks == 0
                 ? Selection.StartUtc + bar.Interval : Selection.StartUtc;
         }
-        Selection = day.SelectRange(first, end);
-        Picking = Picking == RangePick.First ? RangePick.Last : RangePick.None;
+        var selected = day.SelectRange(first, end);
+        var nextPick = Picking == RangePick.First ? RangePick.Last : RangePick.None;
+        var previous = previousSelection;
+        Owner().SetSelection(selected);
+        Picking = nextPick;
+        previousSelection = nextPick == RangePick.None ? null : previous;
         Changed?.Invoke();
     }
 
     internal void Play()
     {
-        if (IsClosed || Selection is not { } range || Session.InputReference is not { } input) return;
+        if (IsClosed || Selection is null || Session.InputReference is null) return;
         Picking = RangePick.None;
-        if (worker is not null && Frame?.State == PlaybackState.Paused)
-            worker.Resume();
-        else
-        {
-            RetireReplay();
-            worker = new ChartReplay(Source!, input.Path, range);
-            refresh.Tick += RefreshReplay;
-            refresh.Start();
-        }
-        RefreshReplay(null, EventArgs.Empty);
+        Owner().Play();
     }
-
-    internal void Pause()
-    {
-        worker?.Pause();
-        RefreshReplay(null, EventArgs.Empty);
-    }
-
-    internal void Stop()
-    {
-        if (worker is null) return;
-        var prepared = worker.Prepared;
-        if (prepared is null) { Overview(); return; }
-        RetireReplay();
-        Publish(prepared);
-    }
-
+    internal void Pause() => Replay?.Pause();
+    internal void Stop() => Replay?.Stop();
     internal void Overview()
     {
-        RetireReplay();
-        Picking = RangePick.None;
-        if (Frame is null) Changed?.Invoke();
-        else Publish(null);
-    }
-
-    private void RefreshReplay(object? sender, EventArgs e)
-    {
-        if (worker is null) return;
-        var frame = worker.Snapshot();
-        Publish(frame);
-        if (frame.State is PlaybackState.Ended or PlaybackState.Failed) refresh.Stop();
+        Replay?.Overview();
+        FinishRangePick();
+        Publish(null);
+        Changed?.Invoke();
     }
 
     private void Publish(ReplayFrame? frame)
@@ -102,11 +103,5 @@ public sealed partial class ChartDocument
         Changed?.Invoke();
     }
 
-    private void RetireReplay()
-    {
-        refresh.Stop();
-        refresh.Tick -= RefreshReplay;
-        worker?.Dispose();
-        worker = null;
-    }
+    private void RetireReplay() => Replay?.Detach(this);
 }

@@ -11,6 +11,7 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
     private ulong? pendingTime;
     private bool hasWatermark;
     private ulong watermark;
+    internal IReadOnlyList<CursorCandleIndex> AdditionalIndexes { get; set; } = [];
     public PublishedTrade? LatestTrade { get; private set; }
 
     public ulong? Watermark => hasWatermark ? watermark : null;
@@ -43,6 +44,8 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
                 pendingTrades.ToArray(), pendingCoverage.ToArray()));
         else
             candleIndex.Publish(update.Position, pendingTrades, pendingCoverage, previous, watermark);
+        foreach (var index in AdditionalIndexes)
+            index.Publish(update.Position, pendingTrades, pendingCoverage, previous, watermark);
         if (pendingTrades.Count > 0)
             LatestTrade = new PublishedTrade(pendingTrades[^1], update.Position);
         if (TradePublished is { } publish)
