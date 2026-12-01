@@ -208,7 +208,11 @@ public sealed class BarChart : Control
     public void SetDataset(BarDataset dataset) => SetDataset(dataset, null);
 
     /// <summary>Optionally fit a wider time range so leading and trailing empty intervals remain visible.</summary>
-    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange, bool preserveNavigation = false)
+    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange, bool preserveNavigation = false) =>
+        SetDataset(dataset, timeRange, preserveNavigation, []);
+
+    /// <summary>Installs candles and their prepared study visuals at the same display boundary.</summary>
+    public void SetDataset(BarDataset dataset, ChartTimeRange? timeRange, bool preserveNavigation, IEnumerable<StudyVisual> studies)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(dataset);
@@ -219,7 +223,8 @@ public sealed class BarChart : Control
                 throw new ArgumentException("The overview must include all supplied bars.", nameof(timeRange));
             viewport = new(timeRange.StartUtcTicks, timeRange.EndUtcTicks, viewport.Low, viewport.High);
         }
-        ReplaceDataset(dataset, viewport, dataset.Interval, preserveNavigation);
+        ReplaceDataset(dataset, viewport, dataset.Interval, preserveNavigation,
+            studies.Where(s => ReferenceEquals(s.Dataset, dataset)).ToArray());
     }
 
     /// <summary>Show a bounded UTC time axis with no prices or candles.</summary>
@@ -239,14 +244,15 @@ public sealed class BarChart : Control
         ReplaceDataset(null, null, default);
     }
 
-    private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval, bool preserveNavigation = false)
+    private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval, bool preserveNavigation = false,
+        IReadOnlyList<StudyVisual>? studies = null)
     {
         if (preserveNavigation && viewport is not null && _viewport is { } current && _interval == interval
             && _fittedViewport?.StartTicks == viewport.StartTicks && _fittedViewport.EndTicks == viewport.EndTicks)
         {
             _intervals = null;
             _dataset = dataset;
-            _studies = [];
+            _studies = studies ?? [];
             _fittedViewport = viewport;
             _viewport = current.WithPrices(current.ManualPriceRange, viewport);
             InvalidateLayout();
@@ -256,7 +262,7 @@ public sealed class BarChart : Control
 
         var manual = preserveNavigation ? ManualPriceRange : null;
         ResetInteraction();
-        _studies = Array.Empty<StudyVisual>();
+        _studies = studies ?? [];
         _footprints = null;
         _selection = null;
         _priceMarker = null;

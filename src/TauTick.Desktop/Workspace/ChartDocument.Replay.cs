@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using TauTick.MarketData;
+using TauTick.Studies;
 
 namespace TauTick.Desktop.Workspace;
 
@@ -8,6 +9,7 @@ internal enum RangePick { None, First, Last, AdjustStart, AdjustEnd }
 public sealed partial class ChartDocument
 {
     internal ReplayOwner? Replay { get; set; }
+    internal IEnumerable<VwapSettings> ReplayStudySettings => _studies?.ReplaySettings ?? [];
     internal WorkspaceController? Workspace { get; set; }
     internal Guid? UnresolvedGroup { get; set; }
     internal ReplaySetup? UnresolvedReplay { get; set; }

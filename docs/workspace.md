@@ -107,6 +107,12 @@ thread, retains the preceding coherent frame while preparing, and finishes pause
 An invalid UTC entry shows a prompt beneath the Seek controls. A rejected join
 still shows its reason, and correcting the time clears only the Seek prompt.
 Step publishes exactly one complete event, including quote-only and multi-record events.
+Each chart receives candles and VWAP values for that event together. A book-only
+update keeps the existing line. A new trade revises the forming candle and its
+anchored value together, even when only volume changes. During Play the display
+can skip intermediate frames while the worker applies every eligible update.
+The same publication rules apply to independent replay. Each chart keeps its
+own study settings. [VWAP calculation and anchors](indicators.md)
 Equal-time events remain distinct. During a Step, including preparation from
 Overview, the transport accepts one enabled follow-up command. That command runs after
 all charts receive the completed event. Commands requested during a chart update

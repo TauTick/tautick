@@ -1,6 +1,8 @@
 using Avalonia.Threading;
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using TauTick.MarketData;
+using TauTick.Studies;
 
 namespace TauTick.Desktop.Workspace;
 
@@ -9,6 +11,7 @@ internal sealed class ReplayOwner : IDisposable
 {
     private readonly HashSet<ChartDocument> members = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly TimeProvider time;
     private ChartReplay? worker, pending;
     private Action? followUp;
     private bool delivering, followUpPosted;
@@ -45,11 +48,12 @@ internal sealed class ReplayOwner : IDisposable
     internal bool CanOverview => TransportAvailable && (PresentedState is not null || RestoreError is not null || HasRangePick);
     internal bool IsDisposed { get; private set; }
     internal event Action<ReplayOwner>? Disposing;
-    internal ReplayOwner(ChartDocument chart, ReplaySetup? saved = null)
+    internal ReplayOwner(ChartDocument chart, ReplaySetup? saved = null, TimeProvider? time = null)
     {
         Source = chart.Source!;
         Input = chart.Session.InputReference!;
         recovery = saved;
+        this.time = time ?? TimeProvider.System;
         timer.Tick += (_, _) => Refresh();
     }
     internal void Attach(ChartDocument chart)
@@ -59,6 +63,7 @@ internal sealed class ReplayOwner : IDisposable
         previous?.RemoveMember(chart);
         members.Add(chart);
         chart.Replay = this;
+        ConfigureStudies();
         if (AwaitingRestore && GroupId.HasValue)
             (memberRecovery ??= [])[chart] = chart.UnresolvedReplay;
         chart.ClearReplayReference();
@@ -86,6 +91,24 @@ internal sealed class ReplayOwner : IDisposable
         memberRecovery?.Remove(chart);
         if (departures.Remove(chart, out var departure)) departure.Dispose();
         members.Remove(chart);
+        ConfigureStudies();
+    }
+
+    private static ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>> StudySettings(IEnumerable<ChartDocument> charts) =>
+        charts.Where(c => c.Source is not null).GroupBy(c => c.Source!.Timeframe)
+            .ToImmutableDictionary(g => g.Key, g => g.SelectMany(c => c.ReplayStudySettings).ToImmutableHashSet());
+
+    internal Task StudyConfiguration => worker?.StudyConfiguration ?? Task.CompletedTask;
+
+    internal void ConfigureStudies()
+    {
+        if (worker is not null || pending is not null)
+        {
+            var settings = StudySettings(members);
+            worker?.ConfigureStudies(settings);
+            pending?.ConfigureStudies(settings);
+        }
+        foreach (var (member, departure) in departures) departure.ConfigureStudies(StudySettings([member]));
     }
     private void NotifyRemainingTransport()
     {
@@ -283,7 +306,8 @@ internal sealed class ReplayOwner : IDisposable
         pending?.Dispose();
         preparationError = null;
         var paths = members.Select(member => member.Session.InputReference!.Path).Distinct().ToArray();
-        var candidate = pending = new ChartReplay(Source, paths, Selection, autoPlay: false, seek: clock, exactRecord: record);
+        var candidate = pending = new ChartReplay(Source, paths, Selection, time, autoPlay: false, seek: clock, exactRecord: record,
+            studies: StudySettings(members));
         Refresh(updatePick: member => member.SetRangePick(RangePick.None));
         try
         {
@@ -338,7 +362,7 @@ internal sealed class ReplayOwner : IDisposable
     {
         if (!members.Contains(chart) || Busy) { chart.ReplayNotice("Wait for the replay command to finish before leaving."); return; }
         var setup = CaptureMember(chart, Capture());
-        var independent = new ReplayOwner(chart);
+        var independent = new ReplayOwner(chart, time: time);
         if (recovery is not null && setup?.SameSavedSetup(recovery) == true)
         {
             // Only the group's verified interval can enable transport. Keep the failed setup for recovery.
@@ -353,8 +377,9 @@ internal sealed class ReplayOwner : IDisposable
         // Prepare without changing membership or pausing remaining members.
         if (setup is { Replaying: true } && independent.Selection is { } range)
         {
-            var candidate = new ChartReplay(chart.Source!, chart.Session.InputReference!.Path, range,
-                autoPlay: false, seek: setup.Clock, exactRecord: setup.Cursor?.Record ?? range.BeforeRecord);
+            var candidate = new ChartReplay(chart.Source!, [chart.Session.InputReference!.Path], range, time,
+                autoPlay: false, seek: setup.Clock, exactRecord: setup.Cursor?.Record ?? range.BeforeRecord,
+                studies: StudySettings([chart]));
             if (departures.Remove(chart, out var prior)) prior.Dispose();
             departures.Add(chart, candidate);
             int version = generation;

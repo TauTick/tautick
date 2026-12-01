@@ -46,25 +46,30 @@ public sealed class VwapDefinition : IStudyDefinition
     {
         if (!Enum.IsDefined(settings.Price)) throw new ArgumentException("Unknown price convention.");
         var anchor = settings.AnchorUtcTicks ?? dataset.Bars[0].StartUtc.Ticks;
-        if (!dataset.Bars.Any(b => b.StartUtc.Ticks == anchor))
+        if (!dataset.ContainsStart(anchor))
             throw new ArgumentException("Anchor must be an existing loaded bar's UTC start.");
         var values = new decimal?[dataset.Bars.Count];
-        decimal weighted = 0, volume = 0;
+        var totals = new VwapTotals();
         for (var i = 0; i < values.Length; i++)
         {
             token.ThrowIfCancellationRequested();
             var bar = dataset.Bars[i];
             if (bar.StartUtc.Ticks < anchor) continue;
-            if (bar.Volume > 0)
-            {
-                // Checked decimal arithmetic: a numeric limit fails the whole result, never wraps,
-                // saturates or publishes a partial series. HLC3 rounding follows decimal division.
-                var price = settings.Price == VwapPrice.Close ? bar.Close : checked(bar.High + bar.Low + bar.Close) / 3;
-                weighted = checked(weighted + checked(price * bar.Volume));
-                volume = checked(volume + bar.Volume);
-            }
-            values[i] = volume == 0 ? null : weighted / volume;
+            totals = totals.Add(bar, settings.Price);
+            values[i] = totals.Value;
         }
         return new(Array.AsReadOnly(values), anchor, settings.Price);
+    }
+}
+
+internal readonly record struct VwapTotals(decimal Weighted, decimal Volume)
+{
+    internal decimal? Value => Volume == 0 ? null : Weighted / Volume;
+
+    internal VwapTotals Add(Bar bar, VwapPrice convention)
+    {
+        if (bar.Volume == 0) return this;
+        var price = convention == VwapPrice.Close ? bar.Close : checked(bar.High + bar.Low + bar.Close) / 3;
+        return new(checked(Weighted + price * bar.Volume), checked(Volume + bar.Volume));
     }
 }

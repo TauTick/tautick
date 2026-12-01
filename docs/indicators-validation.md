@@ -68,6 +68,38 @@ Ready, with an inspected crosshair value of 6. Captures and disposable automatio
 are under `/tmp/tau9-r3-native`. Early driver attempts failed during GTK file
 selection; the passing runs used native window focus, AT-SPI Open and load checks.
 
+## VWAP during workspace replay
+
+On 2026-12-01, the TAU-32 working tree based on `62c7e5a` ran the native
+workspace with an invented M5 MBO recording and a manual price range. A driver
+set the chart width between the measured wrap points for Ready and Calculating.
+Windows UI Automation and Linux AT-SPI operated **Step event**. The Linux probe
+also moved the pointer over the custom chart on an isolated X11 display.
+
+The prior candle traded one at 99. The forming candle traded three at 100. At
+record 2, the chart displayed one VWAP line at 99.75. A book-only event at
+record 3 kept the same value. A second trade of two at 100 brought the forming
+volume to five and VWAP to 599 ÷ 6 at record 4. Every chart and study notification
+observed during the two steps retained Ready. Native captures at all three records
+showed the line over candles on Windows and over footprints on Linux.
+
+| Native environment | Application scale | Plot origin in window (DIP) | Plot size at all three records (DIP) |
+| --- | --- | --- | --- |
+| Windows 11, build 26200 | 100% | (15, 379) | 519 × 246 |
+| Ubuntu 22.04.5 under WSL2, Xvfb | 100% | (15, 379) | 523 × 246 |
+| Ubuntu 22.04.5 under WSL2, Xvfb | 200% | (15, 378.5) | 521 × 246.5 |
+
+A second native Windows run changed the convention to Close during Play.
+The worker had committed record 4 while the chart still displayed record 2.
+The chart published the worker's record 4 with one ready Close line. A headless
+regression controls the playback clock to exercise this ordering. In a separate
+native Linux run at 100%, changing to Close while paused at record 2 displayed
+the worker's result object at 99.75 and kept the cursor at record 2.
+
+Headless regressions exercise independent and grouped replay, including a late
+correction, an anchored peer, Stop and a change of price convention. The calculation
+tests compare incremental and full results and check which bar indices are read.
+
 ## Outstanding acceptance
 
 Current ATAS X installed-build interaction comparison, especially Apply semantics,

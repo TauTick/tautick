@@ -21,6 +21,203 @@ public sealed class WorkspaceReplayTests
     private const ulong Second = 1_000_000_000;
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForwardReplayPublishesVwapWithItsCandlesAtTheLegendWrapThreshold(bool grouped)
+    {
+        var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true, symbol: "ESZ2023");
+        fixture.Row('T', price: 99, size: 1, eventTime: ticks - Second, receiveTime: ticks - Second);
+        fixture.Row('T', price: 100, size: 3, eventTime: ticks, receiveTime: ticks);
+        fixture.Row('A', 'B', 1, 98, 4, eventTime: ticks + Second, receiveTime: ticks + Second);
+        fixture.Row('T', price: 100, size: 2, eventTime: ticks + 2 * Second, receiveTime: ticks + 2 * Second);
+        fixture.Row('T', price: 106, size: 2, eventTime: ticks + 300 * Second, receiveTime: ticks + 300 * Second);
+        fixture.Row('T', price: 103, size: 1, eventTime: ticks + 3 * Second, receiveTime: ticks + 301 * Second);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "vwap.mbo.dbn.zst");
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllBytesAsync(path, fixture.Compress(), token);
+        var workspace = new WorkspaceController(picker: new LocalPicker(path));
+        var chart = workspace.InitialChart;
+        var view = new ChartView(chart);
+        var window = new Window { Width = 1600, Height = 750, Content = view };
+        try
+        {
+            window.Show();
+            await chart.Session.OpenAsync();
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            chart.BeginPick(RangePick.First);
+            chart.Pick(chart.Dataset!.Bars[1]);
+            chart.Pick(chart.Dataset.Bars[^1]);
+            var owner = chart.Replay!;
+            var close = new VwapSettings(VwapPrice.Close, Start.Ticks);
+            ChartDocument? peer = null;
+            StudyInstance? other = null;
+            if (grouped)
+            {
+                chart.CreateReplayGroup();
+                owner = Assert.Single(workspace.ReplayGroups);
+                peer = workspace.AddChart(picker: new LocalPicker(path));
+                await peer.Session.OpenAsync();
+                other = peer.Studies.Add(VwapDefinition.Id);
+                await peer.Studies.Pending;
+                peer.Studies.Apply(other, JsonSerializer.SerializeToElement(close), new(), bindAnchor: true);
+                await peer.Studies.Pending;
+                peer.JoinReplayGroup(owner);
+                Assert.Same(owner, peer.Replay);
+            }
+            Assert.True(await owner.Prepare(false, Start, 2));
+            chart.SetViewport(chart.Extent, new(96, 108));
+            window.UpdateLayout();
+            var row = view.GetVisualDescendants().OfType<StudyLegendRow>().Single();
+            double WidthOf(string label)
+            {
+                var text = new TextBlock { Text = label, FontSize = 11 };
+                text.Measure(Size.Infinity);
+                return text.DesiredSize.Width;
+            }
+            var controlsWidth = row.Children.SkipLast(1).Sum(c => c.DesiredSize.Width);
+            var threshold = controlsWidth + (WidthOf("Ready") + WidthOf("Calculating")) / 2;
+            view.Width = threshold + view.Bounds.Width - row.Bounds.Width;
+            window.UpdateLayout();
+            Assert.InRange(row.Bounds.Width - controlsWidth, WidthOf("Ready"), WidthOf("Calculating") - 0.1);
+            Rect Plot()
+            {
+                window.UpdateLayout();
+                var plot = view.Chart.PreparedLayout!.Plot;
+                return new(view.Chart.TranslatePoint(plot.TopLeft, window)!.Value, plot.Size);
+            }
+            var bounds = Plot();
+            var initial = Assert.IsType<VwapResult>(study.Result);
+            Assert.Equal(99.75m, initial.Values[^1]);
+            var pending = chart.Studies.Pending;
+            var renderer = Assert.Single(view.Chart.Studies).Renderer;
+            void Observe()
+            {
+                if (chart.Frame?.Cursor?.Record is not (>= 2 and <= 6)) return;
+                Assert.Equal(StudyStatus.Ready, study.Status);
+                var data = chart.Dataset!;
+                Assert.Same(data, Assert.Single(view.Chart.Studies).Dataset);
+                Assert.Equal(VwapDefinition.Calculate(data, new(), token).Values, ((VwapResult)study.Result!).Values);
+                if (peer is not null)
+                {
+                    Assert.Equal(chart.Frame.Cursor, peer.Frame!.Cursor);
+                    Assert.Equal(VwapDefinition.Calculate(peer.Dataset!, close, token).Values, ((VwapResult)other!.Result!).Values);
+                }
+            }
+            chart.Studies.Changed += Observe;
+            chart.Changed += Observe;
+            await Step(3);
+            Assert.Same(initial, study.Result);
+            Assert.Same(renderer, Assert.Single(view.Chart.Studies).Renderer);
+            Assert.Same(pending, chart.Studies.Pending);
+            Assert.Equal(bounds, Plot());
+            await Step(4);
+            var forming = chart.Dataset!.Bars[^1];
+            Assert.Equal((100m, 100m, 100m, 100m, 5L), (forming.Open, forming.High, forming.Low, forming.Close, forming.Volume));
+            Assert.Equal(599m / 6, ((VwapResult)study.Result!).Values[^1]);
+            Assert.Same(pending, chart.Studies.Pending);
+            Assert.Equal(bounds, Plot());
+            var held = study.Result;
+            chart.Play();
+            chart.Pause();
+            Assert.Same(held, study.Result);
+            await Step(5);
+            await Step(6);
+            chart.Studies.Changed -= Observe;
+            chart.Changed -= Observe;
+            chart.Stop();
+            Assert.Equal(99m, Assert.Single(((VwapResult)study.Result!).Values));
+            if (other is not null)
+            {
+                Assert.Equal(StudyStatus.WaitingForData, other.Status);
+                Assert.Contains("anchor", other.Message);
+                Assert.Null(other.Result);
+            }
+            Assert.True(await owner.Prepare(false, Start, 2));
+            Assert.Equal(99.75m, ((VwapResult)study.Result!).Values[^1]);
+            var beforeEdit = Plot();
+            chart.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(VwapPrice.Close)), new());
+            Assert.Equal(StudyStatus.Calculating, study.Status);
+            Assert.Null(study.Result);
+            Assert.Equal(beforeEdit, Plot());
+            await chart.Studies.Pending;
+            Assert.Equal(VwapPrice.Close, ((VwapResult)study.Result!).Price);
+            Assert.Same(chart.Frame!.Vwaps[new VwapSettings(VwapPrice.Close)].Result, study.Result);
+            Assert.Equal(beforeEdit, Plot());
+
+            async Task Step(int record)
+            {
+                chart.StepReplay();
+                await Until(() => !owner.Busy && chart.Frame?.Cursor?.Record == record);
+                Observe();
+            }
+        }
+        finally { window.Close(); workspace.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ChangingPriceWhilePlayIsAheadOfTheDisplayKeepsTheNextFrameReady()
+    {
+        var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true, end: ticks + 300 * Second);
+        fixture.Row('T', price: 99, size: 1, eventTime: ticks - Second, receiveTime: ticks - Second);
+        fixture.Row('T', price: 100, size: 3, eventTime: ticks, receiveTime: ticks);
+        fixture.Row('A', 'B', 1, 98, 4, eventTime: ticks + 1_000_000, receiveTime: ticks + 1_000_000);
+        fixture.Row('T', price: 100, size: 2, eventTime: ticks + 2_000_000, receiveTime: ticks + 2_000_000);
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "ahead.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), TestContext.Current.CancellationToken);
+        var chart = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path));
+        var view = new ChartView(chart);
+        var window = new Window { Width = 900, Height = 750, Content = view };
+        try
+        {
+            window.Show();
+            await chart.Session.OpenAsync();
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            var clock = new ManualClock();
+            var owner = new ReplayOwner(chart, time: clock);
+            owner.Attach(chart);
+            owner.SetSelection(chart.Source!.Day!.SelectRange(Start, Start.AddMinutes(5)));
+            Assert.True(await owner.Prepare(false, Start, 2));
+            chart.Play();
+            // Hold the UI dispatcher until the replay worker has committed both later events.
+            clock.Advance(TimeSpan.FromMilliseconds(2));
+            Assert.True(SpinWait.SpinUntil(() => owner.Capture().Cursor?.Record == 4, TimeSpan.FromSeconds(5)));
+            Assert.Equal(2, chart.Frame!.Cursor?.Record);
+
+            var close = new VwapSettings(VwapPrice.Close);
+            bool ready = false;
+            void Observe()
+            {
+                if (study.ReplaySettings != close) return;
+                ready |= study.Status == StudyStatus.Ready;
+                if (!ready) return;
+                Assert.Equal(StudyStatus.Ready, study.Status);
+                Assert.Same(chart.Dataset, Assert.Single(view.Chart.Studies).Dataset);
+                Assert.Equal(VwapDefinition.Calculate(chart.Dataset!, close, TestContext.Current.CancellationToken).Values,
+                    Assert.IsType<VwapResult>(study.Result).Values);
+            }
+            chart.Studies.Changed += Observe;
+            chart.Changed += Observe;
+            chart.Studies.Apply(study, JsonSerializer.SerializeToElement(close), new());
+            await chart.Studies.Pending;
+            owner.Refresh();
+            await Until(() => chart.Frame?.Cursor?.Record == 4 && study.Status == StudyStatus.Ready);
+            Observe();
+            Assert.True(ready);
+            Assert.Equal(599m / 6, chart.Frame!.Vwaps[close].Result!.Values[^1]);
+            Assert.Same(chart.Frame.Vwaps[close].Result, study.Result);
+            chart.Studies.Changed -= Observe;
+            chart.Changed -= Observe;
+        }
+        finally { window.Close(); chart.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RetiringTheRecordingDiscardsAnOutstandingDetailPublication(bool close)

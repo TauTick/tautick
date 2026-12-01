@@ -270,6 +270,11 @@ internal sealed class ChartView : UserControl
 
     private void RefreshStudies()
     {
+        if (!ReferenceEquals(Chart.Dataset, _document.Dataset))
+        {
+            Refresh();
+            return;
+        }
         Chart.SetStudies(_document.Studies.Visuals);
         var rows = _legend.Children;
         var instances = _document.Studies.Instances;
@@ -303,7 +308,8 @@ internal sealed class ChartView : UserControl
                 dataChanged = true;
                 bool sameRecording = _document.Source?.Day is not null && ReferenceEquals(_shownSource, _document.Source);
                 _shownSource = _document.Source;
-                if (_document.Dataset is { } data) Chart.SetDataset(data, _document.Source?.Extent, sameRecording);
+                if (_document.Dataset is { } data)
+                    Chart.SetDataset(data, _document.Source?.Extent, sameRecording, _document.Studies.Visuals);
                 else if (_document.Source is { } source) Chart.SetEmptyTimeRange(source.Extent, source.Timeframe.Width(), sameRecording);
                 else Chart.ClearDataset();
             }

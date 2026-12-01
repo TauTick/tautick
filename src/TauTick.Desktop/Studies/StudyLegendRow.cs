@@ -9,7 +9,9 @@ namespace TauTick.Desktop.Studies;
 internal sealed class StudyLegendRow : WrapPanel
 {
     private readonly TextBlock _label = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _status = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    // Reserve one status column so a transition cannot wrap the row and move the plot.
+    private readonly TextBlock _status = new() { FontSize = 11, Width = 90, VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly Button _visibility;
     private SavedStudy? _shown;
 
