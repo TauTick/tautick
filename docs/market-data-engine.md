@@ -101,6 +101,14 @@ The inspector is a separate Avalonia executable. It opens on a deterministic syn
 
 The simulated-live adapter publishes normalized updates in bounded batches. The inspector follows that stream automatically and shows connection status. When switching sessions, the inspector keeps the previous frame visible until the replacement has a completed position, then switches its label and data together. A real provider connection and production workspace integration remain later milestones.
 
+### Generated UTC days
+
+`SyntheticRecipe.OpenDay(date)` returns a fresh, forward-only `IOrderBookSource` for SYN-GEN, instrument ID 1, with a tick size of 0.25. Version 1 initializes a SplitMix64 sequence from the seed and UTC date. The inclusive recipe dates control which days can open. A day's revision identifies the generator version, instrument, seed and selected date. Opening the same date from overlapping recipes with these inputs produces identical records. [Recipe contract](../src/TauTick.MarketData/SyntheticRecipe.cs) · [Version 1 generator](../src/TauTick.MarketData/SyntheticDayGenerator.cs)
+
+Each day starts at record 1 with a clear and two adds. The snapshot publishes at record 3 with 12 bid at 99.75 and 16 offered at 100. Each 15-second interval contains two executions. Each execution and its two quote updates form one completed event. The source supplies exchange and receive times in Unix nanoseconds and confirms trade coverage through each published execution. A final record confirms coverage through the exclusive end of the UTC day. In all, a day has 34,564 records and 5,760 priced intervals.
+
+For 2028-02-29 with seed 34, record 4 trades five at 100. The event closes at record 6 with 16 bid at 99.75 and 11 offered at 100. Record 7 trades two at 99.75 and publishes at record 9. The candle then has open/high 100, low/close 99.75 and volume seven. Historical import and interval replay use independent cursors on the same generated day, through `RecordedDay.Import`, `MarketDataSession` and `IntervalReplay`. [Pinned fixture](../tests/TauTick.MarketData.Tests/SyntheticRecipeTests.cs) · [Inspector workflow](replay-inspector.md#generate-synthetic-data)
+
 ## Delivery order and acceptance
 
 Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. Rows 4–8 retain the broader proposals, including month browsing, general seeking and workspace adoption. Their order is a design suggestion.

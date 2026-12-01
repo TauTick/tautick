@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TauTick.ReplayInspector.SyntheticRecipeDialog"
+        Title="Generate synthetic data" Width="440" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource TauFont}">
+  <StackPanel Margin="20" Spacing="8">
+    <TextBlock Text="Date range" />
+    <ComboBox Name="Period" SelectedIndex="0" HorizontalAlignment="Stretch"
+              AutomationProperties.Name="Date range" AutomationProperties.AutomationId="SyntheticPeriod">
+      <ComboBoxItem Content="One UTC day"/>
+      <ComboBoxItem Content="Calendar month"/>
+      <ComboBoxItem Content="Custom range"/>
+    </ComboBox>
+    <StackPanel Name="DayFields" Spacing="4">
+      <TextBlock Name="DayLabel" Text="UTC day (YYYY-MM-DD)"/>
+      <TextBox Name="StartDate" AutomationProperties.Name="First UTC day" AutomationProperties.AutomationId="SyntheticStart"/>
+    </StackPanel>
+    <StackPanel Name="MonthFields" Spacing="4" IsVisible="False">
+      <TextBlock Text="UTC month (YYYY-MM)"/>
+      <TextBox Name="Month" AutomationProperties.Name="UTC calendar month" AutomationProperties.AutomationId="SyntheticMonth"/>
+    </StackPanel>
+    <StackPanel Name="EndFields" Spacing="4" IsVisible="False">
+      <TextBlock Text="Last UTC day, inclusive (YYYY-MM-DD)"/>
+      <TextBox Name="EndDate" AutomationProperties.Name="Last UTC day" AutomationProperties.AutomationId="SyntheticEnd"/>
+    </StackPanel>
+    <TextBlock Text="Seed"/>
+    <TextBox Name="Seed" AutomationProperties.Name="Generator seed" AutomationProperties.AutomationId="SyntheticSeed"/>
+    <TextBlock Name="Feedback" TextWrapping="Wrap" IsVisible="False" Foreground="{DynamicResource TauError}"
+               AutomationProperties.AutomationId="SyntheticFeedback"/>
+    <TextBlock Text="The recipe is saved in your local TauTick data folder." TextWrapping="Wrap"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Name="Dismiss" Classes="tau" Content="Cancel" IsCancel="True"/>
+      <Button Name="Generate" Classes="tau" Content="Generate" AutomationProperties.AutomationId="CreateRecipe"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

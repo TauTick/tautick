@@ -28,6 +28,14 @@ The first individual trade of at least three contracts in the interval receives 
 
 The original **Synthetic replay**, **Simulated live** and **Trades only** modes inspect the interval containing the closing record. A missing exchange time leaves that interval unavailable. The latest published trade can precede the displayed interval. **Close session** releases the source.
 
+## Generate synthetic data
+
+Choose **Generate synthetic data…**, select a period and press **Generate**. **One UTC day** takes a date such as `2028-02-29`. **Calendar month** takes `2028-02` for all 29 days of that month. **Custom range** includes both dates. For example, `2028-01-01` through `2028-03-30` includes 90 days. The default seed is 34. Enter another signed 32-bit integer to change the activity.
+
+The Inspector opens the first day for the invented symbol **SYN-GEN**. The range, day count and seed stay visible as you browse. Use **First day**, **Last day**, or enter an included UTC date and press **Open date**. Click a candle and choose **Replay this interval** to inspect trades and resting quantities at each completed event. **Cancel opening** keeps the accepted chart and selection. Choosing another day supersedes the pending request.
+
+Generation saves a small JSON recipe in `TauTick/SyntheticRecipes` under the user's local application data directory. The readout shows the file path. After restarting, choose **Open recipe…**, select that file and open the day you want. Its five fields are `generatorVersion`, `seed`, `instrument`, `firstDay` and `lastDay`. Only the requested day is generated in memory. The same recipe and UTC date reproduce the original prices, sizes, timestamps and record positions. [Generated source and fixture](market-data-engine.md#generated-utc-days)
+
 ## Native checks
 
 Use the same sequence on Windows and Linux. The [depth fixture](../src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst) and [trades-only fixture](../src/TauTick.ReplayInspector/Fixtures/trades.dbn.zst) are tiny synthetic DBN v3 recordings. They use invented prices, order IDs and symbol mappings, with contract SYN mapped to ID 7.
@@ -64,6 +72,14 @@ $recording = Join-Path $env:TAUTICK_DATABENTO_DIR 'glbx-mdp3-20261028.mbo.dbn.zs
 ```
 
 For native measurements, build the Inspector in Release, start it in a fresh local profile, and use **Open day…**. Time from confirming the file to the first visible candle, then from **Replay this interval** to the prepared, paused cursor. Close and restart the application with the same profile and file for the cached run. Keep recordings, cache files and captures outside Git. On Linux use the [isolated X11 procedure](development.md#native-visual-checks-on-linux).
+
+### Generated-day validation on Linux
+
+On December 1, 2026, the Release Inspector on base `62c7e5ac1c1a10c8baa5e94c0bb6620da48109bc` ran on Ubuntu 24.04.5 x86-64 with .NET SDK 10.0.115, a private 1350×1000 Xvfb display at scale 1, Openbox, D-Bus and a temporary XDG profile. Inspector assembly SHA-256 was `71befa88a618ccbac26976033c74750c0d7fd16ae3c8772da97eec755e2f16c8`.
+
+Native input generated February 29, the 29 days of February 2028, and a 90-day recipe from January 1 through March 30 with seed 314. A reversed range kept the February chart and showed which date to correct. The 90-day recipe occupied 124 bytes. From its first day, **Last day** opened March 30 in **0.225 s** in one observation, timed from sending the click through logging the new date from the accessibility readout. An inspected capture showed the March 30 chart. A headless import of March 30 read 34,564 records and produced 5,760 bars for either the 90-day recipe or a single-day recipe with the same seed. Each import allocated about 5.44 MB on its calling thread after warmup.
+
+At 11:00:15 UTC on March 30, the selected candle had historical OHLC 91.25 at all four prices and volume eight. The prepared cursor was record 15,849. One step to 15,852 published five at 91.25 and showed 23 bid at 91. Play ended at 15,855 with a last trade of three at 91.25, 16 bid at 91, zero offered there and candle volume eight. Uninterrupted headless replay agreed at those cursors. After a process restart and **Open recipe…**, the opening, stepped and final readouts matched the original run. The chart and selected marker remained visible at the minimum 680×660 window size. Windows native generation and recipe reopening remain unverified.
 
 ### Linux validation, November 29, 2026
 

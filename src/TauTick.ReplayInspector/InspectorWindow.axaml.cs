@@ -21,11 +21,17 @@ public partial class InspectorWindow : Window
     public InspectorWindow() : this(new RecordedDayCache(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "RecordedDays"))) { }
 
-    internal InspectorWindow(RecordedDayCache cache)
+    internal InspectorWindow(RecordedDayCache cache, SyntheticRecipeStore? recipes = null)
     {
         this.cache = cache;
+        this.recipes = recipes ?? new SyntheticRecipeStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "SyntheticRecipes"));
         InitializeComponent();
+        // Keep a usable plot when date navigation and replay observations wrap in a small window.
+        InspectionArea.SizeChanged += (_, e) =>
+            ReadoutScroll.MaxHeight = Math.Max(64, e.NewSize.Height - InspectionArea.RowSpacing - 160);
         ConfigureDayControls();
+        ConfigureSyntheticControls();
         Replay.Click += (_, _) => Switch(InspectorSource.Fixture);
         Trades.Click += (_, _) => Switch(InspectorSource.Trades);
         Live.Click += (_, _) => Switch(InspectorSource.Feed);
@@ -66,7 +72,7 @@ public partial class InspectorWindow : Window
             if (files.Count == 0 || closing) return;
             string path = files[0].TryGetLocalPath() ?? throw new IOException("Select a local recording.");
             string? symbol = Symbol.Text?.Trim();
-            await OpenDayAsync(new InspectorSource(System.IO.Path.GetFileName(path), path,
+            await OpenDayAsync(new DbnInspectorSource(System.IO.Path.GetFileName(path), path,
                 string.IsNullOrEmpty(symbol) ? null : symbol));
         }
         catch (Exception error) { notice = error.Message; }
@@ -147,6 +153,7 @@ public partial class InspectorWindow : Window
         Step.IsEnabled = Play.IsEnabled = canReplay && !state.Playing && !state.Stepping;
         Pause.IsEnabled = canReplay && state.Playing;
         CloseSource.IsEnabled = dayLoad is not null || day is not null || pending is not null || active is not null;
+        CancelOpen.IsVisible = dayLoad is not null;
         FitDay.IsVisible = FitTrades.IsVisible = ReplayInterval.IsVisible = day is not null;
         FitTrades.IsEnabled = Chart.Dataset is not null;
         ReplayInterval.IsEnabled = selection is not null && pending is null && dayLoad is null;
@@ -197,8 +204,11 @@ public partial class InspectorWindow : Window
             else Chart.ClearDataset();
         }
         else if (displayed?.Candle?.Values != bar || displayed.Source != f.Source)
-            Chart.SetDataset(new BarDataset(new(f.Symbol, f.Source.Path is null ? "Synthetic" : "GLBX", InstrumentKind.GenericSymbol),
-                new(f.Source.Label, f.Source.Path is null ? "Synthetic" : "GLBX.MDP3", "MBO", f.Source.Label), [bar]), null, preserveNavigation: displayed is not null);
+        {
+            bool localRecording = f.Source is DbnInspectorSource { Path: not null };
+            Chart.SetDataset(new BarDataset(new(f.Symbol, localRecording ? "GLBX" : "Synthetic", InstrumentKind.GenericSymbol),
+                new(f.Source.Label, localRecording ? "GLBX.MDP3" : "Synthetic", "MBO", f.Source.Label), [bar]), null, preserveNavigation: displayed is not null);
+        }
 
         replayDetails = string.Join(Environment.NewLine,
             new[] { eventPosition, clocks, quotes, quantities, lastTrade, candle, signal }

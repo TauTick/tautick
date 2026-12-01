@@ -8,7 +8,7 @@ public sealed class RecordedDayTests : IDisposable
     private readonly string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
     private const long Price = 99_000_000_000;
 
-    private async Task<(RecordedDay Day, bool Hit)> Open(InspectorSource source)
+    private async Task<(RecordedDay Day, bool Hit)> Open(DbnInspectorSource source)
     {
         using var input = source.OpenStream();
         return await new RecordedDayCache(directory).OpenAsync(input, source.Symbol, default);

@@ -1,20 +1,6 @@
-using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.ReplayInspector;
-
-internal sealed record InspectorSource(string Label, string? Path = null, string? Symbol = "SYN",
-    bool TradesOnly = false, bool Live = false)
-{
-    public static readonly InspectorSource Fixture = new("Synthetic replay");
-    public static readonly InspectorSource Trades = new("Synthetic trades only", TradesOnly: true);
-    public static readonly InspectorSource Feed = new("Simulated live", Live: true);
-
-    public Stream OpenStream() => Path is not null ? File.OpenRead(Path)
-        : typeof(InspectorSource).Assembly.GetManifestResourceStream(
-            $"TauTick.ReplayInspector.Fixtures.{(TradesOnly ? "trades" : "depth")}.dbn.zst")
-            ?? throw new FileNotFoundException("The built-in recording is missing.");
-}
 
 internal sealed record InspectorFrame(InspectorSource Source, string Symbol, uint Instrument, ReplayPosition? Cursor,
     DepthStatus Depth, BookLevel? Bid, BookLevel? Ask, long Price, long? BidQuantity, long? AskQuantity,
@@ -23,7 +9,7 @@ internal sealed record InspectorFrame(InspectorSource Source, string Symbol, uin
 internal sealed class InspectorRecording : IDisposable
 {
     private readonly InspectorSource source;
-    private readonly Stream stream;
+    private readonly Stream? stream;
     private readonly MarketDataSession session;
     private readonly IntervalReplay? replay;
     public bool Ended { get; private set; }
@@ -31,25 +17,29 @@ internal sealed class InspectorRecording : IDisposable
     public InspectorRecording(InspectorSource source, CancellationToken stop, int batchSize, TimeSpan pace, RecordedInterval? interval = null)
     {
         this.source = source;
-        stream = source.OpenStream();
+        var opened = source.OpenReplay(interval?.Revision, stop);
+        stream = opened.BackingStream;
+        var input = opened.Reader;
         try
         {
-            if (interval is not null && RecordedDayCache.IdentifyAsync(stream, stop).GetAwaiter().GetResult() != interval.Revision)
-                throw new InvalidDataException("The recording changed. Reopen the day before replaying.");
-            IOrderBookSource input = new DatabentoMboReader(stream, source.Symbol, cancellation: stop);
             if (source.Live) input = new SimulatedLiveSource(input, batchSize, pace, stop);
             session = MarketDataSession.ForCursorInspection(input);
             if (interval is not null)
             {
-                try
-                {
-                    replay = new IntervalReplay(session, interval, stop);
-                    Ended = replay.Ended;
-                }
-                catch { session.Dispose(); throw; }
+                replay = new IntervalReplay(session, interval, stop);
+                Ended = replay.Ended;
             }
         }
-        catch { stream.Dispose(); throw; }
+        catch
+        {
+            try
+            {
+                if (session is null) input.Dispose();
+                else session.Dispose();
+            }
+            finally { stream?.Dispose(); }
+            throw;
+        }
     }
 
     public void Step()
@@ -72,6 +62,6 @@ internal sealed class InspectorRecording : IDisposable
     public void Dispose()
     {
         try { session.Dispose(); }
-        finally { stream.Dispose(); }
+        finally { stream?.Dispose(); }
     }
 }
