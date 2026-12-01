@@ -378,6 +378,17 @@ These are single observations of data-ready latency and a clock-accelerated repl
 
 ## Replay groups
 
+The same-recording option was exercised with two native Windows desktop windows
+using an isolated layout and the same daily GLBX.MDP3 MBO recording. Both
+charts showed `ESZ6`, instrument ID 10252 and an unresolved contract year.
+Confirming **Sync same recording** on the first chart and selecting its group on
+the second left both in the named group with their year still unresolved. An
+Ubuntu 22.04 X11 Release run used a synthetic short-symbol recording and
+confirmed the dialog and resulting group label at 100% and 200% scale.
+On Windows, all 545 Release tests passed with .NET SDK 10.0.302. The new cases
+covered cancellation, byte-identical copies, cursor restore, a different revision,
+a mismatched saved instrument ID, and conflicting or unreadable definitions.
+
 TAU-31 development validation, 2026-12-01, based on `7c4b744` plus the uncommitted
 replay-group change. Ubuntu x64 on Aquila, six virtual Intel Broadwell CPUs, .NET
 SDK 10.0.115, Debug builds. Locked restore and solution tests passed (415 tests

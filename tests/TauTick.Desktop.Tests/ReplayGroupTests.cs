@@ -30,6 +30,102 @@ public sealed class ReplayGroupTests
     }
 
     [AvaloniaFact]
+    public async Task SameRecordingSyncRequiresConfirmationAndRestoresTheSharedBoundary()
+    {
+        using var fixture = new Fixture(symbol: "ESZ6");
+        using var different = new Fixture(extended: true, symbol: "ESZ6");
+        var workspace = new WorkspaceController(picker: new Picker(fixture.Path));
+        var restored = new WorkspaceController();
+        var window = new Window();
+        try
+        {
+            var chart = workspace.InitialChart;
+            await chart.Session.OpenAsync();
+            chart.BeginPick(RangePick.First);
+            chart.Pick(chart.Dataset!.Bars[0]);
+            var view = new ChartView(chart);
+            window.Content = view;
+            window.Show();
+            var create = Control<Button>(view, "CreateReplayGroup");
+            void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(create);
+            var dialog = Assert.Single(window.OwnedWindows);
+            Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => b.IsCancel));
+            Assert.Empty(workspace.ReplayGroups);
+            Click(create);
+            dialog = Assert.Single(window.OwnedWindows);
+            Click(dialog.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "ConfirmRecordingSync"));
+            await Until(() => chart.Replay?.GroupId is not null);
+            var owner = Assert.Single(workspace.ReplayGroups);
+            Assert.Contains("same recording", Assert.Single(workspace.ReplayChoices).Name);
+            Assert.Null(chart.Source!.Instrument.ContractMonth);
+            var peer = workspace.AddChart(picker: new Picker(fixture.Copy));
+            await peer.Session.OpenAsync();
+            peer.JoinReplayGroup(owner);
+            Assert.Same(owner, peer.Replay);
+            Assert.True(await owner.Prepare(false, Start, 1));
+            Assert.Equal(chart.Frame!.Cursor, peer.Frame!.Cursor);
+            var wrong = workspace.AddChart(picker: new Picker(different.Path));
+            await wrong.Session.OpenAsync();
+            wrong.JoinReplayGroup(owner);
+            Assert.Null(wrong.Replay);
+            Assert.Contains("recording revision", wrong.Notice);
+
+            var store = new WorkspaceStore(Path.ChangeExtension(fixture.Path, ".json"));
+            await store.SaveAsync(workspace.Capture());
+            var saved = (await store.LoadAsync()).State!;
+            var group = Assert.Single(saved.ReplayGroups!);
+            Assert.True(group.SameRecordingOnly);
+            await restored.RestoreAsync(saved);
+            var reopened = Assert.Single(restored.ReplayGroups);
+            Assert.Equal(2, reopened.Members.Count);
+            Assert.All(reopened.Members, c =>
+            {
+                Assert.Null(c.Source!.Instrument.ContractMonth);
+                Assert.Equal(PlaybackState.Paused, c.Frame!.State);
+                Assert.Equal(1, c.Frame.Cursor?.Record);
+            });
+            await restored.RestoreAsync(saved with { ReplayGroups = [group with { SameRecordingOnly = false }] });
+            Assert.Empty(restored.ReplayGroups);
+            await restored.RestoreAsync(saved with { ReplayGroups = [group with { Input = group.Input with { InstrumentId = 8 } }] });
+            Assert.Empty(restored.ReplayGroups);
+        }
+        finally { window.Close(); restored.Close(); workspace.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ConflictingDefinitionBlocksSameRecordingJoinCreationAndRestore()
+    {
+        using var fixture = new Fixture(symbol: "ESZ6");
+        var workspace = new WorkspaceController(picker: new Picker(fixture.Path));
+        var restored = new WorkspaceController();
+        try
+        {
+            var chart = workspace.InitialChart;
+            await chart.Session.OpenAsync();
+            workspace.CreateReplayGroup(chart, sameRecordingOnly: true);
+            var group = Assert.Single(workspace.ReplayGroups);
+            var saved = workspace.Capture();
+            string directory = Path.GetDirectoryName(fixture.Path)!;
+            foreach (ushort year in new ushort[] { 2026, 2036 })
+                SyntheticDefinition.Write(Path.Combine(directory, $"{year}.definition.dbn.zst"), "ESZ6", 7, year, 12,
+                    (ulong)(Start.AddHours(-1) - DateTimeOffset.UnixEpoch).Ticks * 100, 250_000_000);
+            var peer = workspace.AddChart(picker: new Picker(fixture.Copy));
+            await peer.Session.OpenAsync();
+            Assert.Null(peer.Source!.Instrument.ContractMonth);
+            Assert.False(peer.Source.MissingContractYearOnly);
+            peer.JoinReplayGroup(group);
+            workspace.CreateReplayGroup(peer, sameRecordingOnly: true);
+            Assert.Null(peer.Replay);
+            Assert.Single(workspace.ReplayGroups);
+            await restored.RestoreAsync(saved);
+            Assert.Empty(restored.ReplayGroups);
+            Assert.True(restored.Charts.OfType<ChartDocument>().Single().CanClearSavedReplay);
+        }
+        finally { restored.Close(); workspace.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task StopPublishesOnlyTheOpeningDatasetToSubscribers()
     {
         using var fixture = new Fixture();

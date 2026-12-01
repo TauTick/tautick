@@ -46,7 +46,7 @@ internal sealed class ChartView : UserControl
         _document = document;
         AutomationProperties.SetAutomationId(_clearSavedReplay, "ClearSavedReplay");
         _clearSavedReplay.Click += (_, _) => { document.Activate?.Invoke(); document.ClearSavedReplay(); };
-        _groups.CreateRequested += document.CreateReplayGroup;
+        _groups.CreateRequested += async () => await RequestCreateGroup();
         _groups.LeaveRequested += document.LeaveReplayGroup;
         _groups.StepRequested += document.StepReplay;
         _groups.JoinRequested += id =>
@@ -122,6 +122,34 @@ internal sealed class ChartView : UserControl
             }
         };
         Refresh();
+    }
+
+    private async Task RequestCreateGroup()
+    {
+        if (_document.Source is not { MissingContractYearOnly: true } source)
+        {
+            _document.CreateReplayGroup();
+            return;
+        }
+        if (!_document.CanChangeMembership || _document.Replay is { GroupId: not null } or { Busy: true } ||
+            TopLevel.GetTopLevel(this) is not Window host) return;
+
+        var dialog = new Window { Title = "Sync the same recording?", Width = 420, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
+        var sync = new Button { Content = "Sync same recording" };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        AutomationProperties.SetAutomationId(sync, "ConfirmRecordingSync");
+        sync.Click += (_, _) => dialog.Close(true);
+        cancel.Click += (_, _) => dialog.Close(false);
+        dialog.Content = new StackPanel { Margin = new(16), Spacing = 12, Children =
+        {
+            new TextBlock { TextWrapping = TextWrapping.Wrap, Text =
+                $"The contract year for {source.Instrument.Symbol} is unresolved. Only charts with the same recording bytes " +
+                $"and instrument ID {source.Source.InstrumentId} can join this group." },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { sync, cancel } }
+        } };
+        if (await dialog.ShowDialog<bool>(host) && ReferenceEquals(_document.Source, source))
+            _document.Workspace?.CreateReplayGroup(_document, sameRecordingOnly: true);
     }
 
     private Button ReplayButton(string label, string id, Action action)

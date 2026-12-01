@@ -86,11 +86,17 @@ Configure each MBO chart's instrument and timeframe independently. In **Replay**
 pauses an active replay without resetting its position. A join adopts the group's exact
 UTC selection and completed-event boundary; it never changes the chart's instrument.
 An accepted join discards that chart's unfinished range pick. Rejected joins retain it.
-Only the same verified recording revision and resolved contract are compatible.
+For a resolved contract, both charts must match the verified recording revision
+and contract. For a short outright symbol such as `ESZ6` whose only missing
+detail is the contract year, **Create group** offers **Sync same recording**.
+Confirm on the first chart, then select the group labeled **same recording** on
+the second. The group checks the recording fingerprint, source instrument ID and
+symbol. Both charts continue to show the unresolved year. Conflicting or
+unreadable definitions prevent this option.
 Identical bytes at different local paths are accepted. When preparing replay, the
 group can use any current member's copy that verifies against the accepted revision.
 Each chart and its studies receive the shared bars with that chart's own source filename.
-CSV and unresolved identities receive a reason when joining fails.
+CSV and incompatible inputs receive a reason when joining fails.
 If saved groups have the same name, the membership selector and transport labels
 add a numeric suffix to distinguish them. Saved names and memberships are preserved.
 
@@ -138,6 +144,8 @@ reader, book and clock; its timeframe aggregates are published together. A hidde
 chart may miss paints, but it does not skip market events or drive another clock.
 Workspace version 3 retains group IDs/names, member IDs, verified contract references,
 selection, mode, complete cursor (including record ordering) and quiet-period clock.
+An explicitly created same-recording group saves that choice and verifies each
+member again on reopen. Older groups keep their resolved-contract requirement.
 Each save samples a playing group once. Its descriptor and every live member's
 recovery copy carry the same clock and completed event, including across windows.
 If a member's recording is missing on reopen, its saved group and position remain

@@ -11,20 +11,26 @@ internal sealed partial class WorkspaceController
     private JsonNode? unreadableGroupCatalog;
     internal IReadOnlyList<ReplayOwner> ReplayGroups => replayGroups.Where(g => !g.IsDisposed).ToArray();
     internal IReadOnlyList<ReplayGroupChoice> ReplayChoices { get; private set; } = [];
-    internal void CreateReplayGroup(ChartDocument chart)
+    internal void CreateReplayGroup(ChartDocument chart, bool sameRecordingOnly = false)
     {
         if (!chart.CanChangeMembership) return;
         if (chart.Source?.Day is null || chart.Session.InputReference is null) { chart.ReplayNotice("Replay groups require an MBO recording."); return; }
         if (chart.Replay?.GroupId is not null) return;
         if (chart.Replay?.Busy == true) { chart.ReplayNotice("Wait for the replay command to finish before creating a group."); return; }
         var owner = chart.Replay ?? new ReplayOwner(chart);
-        var reason = owner.Compatibility(chart);
-        if (reason is not null) { chart.ReplayNotice(reason); return; }
+        var reason = owner.Compatibility(chart, creatingRecordingGroup: sameRecordingOnly);
+        if (reason is not null)
+        {
+            if (chart.Replay is null) owner.Dispose();
+            chart.ReplayNotice(reason);
+            return;
+        }
         var names = ReplayGroups.Select(g => g.Name).Concat(ReferencedUnresolvedGroups().Select(g => g.Name))
             .Concat(ReferencedUnreadableGroups().Select(g => g.Name)).ToHashSet(StringComparer.Ordinal);
         int number = 1;
         while (names.Contains($"Replay {number}")) number++;
         owner.GroupId = Guid.NewGuid(); owner.Name = $"Replay {number}";
+        owner.SameRecordingOnly = sameRecordingOnly;
         chart.ClearReplayReference();
         RegisterGroup(owner, chart);
         chart.ReplayNotice(null);
@@ -50,16 +56,18 @@ internal sealed partial class WorkspaceController
     private void UpdateReplayChoices()
     {
         var groups = ReplayGroups;
-        var names = groups.Select(g => g.Name).ToHashSet(StringComparer.Ordinal);
+        static string DisplayName(ReplayOwner group) => group.SameRecordingOnly ? $"{group.Name} · same recording" : group.Name;
+        var names = groups.Select(DisplayName).ToHashSet(StringComparer.Ordinal);
         var labels = new HashSet<string>(StringComparer.Ordinal) { "Independent" };
         var choices = new List<ReplayGroupChoice>();
         foreach (var group in groups)
         {
-            var label = group.Name;
+            var name = DisplayName(group);
+            var label = name;
             if (!labels.Add(label))
             {
                 var suffix = 2;
-                do { label = $"{group.Name} ({suffix++})"; }
+                do { label = $"{name} ({suffix++})"; }
                 while (names.Contains(label) || !labels.Add(label));
             }
             choices.Add(new(group.GroupId, label));
@@ -97,9 +105,9 @@ internal sealed partial class WorkspaceController
             {
                 if (chart.UnreadableReplay is not null) continue;
                 if (owner?.IsDisposed == true) owner = null;
-                var error = SavedInputMismatch(chart, group) ?? unavailable.GetValueOrDefault(chart) ?? owner?.InputMismatch(chart);
+                var error = SavedInputMismatch(chart, group) ?? unavailable.GetValueOrDefault(chart) ?? owner?.InputMismatch(chart, group.SameRecordingOnly);
                 if (error is not null) { unavailable[chart] = error; continue; }
-                owner ??= new ReplayOwner(chart, group.Setup) { GroupId = group.Id, Name = group.Name };
+                owner ??= new ReplayOwner(chart, group.Setup) { GroupId = group.Id, Name = group.Name, SameRecordingOnly = group.SameRecordingOnly };
                 if (owner.Members.Count == 0) RegisterGroup(owner, chart);
                 else owner.Attach(chart);
             }
@@ -147,7 +155,7 @@ internal sealed partial class WorkspaceController
         if (SavedReferenceMismatch(input, group.Input) is { } mismatch) return mismatch;
         if (day.InstrumentId != group.Input.InstrumentId || source.Instrument != group.Instrument)
             return "The source instrument or contract differs from the saved group.";
-        return source.Instrument.ContractMonth is null ? "The chart's contract month is unresolved." : null;
+        return source.ReplayContractMismatch(group.SameRecordingOnly);
     }
 
     private static string? SavedReferenceMismatch(CsvInputReference chart, CsvInputReference group)

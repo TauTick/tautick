@@ -22,6 +22,7 @@ internal sealed class ReplayOwner : IDisposable
     internal const string DepartureNotice = "Preparing independent paused replay…";
     internal bool IsPreparingDeparture(ChartDocument chart) => departures.ContainsKey(chart);
     internal Guid? GroupId { get; set; }
+    internal bool SameRecordingOnly { get; set; }
     internal string Name { get; set; } = "Independent";
     internal RecordedInterval? Selection { get; private set; }
     internal WorkspaceSource Source { get; }
@@ -90,9 +91,9 @@ internal sealed class ReplayOwner : IDisposable
     {
         foreach (var member in members.ToArray()) member.NotifyTransportAvailability();
     }
-    internal string? Compatibility(ChartDocument chart)
+    internal string? Compatibility(ChartDocument chart, bool creatingRecordingGroup = false)
     {
-        var mismatch = InputMismatch(chart);
+        var mismatch = InputMismatch(chart, SameRecordingOnly || creatingRecordingGroup);
         if (mismatch is not null) return mismatch;
         if (GroupId.HasValue && members.Count == 0) return "This replay group is no longer available.";
         if (Busy || chart.Replay?.Busy == true) return "Wait for the replay command to finish before changing membership.";
@@ -100,13 +101,14 @@ internal sealed class ReplayOwner : IDisposable
             return "The destination replay failed. Recover its position or return it to Overview before joining.";
         return null;
     }
-    internal string? InputMismatch(ChartDocument chart)
+    internal string? InputMismatch(ChartDocument chart, bool sameRecordingOnly)
     {
         if (IsDisposed) return "This replay group is no longer available.";
         if (chart.Source?.Day is not { } day) return "Replay groups require an MBO recording.";
-        if (day.Revision != Source.Day!.Revision) return "The recording revision differs from this group.";
-        if (chart.Source.Instrument.ContractMonth is null || Source.Instrument.ContractMonth is null)
-            return "Resolve the contract month before joining a replay group.";
+        if (day.Revision != Source.Day!.Revision || chart.Session.InputReference is not { } input || !Input.MatchesContent(input))
+            return "The recording revision differs from this group.";
+        if ((chart.Source.ReplayContractMismatch(sameRecordingOnly) ?? Source.ReplayContractMismatch(sameRecordingOnly)) is { } reason)
+            return reason;
         if (chart.Source.Instrument != Source.Instrument || day.InstrumentId != Source.Day.InstrumentId ||
             chart.Source.Source.Provider != Source.Source.Provider || chart.Source.Source.Dataset != Source.Source.Dataset)
             return "The selected source instrument or contract differs from this group.";
@@ -315,7 +317,7 @@ internal sealed class ReplayOwner : IDisposable
         return new(Selection, frame is not null, frame?.Cursor, frame?.Clock);
     }
     internal ReplayGroupState CaptureGroup() => new(GroupId!.Value, Name,
-        members.FirstOrDefault()?.Session.InputReference ?? Input, Source.Instrument, Capture());
+        members.FirstOrDefault()?.Session.InputReference ?? Input, Source.Instrument, Capture()) { SameRecordingOnly = SameRecordingOnly };
     internal ReplaySetup? CaptureMember(ChartDocument member, ReplaySetup shared) =>
         memberRecovery is not null && memberRecovery.TryGetValue(member, out var saved) ? saved : shared;
     internal async Task Restore()
@@ -440,4 +442,8 @@ internal sealed record ReplaySetup(RecordedInterval? Selection, [property: JsonR
         return expected;
     }
 }
-internal sealed record ReplayGroupState(Guid Id, string Name, CsvInputReference Input, InstrumentIdentity Instrument, ReplaySetup Setup);
+internal sealed record ReplayGroupState(Guid Id, string Name, CsvInputReference Input, InstrumentIdentity Instrument, ReplaySetup Setup)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SameRecordingOnly { get; init; }
+}
