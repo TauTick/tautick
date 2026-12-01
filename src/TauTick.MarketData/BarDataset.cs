@@ -54,6 +54,19 @@ public sealed class BarDataset
     public InstrumentIdentity Instrument { get; }
     public DataSourceIdentity Source { get; }
     public IReadOnlyList<Bar> Bars => _bars;
+    public bool ContainsStart(long utcTicks)
+    {
+        int lo = 0, hi = _bars.Count - 1;
+        while (lo <= hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            long start = _bars[mid].StartUtc.Ticks;
+            if (start == utcTicks) return true;
+            if (start < utcTicks) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return false;
+    }
     public TimeSpan Interval => _bars[0].Interval;
     public BarCoverage Coverage { get; }
 }

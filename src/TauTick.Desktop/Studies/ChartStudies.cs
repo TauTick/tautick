@@ -20,6 +20,8 @@ public sealed class StudyInstance(SavedStudy saved)
     internal IStudyRenderer? Renderer { get; set; }
     internal CancellationTokenSource? Cancellation { get; set; }
     internal long Generation { get; set; }
+    internal VwapSettings? ReplaySettings { get; set; }
+    internal IStudyDefinition? Definition { get; set; }
     internal string Label => $"{(Saved.Descriptor.Visible ? "●" : "○")} {Saved.Descriptor.TypeId.Replace("builtin.", "")} · {Saved.Descriptor.Id.ToString()[..6]}";
     public override string ToString() => $"{Label} · {Status}";
 }
@@ -51,6 +53,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
     public string Key => "indicators";
     public IReadOnlyList<StudyInstance> Instances => _instances.AsReadOnly();
     public IEnumerable<StudyRegistration> Catalog => _catalog.Values;
+    internal IEnumerable<VwapSettings> ReplaySettings => _instances.Select(i => i.ReplaySettings).OfType<VwapSettings>();
     public event Action? Changed;
     public Task Pending { get; private set; } = Task.CompletedTask;
     public IEnumerable<StudyVisual> Visuals => _dataset is { } data
@@ -112,6 +115,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         Verify(instance);
         Release(instance);
         _instances.Remove(instance);
+        ReplaySettingsChanged();
         instance.Status = StudyStatus.Disposed;
         instance.Message = "Removed.";
         Changed?.Invoke();
@@ -124,7 +128,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         Changed?.Invoke();
     }
 
-    // A replay group invalidates each member's old study values before notifying any member.
+    // Install each member's prepared values before notifying any member of a replay group.
     internal void StageDataset()
     {
         var workspace = (_document as ChartDocument)?.Source;
@@ -142,18 +146,34 @@ public sealed class ChartStudies : IChartSettingsParticipant
                 input is null ? null : Task.Run(() => Fingerprint(input, source!.Token));
         }
         _datasetStaged = true;
-        foreach (var instance in _instances) Release(instance);
-        foreach (var instance in _instances) StartCalculation(instance);
+        foreach (var instance in _instances) UpdateInput(instance);
     }
     private void Start(StudyInstance instance)
     {
-        Release(instance);
-        StartCalculation(instance);
+        instance.ReplaySettings = null;
+        instance.Definition = null;
+        Configure(instance);
+        ReplaySettingsChanged();
+        UpdateInput(instance, settingsChanged: true);
         Changed?.Invoke();
     }
-    private void StartCalculation(StudyInstance instance)
+    private void ReplaySettingsChanged() => (_document as ChartDocument)?.Replay?.ConfigureStudies();
+
+    private const string WrongInput = "Anchor belongs to a different or unverified input. Choose a different loaded bar, or explicitly bind the selected anchor to this dataset, then Apply.";
+    private const string WaitingForAnchor = "Waiting for the anchor candle to publish.";
+    private const string ReadyMessage = "Ready · accumulation over available data; gaps preserved.";
+
+    private void Publish(StudyInstance instance, object? result, string? error)
     {
-        if (_disposed) return;
+        instance.Result = error is null ? result : null;
+        instance.Status = error is not null ? StudyStatus.Error : result is null ? StudyStatus.WaitingForData : StudyStatus.Ready;
+        instance.Message = error ?? (result is not null ? ReadyMessage :
+            instance.ReplaySettings?.AnchorUtcTicks is not null ? WaitingForAnchor : "Waiting for OHLCV bars.");
+        RecreateRenderer(instance);
+    }
+
+    private void Configure(StudyInstance instance)
+    {
         if (!_catalog.TryGetValue(instance.Saved.Descriptor.TypeId, out var registration))
         { instance.Status = StudyStatus.Unsupported; instance.Message = "Unknown study; saved settings retained."; return; }
         try
@@ -166,18 +186,46 @@ public sealed class ChartStudies : IChartSettingsParticipant
         catch (Exception e) { instance.Status = StudyStatus.Unsupported; instance.Message = e.Message; return; }
         if ((registration.Definition.RequiredInput & ~StudyInput.Bars) != 0)
         { instance.Status = StudyStatus.Unsupported; instance.Message = $"Required input unavailable: {registration.Definition.RequiredInput}."; return; }
-        if (_dataset is not { } data)
-        { instance.Status = StudyStatus.WaitingForData; instance.Message = "Waiting for OHLCV bars."; return; }
-        var overview = _fingerprintData!;
         var descriptor = instance.Saved.Descriptor;
-        var anchor = descriptor.TypeId == VwapDefinition.Id ? descriptor.Settings.Deserialize<VwapSettings>()?.AnchorUtcTicks : null;
+        instance.Definition = registration.Definition;
+        instance.ReplaySettings = registration.Definition is VwapDefinition ? descriptor.Settings.Deserialize<VwapSettings>() : null;
+    }
+
+    private void UpdateInput(StudyInstance instance, bool settingsChanged = false)
+    {
+        if (instance.Definition is not { } definition) { Release(instance); return; }
+        var overview = _fingerprintData;
+        var settings = instance.ReplaySettings;
+        var anchor = settings?.AnchorUtcTicks;
         if (anchor.HasValue && (_document as ChartDocument)?.Source?.LegacyBinding is { } legacy
-            && instance.Saved.AnchorInput == legacy.Previous && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
+            && instance.Saved.AnchorInput == legacy.Previous && overview?.ContainsStart(anchor.Value) == true)
             instance.Saved = instance.Saved with { AnchorInput = legacy.Overview };
 
+        var saved = instance.Saved;
+        string? AnchorError(string? identity) => anchor is not { } ticks ? null :
+            saved.AnchorInput != identity ? WrongInput :
+            overview?.ContainsStart(ticks) != true ? "Anchor must be an existing loaded bar's UTC start." : null;
+
+        var chart = _document as ChartDocument;
+        var frame = chart?.Frame;
+        var owner = chart?.Replay;
+        var prepared = settings is null ? null : frame?.Vwaps.GetValueOrDefault(settings);
+        var configuration = settings is not null && chart?.Frame is not null && (settingsChanged || prepared is null)
+            ? chart.Replay?.StudyConfiguration ?? Task.CompletedTask : Task.CompletedTask;
+        if (prepared is not null && configuration.IsCompletedSuccessfully &&
+            (!anchor.HasValue || _fingerprint?.IsCompletedSuccessfully == true))
+        {
+            if (instance.Cancellation is not null) Release(instance);
+            Publish(instance, prepared.Result, AnchorError(anchor.HasValue ? _fingerprint!.Result : null) ?? prepared.Error);
+            return;
+        }
+
+        Release(instance);
+        var data = _dataset;
+        if (overview is null || (data is null && !anchor.HasValue))
+        { instance.Status = StudyStatus.WaitingForData; instance.Message = "Waiting for OHLCV bars."; return; }
         var cancellation = instance.Cancellation = new();
         var generation = instance.Generation;
-        var saved = instance.Saved;
         var fingerprint = _fingerprint!;
         instance.Status = StudyStatus.Calculating;
         instance.Message = "Calculating over available data…";
@@ -189,16 +237,40 @@ public sealed class ChartStudies : IChartSettingsParticipant
             string? error = null;
             try
             {
+                if (frame is not null && settings is not null && prepared is null && owner is not null)
+                {
+                    // Pick up the worker's prepared series even when the cursor is paused.
+                    // If the worker advanced, Refresh stages the entire group's new boundary
+                    // and cancels this operation when its candles have been superseded.
+                    await configuration.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    if (chart!.Replay != owner)
+                    {
+                        UpdateInput(instance);
+                        return;
+                    }
+                    owner.Refresh();
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    frame = chart.Frame;
+                    prepared = frame?.Vwaps.GetValueOrDefault(settings);
+                }
                 result = await Task.Run(async () =>
                 {
+                    await configuration.ConfigureAwait(false);
                     var identity = await fingerprint.ConfigureAwait(false);
                     cancellation.Token.ThrowIfCancellationRequested();
-                    if (anchor.HasValue && saved.AnchorInput != identity)
-                        throw new ArgumentException("Anchor belongs to a different or unverified input. Choose a different loaded bar, or explicitly bind the selected anchor to this dataset, then Apply.");
-                    if (anchor.HasValue && !ReferenceEquals(data, overview)
-                        && !data.Bars.Any(b => b.StartUtc.Ticks == anchor) && overview.Bars.Any(b => b.StartUtc.Ticks == anchor))
+                    if (AnchorError(identity) is { } invalid) throw new ArgumentException(invalid);
+                    // An archived opening frame (Stop) can predate the selected settings.
+                    if (prepared is null && frame is not null && settings is not null)
+                        prepared = ReplayStudies.Calculate(new ReplayVwap(settings), data?.Bars ?? [], 0, cancellation.Token);
+                    if (prepared is not null)
+                    {
+                        error = prepared.Error;
+                        return prepared.Result;
+                    }
+                    if (data is null || (anchor.HasValue && !ReferenceEquals(data, overview) && !data.ContainsStart(anchor.Value)))
                         return null;
-                    return registration.Definition.Calculate(data, saved.Descriptor.Settings, cancellation.Token);
+                    return definition.Calculate(data, saved.Descriptor.Settings, cancellation.Token);
                 }).ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
             }
             catch (OperationCanceledException) { return; }
@@ -209,11 +281,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
                 cancellation.Dispose();
             }
             if (_disposed || instance.Generation != generation || !ReferenceEquals(data, _dataset) || !_instances.Contains(instance)) return;
-            instance.Result = result;
-            instance.Status = error is not null ? StudyStatus.Error : result is null ? StudyStatus.WaitingForData : StudyStatus.Ready;
-            instance.Message = error ?? (result is null ? "Waiting for the anchor candle to publish."
-                : "Ready · accumulation over available data; gaps preserved.");
-            RecreateRenderer(instance);
+            Publish(instance, result, error);
             Changed?.Invoke();
         }
     }
@@ -249,6 +317,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
         foreach (var instance in _instances) Release(instance);
         _instances.Clear();
         foreach (var value in saved) { var instance = new StudyInstance(value); _instances.Add(instance); Start(instance); }
+        ReplaySettingsChanged();
         Changed?.Invoke();
     }
     public void Dispose()

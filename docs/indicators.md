@@ -18,10 +18,11 @@ with the anchor bar. Default anchor is dataset start; explicit anchors select an
 existing loaded bar's UTC start. Before the anchor or with zero cumulative volume,
 there is no value. After positive volume, known-zero-volume bars retain the value.
 Missing intervals contribute nothing, remain missing and break the drawn line.
-In workspace replay, VWAP uses the published OHLCV snapshot, including the forming
-candle. When a replay group changes position, every member clears results from
-superseded datasets before a chart or study subscriber receives the new boundary.
-A verified anchor later in the recording waits for its first published trade.
+During recorded replay, the candles and their VWAP values are published together at
+the same completed event. A trade at the current price can change VWAP through volume
+alone. A book-only event keeps the published series. Pause holds the line and Stop
+returns it to the opening cursor. A verified anchor later in the recording waits for
+its first published trade. The legend reserves space for the status at compact widths.
 Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
 
 Arithmetic uses checked .NET decimal operations, including the HLC3 sum, product
@@ -56,7 +57,18 @@ Its result is a study-specific immutable object, not a required numeric-series s
 and visibility; the ordered saved list also includes appearance and anchor binding.
 
 `ChartStudies` lives with `ChartDocument` and participates in the existing workspace
-settings mechanism. It runs calculations on workers and publishes on the UI thread.
+settings mechanism. The replay worker tracks each requested timeframe, anchor and
+price convention. A forming-bar revision replaces its contribution using the
+preceding cumulative totals. A late correction rebuilds the affected suffix.
+Earlier display snapshots keep their values. Charts in a group can share the same
+calculation and keep their own anchor binding, visibility and appearance.
+
+The UI thread installs each member's matching results before notifying subscribers.
+A new replay or seek starts a fresh accumulation. When a study is added or
+edited, the worker prepares its settings at the latest committed cursor, even
+between events. The chart uses that prepared result while paused. During Play,
+the group can advance to the completed cursor that supplies the new settings.
+Overview, CSV and other study definitions use the full background calculation.
 Each instance has a generation and cancellation source; replaced, removed, restored
 or closed work cannot publish into a newer generation. Status distinguishes waiting,
 calculating, ready, unsupported input/settings, errors and disposal. Appearance-only

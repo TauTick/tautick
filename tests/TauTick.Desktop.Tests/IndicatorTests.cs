@@ -48,6 +48,73 @@ public sealed class IndicatorTests
         var extreme = new BarDataset(data.Instrument, data.Source, [new(data.Bars[0].StartUtc, TimeSpan.FromMinutes(1), decimal.MaxValue, decimal.MaxValue, decimal.MaxValue, decimal.MaxValue, 2)]);
         Assert.Throws<OverflowException>(() => VwapDefinition.Calculate(extreme, new(VwapPrice.Close), TestContext.Current.CancellationToken));
     }
+    [Theory]
+    [InlineData(VwapPrice.Close, false)]
+    [InlineData(VwapPrice.Hlc3, true)]
+    public async Task ReplayVwapRevisesOnlyTheAffectedSuffixAndPreservesPublishedValues(VwapPrice price, bool anchored)
+    {
+        var source = await Parse();
+        var bars = source.Bars.Take(2).ToList();
+        var settings = new VwapSettings(price, anchored ? source.Bars[2].StartUtc.Ticks : null);
+        var replay = new ReplayVwap(settings);
+        Check(0); // leading zero, or an explicit anchor whose first trade has yet to publish
+        bars.Add(source.Bars[2]);
+        var published = Check(2)!;
+        var before = published.Values.ToArray();
+        var forming = bars[2];
+        bars[2] = new(forming.StartUtc, forming.Interval, forming.Open, forming.High, forming.Low, forming.Close, 7);
+        Check(2);
+        bars.Add(source.Bars[3]); // known zero after positive volume
+        Check(3);
+        bars.Insert(2, new(forming.StartUtc - forming.Interval, forming.Interval, 8, 9, 6, 9, 5)); // late print in a gap
+        Check(2);
+        bars[1] = new(bars[1].StartUtc, forming.Interval, 1, 4, 1, 4, 3); // revise a previously closed candle
+        Check(1);
+        Assert.Equal(before, published.Values);
+
+        VwapResult? Check(int changed)
+        {
+            var input = new ObservedBars(bars);
+            var actual = replay.Update(input, changed, TestContext.Current.CancellationToken);
+            // Dataset-start may read the first timestamp. All accumulation reads belong to the changed suffix.
+            Assert.All(input.Reads, i => Assert.True(i >= changed || (!anchored && i == 0)));
+            var dataset = new BarDataset(source.Instrument, source.Source, bars);
+            if (settings.AnchorUtcTicks is { } anchor && !dataset.ContainsStart(anchor)) Assert.Null(actual);
+            else
+            {
+                var full = VwapDefinition.Calculate(dataset, settings, TestContext.Current.CancellationToken);
+                Assert.NotNull(actual);
+                Assert.Equal(full.AnchorUtcTicks, actual.AnchorUtcTicks);
+                Assert.Equal(full.Values, actual.Values);
+            }
+            return actual;
+        }
+    }
+
+    private sealed class ObservedBars(IReadOnlyList<Bar> bars) : IReadOnlyList<Bar>
+    {
+        internal List<int> Reads { get; } = [];
+        public int Count => bars.Count;
+        public Bar this[int index] { get { Reads.Add(index); return bars[index]; } }
+        public IEnumerator<Bar> GetEnumerator() => Enumerable.Range(0, Count).Select(i => this[i]).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public async Task ACorrectedOverflowCanPublishFromTheLastValidCheckpoint()
+    {
+        var data = await Parse();
+        var replay = new ReplayVwap(new(VwapPrice.Close));
+        var bars = data.Bars.ToArray();
+        var before = replay.Update(bars, 0, TestContext.Current.CancellationToken)!;
+        var bar = bars[1];
+        bars[1] = new(bar.StartUtc, bar.Interval, decimal.MaxValue, decimal.MaxValue, decimal.MaxValue, decimal.MaxValue, 2);
+        Assert.Throws<OverflowException>(() => replay.Update(bars, 1, TestContext.Current.CancellationToken));
+        Assert.Throws<OverflowException>(() => replay.Update(bars, 3, TestContext.Current.CancellationToken));
+        bars[1] = bar;
+        Assert.Equal(before.Values, replay.Update(bars, 1, TestContext.Current.CancellationToken)!.Values);
+    }
+
     [AvaloniaFact]
     public async Task ManagerTwoInstancesApplyAppearanceHideOrderRemoveAndReopen()
     {

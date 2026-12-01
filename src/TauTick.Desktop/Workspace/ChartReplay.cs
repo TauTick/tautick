@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using TauTick.Adapters.Databento;
 using TauTick.MarketData;
+using TauTick.Studies;
 
 namespace TauTick.Desktop.Workspace;
 
@@ -9,6 +10,8 @@ internal enum PlaybackState { Preparing, Stepping, Playing, Paused, Stopped, End
 internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, ReplayPosition? Cursor,
     DepthStatus Depth, BookLevel? Bid, BookLevel? Ask, BarDataset? Dataset, IReadOnlyList<TimeBarInterval>? Intervals = null, string? Error = null, FootprintSeries? Footprints = null, Guid Generation = default, string? Revision = null)
 {
+    internal ImmutableDictionary<VwapSettings, ReplayVwapValue> Vwaps { get; init; } =
+        ImmutableDictionary<VwapSettings, ReplayVwapValue>.Empty;
     internal static ReplayFrame PreparingAt(DateTimeOffset clock) =>
         new(PlaybackState.Preparing, clock, null, DepthStatus.MissingInitialization, null, null, null);
     private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
@@ -29,6 +32,9 @@ internal sealed class ChartReplay : IDisposable
     private readonly RecordedInterval range;
     private readonly TimeProvider time;
     private Dictionary<ChartTimeframe, Projection> views = [];
+    private ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>> studySettings;
+    private Task? configuringStudies;
+    internal Task StudyConfiguration { get { lock (gate) return configuringStudies ?? Task.CompletedTask; } }
     private Dictionary<ChartTimeframe, ReplayFrame>? opening;
     private ReplayFrame state;
     private long started;
@@ -52,9 +58,11 @@ internal sealed class ChartReplay : IDisposable
         : this(source, [path], range, time, autoPlay, seek, exactRecord) { }
 
     internal ChartReplay(WorkspaceSource source, IReadOnlyList<string> paths, RecordedInterval range, TimeProvider? time = null,
-        bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null)
+        bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null,
+        ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>? studies = null)
     {
         this.source = source; this.range = range; this.time = time ?? TimeProvider.System;
+        studySettings = studies ?? ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>.Empty;
         state = ReplayFrame.PreparingAt(range.StartUtc) with { Generation = Generation, Revision = range.Revision };
         Completion = Task.Run(() => Run(paths, autoPlay, seek, exactRecord));
     }
@@ -175,9 +183,35 @@ internal sealed class ChartReplay : IDisposable
 
     private void Commit(MarketDataSession session, bool all = false)
     {
-        foreach (var view in views.Values) view.Update(session, all);
+        foreach (var (timeframe, view) in views)
+            view.Update(session, all, studySettings.GetValueOrDefault(timeframe, ImmutableHashSet<VwapSettings>.Empty), lifetime.Token);
         initialized = true;
         state = state with { Cursor = session.LastComplete, Bid = session.BestBid, Ask = session.BestAsk, Depth = session.Status };
+    }
+
+    internal void ConfigureStudies(ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>> settings)
+    {
+        lock (gate)
+        {
+            studySettings = settings;
+            if (disposed || !initialized) return;
+            // The UI can still be showing an older cursor. Seed any new conventions and
+            // anchors at the committed cursor, even when playback is waiting or has ended.
+            configuringStudies ??= Task.Run(PrepareCommittedStudies);
+        }
+    }
+    private void PrepareCommittedStudies()
+    {
+        lock (gate)
+        {
+            try
+            {
+                if (disposed) return;
+                foreach (var (timeframe, view) in views)
+                    view.ConfigureStudies(studySettings.GetValueOrDefault(timeframe, ImmutableHashSet<VwapSettings>.Empty), lifetime.Token);
+            }
+            finally { configuringStudies = null; }
+        }
     }
     private TimeSpan Elapsed => elapsed + (state.State == PlaybackState.Playing ? time.GetElapsedTime(started) : TimeSpan.Zero);
     private void WaitUntil(DateTimeOffset due, ITimer wake, CancellationToken token)
@@ -266,6 +300,11 @@ internal sealed class ChartReplay : IDisposable
         private readonly WorkspaceSource source;
         private readonly TimeBarInterval[] bars;
         private readonly PriceLevels[] levels;
+        private readonly List<Bar> priced = [];
+        private readonly ReplayStudies studies = new();
+        private static readonly IComparer<Bar> ByStart = Comparer<Bar>.Create((a, b) => a.StartUtc.CompareTo(b.StartUtc));
+        private BarDataset? dataset;
+        private bool pricesChanged;
         private ReplayFrame? cached;
         private bool dirty = true;
         internal Projection(WorkspaceSource source, RecordedInterval range)
@@ -277,7 +316,7 @@ internal sealed class ChartReplay : IDisposable
             bars = new TimeBarInterval[(int)((visibleTicks + width.Ticks - 1) / width.Ticks)];
             levels = new PriceLevels[bars.Length];
         }
-        internal void Update(MarketDataSession session, bool all)
+        internal void Update(MarketDataSession session, bool all, ImmutableHashSet<VwapSettings> requested, CancellationToken token)
         {
             var width = source.Timeframe.Width();
             var changes = session.CursorChanges(source.Timeframe);
@@ -287,6 +326,7 @@ internal sealed class ChartReplay : IDisposable
             int begin = all ? 0 : (int)((Math.Max(origin, changes.Start) - origin) / widthNanos);
             int end = all ? bars.Length : changes.End <= origin ? 0 : (int)Math.Min((ulong)bars.Length,
                 (changes.End - origin + widthNanos - 1) / widthNanos);
+            int? firstChanged = null;
             for (int i = begin; i < end; i++)
             {
                 var start = first + i * width;
@@ -295,23 +335,46 @@ internal sealed class ChartReplay : IDisposable
                 var bar = session.ReadCursorBar(source.Timeframe, start);
                 if (all || bars[i] != bar)
                 {
+                    var previous = bars[i]?.Values;
+                    if (previous != bar.Values)
+                    {
+                        var index = priced.BinarySearch((bar.Values ?? previous)!, ByStart);
+                        if (index < 0)
+                        {
+                            index = ~index;
+                            priced.Insert(index, bar.Values!);
+                        }
+                        else if (bar.Values is null) priced.RemoveAt(index);
+                        else priced[index] = bar.Values;
+                        firstChanged ??= index;
+                        pricesChanged = true;
+                    }
                     bars[i] = bar; levels[i] = session.ReadCursorLevels(source.Timeframe, start); dirty = true;
                 }
             }
+            studies.Update(requested, priced, firstChanged, token);
         }
+        internal void ConfigureStudies(ImmutableHashSet<VwapSettings> requested, CancellationToken token) =>
+            studies.Update(requested, priced, firstChanged: null, token);
+
         internal ReplayFrame Frame(ReplayFrame state)
         {
             if (dirty || cached is null)
             {
-                var priced = bars.Select(b => b.Values).OfType<Bar>().ToArray();
+                if (pricesChanged)
+                {
+                    dataset = priced.Count == 0 ? null : new(source.Instrument, source.Source, priced);
+                    pricesChanged = false;
+                }
                 cached = state with { Intervals = Array.AsReadOnly((TimeBarInterval[])bars.Clone()),
-                    Dataset = priced.Length == 0 ? null : new(source.Instrument, source.Source, priced),
+                    Dataset = dataset,
                     Footprints = new(source.Day!.Revision, source.Instrument.Symbol, source.Day.InstrumentId,
                         source.Intervals[0].StartUtc, source.Timeframe.Width(), state.Cursor, levels.ToImmutableArray()) };
                 dirty = false;
             }
             if (cached.Footprints!.AsOf != state.Cursor) cached = cached with { Footprints = cached.Footprints.WithCursor(state.Cursor) };
-            return state with { Dataset = cached.Dataset, Intervals = cached.Intervals, Footprints = cached.Footprints };
+            return state with { Dataset = cached.Dataset, Intervals = cached.Intervals, Footprints = cached.Footprints,
+                Vwaps = studies.Results };
         }
     }
 }
