@@ -1,61 +1,54 @@
 # TauTick
 
-**A native workspace for traders and developers investigating futures order flow.** Pin a price on a recorded chart to see how much size was waiting there, when it changed, and how much traded there in the same event. Select a history row to pause at that exact event and step forward. [Inspect resting liquidity](docs/workspace.md#inspect-resting-liquidity)
+**TauTick is an order flow backtesting platform for discretionary futures traders who want to turn the setups they spot into rules they can test.** Find a VWAP touch on the chart, step inside the candle, and replay the orders and trades that shaped the bounce. We’re building TauTick so you and your coding agents can work directly with market-by-order data, draw custom indicators, and write strategies that find the same setup across many sessions.
 
-TauTick is an early .NET prototype for Windows and Linux. Today you can:
+Live trading is outside TauTick’s scope.
 
-- **Study a chart.** Open a Databento daily MBO recording or minute CSV, choose an MBO timeframe from one minute to four hours, zoom into Bid × Ask footprints, replay a selected range at exchange speed, and compare anchored bar-based VWAP estimates across independent charts. Your windows, chart settings and local input references restore on restart. [Workspace guide](docs/workspace.md)
-- **Replay a recorded interval.** In the standalone Inspector, select a 15-second candle by chart click or UTC time from a local day of CME market-by-order data and choose **Replay this interval**. The chart shows the historical candle for context. Step through events to see the candle’s prices and volume so far in the readout, alongside the size bid or offered at your chosen price. To try it offline, open the included synthetic recording or choose **Generate synthetic data…** to create repeatable days for a date range of your choice. [Replay Inspector](docs/replay-inspector.md)
-- **Inspect a recorded event from a terminal.** The offline replay command reports best quotes and resting quantities at completed records. Add `--inspect-cursor` to see the 15-second candle and latest published trade at the same record. [Command and example](docs/replay-workflow.md#offline-replay-command)
+> [!WARNING]
+> TauTick is in active development ahead of its first public release. You can replay recorded markets today. Support for running your own strategies across sessions is planned.
 
-The longer-term goal is to turn a chart observation into a repeatable experiment on the same market events. Saved experiments, Entry Trigger and a connection to a live provider are still proposed. For the capabilities and limits of each host, see [platform status](docs/platform-status.md).
-
-## Installation and quick start
-
-Clone the source and enter the checkout:
-
-```sh
-git clone https://github.com/TauTick/tautick.git
-cd tautick
-```
-
-Install a stable **.NET 10.0 SDK, version 10.0.114 or newer in the 10.0 line**, and make sure `dotnet` is on your path. Windows needs a graphical desktop and the included Windows PowerShell. Linux needs Bash, X11 or XWayland and the native libraries listed in the developer guide. [SDK downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [Setup and Linux packages](docs/development.md#build-test-and-launch)
-
-**Try replay with the included fixture.** Run the following from the checkout. The Inspector opens paused on a synthetic order book. Enter price **99**, apply it and step twice. The bid there falls from 12 to 7 while the best bid and offer stay at 100 and 101. [Inspector walkthrough](docs/replay-inspector.md#native-checks)
-
-```sh
-dotnet run --project src/TauTick.ReplayInspector
-```
-
-**Open a chart in the main workspace.** Launch with the command for your platform. It restores locked packages, builds in Debug and opens the desktop application.
-
-Windows PowerShell:
+## Installation
 
 ```powershell
+git clone https://github.com/TauTick/tautick.git
+cd tautick
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
-Linux Bash:
+Requires Git and a stable .NET 10 SDK (10.0.114 or later in the 10.0 line). [SDK download](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
-```bash
-bash ./run.sh
+On Linux, run `bash ./run.sh` from the repository root. [Linux requirements](docs/development.md#build-test-and-launch)
+
+## Quick start
+
+In the desktop workspace, choose **Open Databento file…**. Under `tests/TauTick.Desktop.Tests/Fixtures` in your checkout, open the synthetic market-by-order (MBO) recording. [replay-price-history.mbo.dbn.zst](tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+
+1. **Replay a candle.** Select contract **ESZ2023** and timeframe **M1**. Choose **Select range**, click the **12:00 UTC** candle, then press **Play**. [Workspace guide](docs/workspace.md#replay-a-recorded-range)
+2. **Inspect a price.** Pin price **99** and open **Inspect price history**. Select record **5** to see 12 contracts bid there. Press **Step event** once to see the bid drop to zero at record **6**. [Sample events](docs/workspace-validation.md#tied-closes-executions-and-missing-depth)
+
+On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch, zoom into the Bid × Ask footprint, or link charts to follow the same event across timeframes. For candles alone, the workspace also accepts minute CSV data. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
+
+## Replay Inspector
+
+Replay Inspector is a standalone tool for testing TauTick’s replay engine. Step through a recording one completed market event at a time to check how the engine updates the order book, the latest trade, and the forming candle.
+
+Run it from the repository root. The Inspector opens paused on its own synthetic recording, **SYN**.
+
+```powershell
+dotnet run --project src/TauTick.ReplayInspector
 ```
 
-Download the public minute CSV outside the checkout. Choose **Open Databento file…** on the first chart and select the CSV. The 960 supplied minutes form 192 five-minute candles. For event replay, open a daily MBO recording, choose **Select range**, click its first and last candles, then choose **Play**. Hover to inspect a candle. Drag the price labels to stretch its height, wheel to zoom around its time, or drag the plot to pan. Choose **Fit** to return to the full overview. [Sample download and verification](docs/sample-data/README.md#download-the-bars-locally)
+Enter price **99**, choose **Apply price**, then press **Step event** twice. At record 6, a cancellation reduces the resting bid at 99 from 12 to 7 while the best bid stays at 100. You can check the same record with the offline replay command. [Inspector walkthrough and command](docs/replay-inspector.md#native-checks)
+
+To explore a full day, open a daily MBO recording or generate a synthetic day. Click a 15-second candle or enter a UTC time, then choose **Replay this interval**. [Inspector guide](docs/replay-inspector.md#browse-a-recording)
 
 ## Explore the project
 
-| If you want to… | Start here |
-| --- | --- |
-| See what works today and where it has been checked | [Platform status](docs/platform-status.md) |
-| Work with charts or data | [Chart controls](docs/chart-control.md) · [Indicators](docs/indicators.md) · [Databento inputs](src/TauTick.Adapters.Databento/README.md) · [Trade and time-bar semantics](docs/time-bars.md) |
-| Understand or contribute to the implementation | [Architecture and diagram](docs/architecture.md) · [Developer guide and verification routes](docs/development.md) · [Shared terminology](GLOSSARY.md) |
-| Explore proposed research workflows | [Chart and footprint design](docs/charting-mvp.md) · [Market data engine design](docs/market-data-engine.md) · [Recorded-session experiments](docs/recorded-session-research.md) |
+- [Platform status and validation](docs/platform-status.md)
+- [Offline replay command and examples](docs/replay-workflow.md#offline-replay-command)
+- [Architecture](docs/architecture.md) · [Developer guide](docs/development.md) · [Glossary](GLOSSARY.md)
+- [Market data engine design](docs/market-data-engine.md) · [Proposed backtesting workflow](docs/recorded-session-research.md)
 
 ## License
 
 To be determined.
-
-Recorded charts can join a named [replay group](docs/workspace.md#replay-groups)
-to share playback, event stepping and UTC seeking while keeping their own timeframe
-and viewport. Saved replay positions reopen paused. See the [validation record](docs/workspace-validation.md#replay-groups) for platform limits.
