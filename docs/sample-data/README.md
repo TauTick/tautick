@@ -134,7 +134,7 @@ Databento `GLBX.MDP3` market-by-order recordings (`.mbo.dbn.zst`). Keep the reco
 credentials outside the repository. In the workspace choose **Open Databento file…** and select the daily recording. In Replay Inspector, browse to that directory with **Open day…** and
 choose the file. [Inspector guide](../replay-inspector.md#browse-a-recording)
 
-From a fresh clone, install the [project's .NET 10 SDK](../../README.md#installation-and-quick-start) and
+From a fresh clone, install the [project's .NET 10 SDK](../../README.md#installation) and
 Python 3.12 with virtual environment support. Run the following from the repository root. Replace the
 example directory, filename, raw contract symbol and UTC date with those for your local recording. The
 decoder checks the UTC date and symbol-to-instrument-ID mapping against the DBN metadata.

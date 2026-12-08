@@ -39,9 +39,9 @@ All projects target `net10.0`; `Directory.Packages.props` centrally pins Avaloni
 12.1.5, xUnit v3 and the test tools. Each project's `packages.lock.json` records
 transitive versions and hashes. `NuGet.Config` selects the public NuGet feed.
 
-For normal startup, follow [Installation and quick start](../README.md#installation-and-quick-start):
-run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` on Windows
-or `bash ./run.sh` on Linux. Both restore in locked mode, build incrementally in
+The [installation instructions](../README.md#installation) use
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` on Windows
+and `bash ./run.sh` on Linux. Both restore in locked mode, build incrementally in
 Debug and run without repeating restore/build. Tests are a separate developer step.
 
 For explicit developer stages, run from the repository root in Bash or PowerShell:
