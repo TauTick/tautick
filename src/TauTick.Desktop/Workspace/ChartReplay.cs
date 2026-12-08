@@ -14,6 +14,7 @@ internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, Re
         ImmutableDictionary<VwapSettings, ReplayVwapValue>.Empty;
     internal ImmutableDictionary<long, ReplayPriceHistory> Prices { get; init; } = ImmutableDictionary<long, ReplayPriceHistory>.Empty;
     internal string? PriceError { get; init; }
+    internal bool ShowOverview { get; init; }
     internal static ReplayFrame PreparingAt(DateTimeOffset clock) =>
         new(PlaybackState.Preparing, clock, null, DepthStatus.MissingInitialization, null, null, null);
     private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");

@@ -23,6 +23,101 @@ public sealed partial class WorkspaceReplayTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task StartingReplayKeepsTheOverviewUntilTheFirstVerifiedFrame(bool grouped)
+    {
+        var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true, end: ticks + 300 * Second, symbol: "ESZ2023");
+        fixture.Row('T', price: 99, size: 1, eventTime: ticks - Second);
+        fixture.Row('T', price: 100, size: 2, eventTime: ticks + 10 * Second);
+        var directory = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(directory.FullName, "replay-transition.mbo.dbn.zst");
+        await File.WriteAllBytesAsync(path, fixture.Compress(), TestContext.Current.CancellationToken);
+        var workspace = new WorkspaceController(picker: new LocalPicker(path));
+        var document = workspace.InitialChart;
+        var view = new ChartView(document);
+        var window = new Window { Width = 1000, Height = 560, Content = view };
+        try
+        {
+            window.Show();
+            await document.Session.OpenAsync();
+            var overview = document.Dataset!;
+            var study = document.Studies.Add(VwapDefinition.Id);
+            await document.Studies.Pending;
+            var historicalStudy = Assert.IsType<VwapResult>(study.Result);
+            document.RequestFootprints();
+            await Until(() => document.Footprints is not null);
+            var historicalFootprints = document.Footprints;
+            document.BeginPick(RangePick.First);
+            document.Pick(overview.Bars[1]);
+            document.Pick(overview.Bars[1]);
+            ChartDocument? peer = null;
+            if (grouped)
+            {
+                document.CreateReplayGroup();
+                var owner = Assert.Single(workspace.ReplayGroups);
+                peer = workspace.AddChart(picker: new LocalPicker(path));
+                await peer.Session.OpenAsync();
+                peer.JoinReplayGroup(owner);
+                Assert.Same(owner, peer.Replay);
+            }
+            document.SetViewport(new(Start.AddMinutes(-5).Ticks, Start.AddMinutes(5).Ticks), new(98.75m, 100.25m));
+            window.UpdateLayout();
+            Assert.Equal(2, view.Chart.PreparedLayout!.Candles.Length);
+            Assert.True(view.Chart.ShowingFootprints);
+            var overviewPlot = view.Chart.PreparedLayout.Plot;
+
+            var preparation = new List<(Rect Plot, int Candles, bool ShowsFootprints, bool CanChangeTimeframe,
+                object? Study, FootprintSeries? Footprints)>();
+            document.Changed += CapturePreparation;
+            document.Play();
+            var preparing = Assert.Single(preparation);
+            Assert.False(preparing.CanChangeTimeframe);
+            Assert.Equal(2, preparing.Candles);
+            Assert.Equal(overviewPlot, preparing.Plot);
+            Assert.True(preparing.ShowsFootprints);
+            Assert.Same(historicalStudy, preparing.Study);
+            Assert.Same(historicalFootprints, preparing.Footprints);
+
+            await Until(() => document.Frame?.State == PlaybackState.Playing);
+            document.Pause();
+            window.UpdateLayout();
+            Assert.Equal(1, document.Frame!.Cursor?.Record);
+            Assert.Single(view.Chart.PreparedLayout!.Candles);
+            Assert.Equal(Start.AddMinutes(-5), Assert.Single(view.Chart.Dataset!.Bars).StartUtc);
+            Assert.Equal(99m, Assert.Single(Assert.IsType<VwapResult>(study.Result).Values));
+            Assert.Equal(document.Frame.Cursor, document.Footprints!.AsOf);
+            if (peer is not null) Assert.Equal(document.Frame.Cursor, peer.Frame!.Cursor);
+            Assert.Equal(document.VisibleTimeRange, view.Chart.VisibleTimeRange);
+            Assert.Equal(document.ManualPriceRange, view.Chart.ManualPriceRange);
+
+            document.Overview();
+            await File.WriteAllTextAsync(path, "changed bytes", TestContext.Current.CancellationToken);
+            document.Play();
+            await Until(() => document.Frame?.State == PlaybackState.Failed);
+            Assert.NotNull(document.Frame!.Error);
+            Assert.Same(overview, view.Chart.Dataset);
+            Assert.Same(historicalFootprints, document.Footprints);
+            var timeframe = view.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "Timeframe");
+            Assert.True(timeframe.IsEnabled);
+            timeframe.SelectedItem = ChartTimeframe.M1;
+            Assert.Equal(ChartTimeframe.M1, document.Source!.Timeframe);
+
+            void CapturePreparation()
+            {
+                if (document.Frame?.State != PlaybackState.Preparing) return;
+                document.Changed -= CapturePreparation;
+                window.UpdateLayout();
+                var layout = view.Chart.PreparedLayout!;
+                preparation.Add((layout.Plot, layout.Candles.Length, view.Chart.ShowingFootprints,
+                    document.CanChangeTimeframe, study.Result, document.Footprints));
+            }
+        }
+        finally { window.Close(); workspace.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ForwardReplayPublishesVwapWithItsCandlesAtTheLegendWrapThreshold(bool grouped)
     {
         var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
@@ -380,6 +475,64 @@ public sealed partial class WorkspaceReplayTests
             Assert.Null(independent.Selection);
         }
         finally { doc.Close(); independent.Close(); dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ColdOverviewFootprintsWaitForReplayThenLoadAfterPreparationFails()
+    {
+        ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
+        using var fixture = new SyntheticMboFile(start, singleContract: true, end: start + 8 * 3600 * Second);
+        fixture.Row('T', 'B', price: 100, size: 2, eventTime: start, receiveTime: start);
+        var directory = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(directory.FullName, "cold-overview.mbo.dbn.zst");
+        var bytes = fixture.Compress();
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllBytesAsync(path, bytes, token);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var document = new ChartDocument(Guid.NewGuid(), picker: new LocalPicker(path), prepareFootprints: async (day, _, stop) =>
+        {
+            started.SetResult();
+            await finish.Task.WaitAsync(stop);
+            using var stream = new MemoryStream(bytes);
+            return day.PrepareFootprints(new DatabentoMboReader(stream), day.Revision, stop);
+        });
+        var view = new ChartView(document);
+        var window = new Window { Width = 1000, Height = 750, Content = view };
+        try
+        {
+            window.Show();
+            await document.Session.OpenAsync();
+            var bar = Assert.Single(document.Dataset!.Bars);
+            document.BeginPick(RangePick.First);
+            document.Pick(bar);
+            document.Pick(bar);
+            await File.WriteAllTextAsync(path, "changed bytes", token);
+
+            var status = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FootprintStatus");
+            string? preparingStatus = null;
+            bool? startedDuringPreparation = null;
+            document.Changed += ZoomDuringPreparation;
+            document.Play();
+            Assert.Equal("Waiting for the first replay frame…", preparingStatus);
+            Assert.False(startedDuringPreparation);
+
+            await Until(() => document.Frame?.State == PlaybackState.Failed && started.Task.IsCompleted);
+            Assert.Equal("Preparing footprint detail…", status.Text);
+            finish.SetResult();
+            await Until(() => view.Chart.ShowingFootprints);
+
+            void ZoomDuringPreparation()
+            {
+                if (document.Frame?.State != PlaybackState.Preparing) return;
+                document.Changed -= ZoomDuringPreparation;
+                document.SetViewport(new(Start.Ticks, Start.AddMinutes(5).Ticks), new(99.95m, 100.05m));
+                window.UpdateLayout();
+                preparingStatus = status.Text;
+                startedDuringPreparation = started.Task.IsCompleted;
+            }
+        }
+        finally { window.Close(); document.Close(); directory.Delete(true); }
     }
 
     [AvaloniaFact]

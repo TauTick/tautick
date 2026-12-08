@@ -34,7 +34,9 @@ internal sealed partial class ChartView : UserControl
         TextTrimming = TextTrimming.CharacterEllipsis };
     private const string FootprintLegend = "Bid × Ask · ? unknown · * partial · † missing";
     private readonly TextBlock _interval = new() { Name = "ReplayRange", FontSize = 12, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _clock = new() { Name = "ReplayClock", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    // Reserve one line before Play so the replay status cannot shrink the plot.
+    private readonly TextBlock _clock = new() { Name = "ReplayClock", FontSize = 12, Height = 18,
+        TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _select, _start, _end, _play, _pause, _stop, _overview;
     private WorkspaceSource? _shownSource;
     private (ReplayOwner Owner, RecordedInterval Range)? _invalidSeek;
@@ -197,8 +199,8 @@ internal sealed partial class ChartView : UserControl
         };
         _interval.IsVisible = source is not null;
         _interval.Text = source?.Day is null ? "Event replay and resting liquidity require the underlying MBO recording."
-            : target + (frame is null ? "Overview · " : "Replay · ") + (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
-        _clock.IsVisible = frame is not null || owner?.RestoreError is not null;
+            : target + (_document.DisplayedReplay is null ? "Overview · " : "Replay · ") + (range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC  ") + prompt;
+        _clock.IsVisible = range is not null || frame is not null || owner?.RestoreError is not null;
         _clock.Text = frame switch
         {
             null => owner?.RestoreError ?? "",
@@ -206,6 +208,7 @@ internal sealed partial class ChartView : UserControl
             { Error: { } error } => error,
             _ => $"{frame.State} · {ReplayFrame.LocalClock(frame.Clock)} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
         };
+        ToolTip.SetTip(_clock, string.IsNullOrEmpty(_clock.Text) ? null : _clock.Text);
         RefreshPrices();
     }
 
@@ -226,10 +229,13 @@ internal sealed partial class ChartView : UserControl
         if (source.Day is null) return "Candles · minute CSV has no execution-by-price detail.";
         if (Chart.CrowdedFootprintRows) return "Candles · stretch the price axis to read footprint rows.";
         _document.RequestFootprints();
-        return _document.Footprints is null
-            ? _document.FootprintError ?? (_document.Frame?.State == PlaybackState.Failed
-                ? "Footprint detail unavailable for this replay." : "Preparing footprint detail…")
-            : Chart.ShowingFootprints ? FootprintLegend
+        if (_document.Footprints is null)
+        {
+            if (_document.WaitingForReplayFootprints) return "Waiting for the first replay frame…";
+            return _document.FootprintError ?? (_document.DisplayedReplay?.State == PlaybackState.Failed
+                ? "Footprint detail unavailable for this replay." : "Preparing footprint detail…");
+        }
+        return Chart.ShowingFootprints ? FootprintLegend
             : _document.Dataset is null ? "No published price levels. Hover an interval for coverage."
             : "Candles · widen bars to fit footprint quantities.";
     }
@@ -319,7 +325,7 @@ internal sealed partial class ChartView : UserControl
             if (_document.ManualPriceRange != Chart.ManualPriceRange) Chart.TryRestorePriceRange(_document.ManualPriceRange);
             _toolbar.CanOpen = _document.CanChangeMembership;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
-            var observations = _document.Frame is { } frame ? frame.Intervals : _document.Source?.Intervals;
+            var observations = _document.DisplayedReplay is { } frame ? frame.Intervals : _document.Source?.Intervals;
             Chart.SetIntervals(observations);
             _summary.Text = _document.Source?.Summary(observations) ?? (session.Dataset is { } accepted ? DatasetSummary.Format(accepted) : "No dataset loaded.");
             Chart.SetFootprints(_document.Source is not null, _document.Footprints);

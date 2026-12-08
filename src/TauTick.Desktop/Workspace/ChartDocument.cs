@@ -65,7 +65,7 @@ public sealed partial class ChartDocument : IChartDocument
         _indicatorManager.Activate();
     }
     public Guid Id { get; }
-    public BarDataset? Dataset => Frame is null ? (Source is null ? Session.Dataset : Source.Overview) : Frame.Dataset;
+    public BarDataset? Dataset => DisplayedReplay is { } frame ? frame.Dataset : (Source is null ? Session.Dataset : Source.Overview);
     internal WorkspaceSource? Source { get; private set; }
     internal ChartTimeframe TimeframePreference { get; private set; } = ChartTimeframe.M5;
     internal ChartTimeRange? Extent => Source?.Extent ?? (Session.Dataset is { } data
