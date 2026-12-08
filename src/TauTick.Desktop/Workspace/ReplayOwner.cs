@@ -194,7 +194,9 @@ internal sealed partial class ReplayOwner : IDisposable
             if (frame is null && recovery is { } saved) frame = saved.PendingFrame();
             if (Preparing || preparationError is not null && (Selection is not null || frame is not null))
             {
-                frame ??= ReplayFrame.PreparingAt(Selection!.StartUtc);
+                // A new replay can keep the Overview visible while the worker verifies its first frame.
+                // Restores already carry a pending frame and must wait for their saved boundary.
+                frame ??= ReplayFrame.PreparingAt(Selection!.StartUtc) with { ShowOverview = true };
                 frame = frame with { State = Preparing ? PlaybackState.Preparing : PlaybackState.Failed, Error = preparationError,
                     Prices = ImmutableDictionary<long, ReplayPriceHistory>.Empty, PriceError = null };
             }

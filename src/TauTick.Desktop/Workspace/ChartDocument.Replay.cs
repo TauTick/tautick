@@ -118,6 +118,7 @@ public sealed partial class ChartDocument
     internal RangePick Picking { get; private set; }
     internal RecordedInterval? Selection { get; private set; }
     internal ReplayFrame? Frame { get; private set; }
+    internal ReplayFrame? DisplayedReplay => Frame is { ShowOverview: false } frame ? frame : null;
     internal bool CanPick => !IsClosed && !IsRestoring && !AwaitingReplayRestore && Source?.Day is not null &&
         Replay is not ({ Stepping: true } or { TransportAvailable: false });
 

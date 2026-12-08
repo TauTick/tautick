@@ -10,14 +10,18 @@ public sealed partial class ChartDocument
     private readonly Dictionary<ChartTimeframe, Task<FootprintSeries>> projections = [];
     private Task<FootprintSeries>? CurrentDetail => Source is { } source ? projections.GetValueOrDefault(source.Timeframe) : null;
 
-    internal FootprintSeries? Footprints => Frame is { } frame ? frame.Footprints
+    internal FootprintSeries? Footprints => DisplayedReplay is { } frame ? frame.Footprints
         : CurrentDetail is { IsCompletedSuccessfully: true } ready ? ready.Result : null;
 
-    internal string? FootprintError => Frame is null && CurrentDetail?.Exception is { } failure
+    internal bool WaitingForReplayFootprints =>
+        Frame is { ShowOverview: true, State: PlaybackState.Preparing } && CurrentDetail is null;
+
+    internal string? FootprintError => DisplayedReplay is null && CurrentDetail?.Exception is { } failure
         ? failure.GetBaseException() is InvalidDataException invalid ? invalid.Message : "Could not read footprint detail."
         : null;
 
-    internal bool CanChangeTimeframe => !IsClosed && Frame is null && !Session.IsBusy && !IsRestoring &&
+    internal bool CanChangeTimeframe => !IsClosed && Frame is (null or { ShowOverview: true, State: PlaybackState.Failed }) &&
+        !Session.IsBusy && !IsRestoring &&
         Source?.Day is not null && Replay?.TransportAvailable != false;
 
     internal void SetTimeframe(ChartTimeframe timeframe)
@@ -42,7 +46,8 @@ public sealed partial class ChartDocument
     internal void RequestFootprints()
     {
         VerifyAccess();
-        if (IsClosed || Frame is not null || Source?.Day is not { } day || Session.InputReference is not { } input ||
+        if (IsClosed || DisplayedReplay is not null || Replay?.Preparing == true ||
+            Source?.Day is not { } day || Session.InputReference is not { } input ||
             CurrentDetail is not null) return;
         var lifetime = detailLifetime ??= new CancellationTokenSource();
         var token = lifetime.Token;
@@ -67,7 +72,7 @@ public sealed partial class ChartDocument
             catch (Exception) { /* CurrentDetail exposes the error for this recording. */ }
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (ReferenceEquals(lifetime, detailLifetime) && ReferenceEquals(task, CurrentDetail) && Frame is null)
+                if (ReferenceEquals(lifetime, detailLifetime) && ReferenceEquals(task, CurrentDetail) && DisplayedReplay is null)
                     Changed?.Invoke();
             });
         }

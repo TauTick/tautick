@@ -207,11 +207,11 @@ public sealed class ChartStudies : IChartSettingsParticipant
             overview?.ContainsStart(ticks) != true ? "Anchor must be an existing loaded bar's UTC start." : null;
 
         var chart = _document as ChartDocument;
-        var frame = chart?.Frame;
+        var frame = chart?.DisplayedReplay;
         var owner = chart?.Replay;
         var prepared = settings is null ? null : frame?.Vwaps.GetValueOrDefault(settings);
-        var configuration = settings is not null && chart?.Frame is not null && (settingsChanged || prepared is null)
-            ? chart.Replay?.StudyConfiguration ?? Task.CompletedTask : Task.CompletedTask;
+        var configuration = settings is not null && frame is not null && (settingsChanged || prepared is null)
+            ? owner?.StudyConfiguration ?? Task.CompletedTask : Task.CompletedTask;
         if (prepared is not null && configuration.IsCompletedSuccessfully &&
             (!anchor.HasValue || _fingerprint?.IsCompletedSuccessfully == true))
         {
@@ -251,7 +251,7 @@ public sealed class ChartStudies : IChartSettingsParticipant
                     }
                     owner.Refresh();
                     cancellation.Token.ThrowIfCancellationRequested();
-                    frame = chart.Frame;
+                    frame = chart.DisplayedReplay;
                     prepared = frame?.Vwaps.GetValueOrDefault(settings);
                 }
                 result = await Task.Run(async () =>
