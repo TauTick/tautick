@@ -2,10 +2,11 @@
 
 This reference owns production responsibilities, direct project dependencies and significant data flows. For host availability, integration limits and evidence, see [platform status](platform-status.md).
 
-[![TauTick architecture: .NET runtime, Avalonia UI, providers, source adapters and future capabilities](assets/architecture.png)](assets/architecture.png)
+[![TauTick production project dependencies and Desktop recorded MBO replay](assets/architecture.png)](assets/architecture.png)
 
 The repository's [Excalidraw file](assets/architecture.excalidraw) is the editable
-source; the [PNG](assets/architecture.png) is its rendered companion. The diagram records the project graph as of 2026-11-30. The
+source. The [PNG](assets/architecture.png) is its rendered companion. The diagram
+shows the production project graph and recorded replay flow as of 2026-12-08. The
 [Excalidraw working copy](https://app.excalidraw.com/s/UnTIZtN2ge/aOZqqdjwmI)
 can also be used for editing. Keep repository copies current when editing online.
 
@@ -21,17 +22,17 @@ These versions come from [Directory.Build.props](../Directory.Build.props) and
 **Databento is an external provider**, shown outside the application. Its orange
 arrow represents the local minute CSV and daily MBO inputs. The adapter uses
 DatabentoDotNet.Dbn and ZstdSharp.Port to decode the compressed order stream.
-Both input paths work offline. Other providers and live feeds remain dimmed future work.
+Both input paths work offline.
 
-Black arrows point from a consumer to a **direct `ProjectReference` dependency**,
-not in the direction of runtime data flow. Purple components use Avalonia; blue and
-green components build without it. Desktop and ReplayInspector share a box because
-both executables directly reference the same four projects. Chart presentation and drawing currently share
-the Charting project.
+In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
+Purple components use Avalonia. Blue and green components build independently of Avalonia.
+Desktop and ReplayInspector share a box because both executables directly reference the
+same four projects. Chart presentation and drawing share the Charting project.
 
-The right panel is dimmed with dashed outlines and arrows. It shows **unimplemented
-capabilities and proposed data flow**, not existing projects or agreed interfaces.
-MarketData aggregates executions by price and side. Charting presents Bid × Ask rows on the candle viewport. Additional footprint views and exact trade VWAP remain proposals. [Footprint contract](time-bars.md#recorded-day-and-replay-footprints)
+Blue arrows in the right panel follow **recorded MBO replay in Desktop** from the verified
+recording through the adapter, the MarketData session and the replay worker to the chart.
+MarketData aggregates executions by price and side. Charting presents Bid × Ask rows on the
+same viewport as the candles. [Footprint contract](time-bars.md#recorded-day-and-replay-footprints)
 
 ## Current ownership
 
@@ -49,15 +50,15 @@ MarketData aggregates executions by price and side. Charting presents Bid × Ask
 Desktop verifies the local input and builds the initial candle overview from minute CSV bars or a cached MBO day on a worker. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. A workspace replay owner holds one verified snapshot, reader, book and clock for independent replay or a named group. MarketData applies each event once and updates supported timeframe aggregates. At each eligible event the replay worker updates the requested bar-based VWAP calculations in Studies. The owner publishes candles, footprints and VWAP results with the same generation and completed cursor to member chart documents. Charting draws their prepared data. The [indicator contract](indicators.md) describes how corrections and per-chart anchors work.
 MarketData seeds a pinned price from the opening book, observes both sides at each completed event and sums that event's published trades by price. Desktop holds the current quantities and bounded history in the same frame as the candles. A price added during playback uses an independent read offset in the verified temporary file. Once its reconstructed cursor reaches the foreground's committed record, that worker takes over the price at the next event. Linked charts share the foreground reader and book. [Selected-price contract](workspace.md#inspect-resting-liquidity)
 
-Failed replacement keeps the accepted chart; closed or superseded work cannot
-publish into the current document. Drawing does no provider I/O or market-state
-reconstruction. See the [workspace](workspace.md), [chart](chart-control.md) and
+The chart keeps its historical overview while Desktop prepares the first replay frame.
+Failed replacement keeps the accepted chart. Desktop discards results from closed or
+superseded work. Provider I/O belongs to the host and adapter. MarketData owns book
+reconstruction and Charting draws the prepared results. See the [workspace](workspace.md), [chart](chart-control.md) and
 [indicator](indicators.md) guides for the detailed contracts.
 
-Current VWAP is an explicitly anchored **bar-based approximation**, not exact trade
-or session VWAP. Exact calculations need suitable trade data and verified coverage.
-Workspace JSON stores layouts, settings and verified input references and contract identity, not market
-data or experiments. Downloaded inputs remain outside Git, following the
+The current VWAP study is an explicitly anchored **bar-based approximation**.
+Workspace JSON stores layouts, settings, verified input references and contract
+identity. Downloaded inputs remain outside Git, following the
 [sample-data guide](sample-data/README.md).
 
 The offline replay command observes the [headless session](replay-workflow.md#headless-session)
@@ -69,20 +70,17 @@ MarketData streams completed-event trades and coverage to build interval aggrega
 active replay and displays its historical summary from the loaded day. Choosing
 **Replay this interval** starts a worker that reopens the recording, verifies its
 revision and advances a fresh session to the interval's opening position.
-Replay groups share recorded playback across charts without linking their instruments or viewports. Detector warmup and saved experiments remain future work. Entry Trigger
-reuse from TradingLab is a proposed integration whose mechanism needs validation;
-see the [recorded-session brief](recorded-session-research.md). Live connections
-come after the historical workflow. The diagram does not claim performance or
-complete Windows/Linux acceptance; existing validation reports retain that evidence.
+Replay group members share a playback clock and completed-event cursor while each
+chart controls its own timeframe and viewport. See [platform status](platform-status.md)
+for native validation and performance evidence.
 
 ## Updating the reference
 
 1. Inspect the affected source, `src/*/*.csproj` references and central framework
    versions. Keep black arrows aligned with direct references, including direct
    references also reachable transitively. Keep providers outside the runtime
-   boundary and their adapters inside it; orange arrows describe supported input.
-   Move a future capability into the implemented view only when supported by code;
-   choose its real owner rather than inventing a project.
+   boundary and their adapters inside it. Orange arrows describe supported input.
+   Trace the recorded replay flow through the host and the session before updating the blue arrows.
 2. Open [architecture.excalidraw](assets/architecture.excalidraw) in Excalidraw and
    edit the native shapes and bound arrows. If using the online working copy,
    start from the repository version when it is newer. Update the snapshot date
@@ -91,7 +89,7 @@ complete Windows/Linux acceptance; existing validation reports retain that evide
    full canvas as `docs/assets/architecture.png` with a light, opaque background
    and enough resolution to read labels at full size. Export both after the same
    edit; the PNG is not an independently maintained drawing.
-4. Inspect the exported image for clipped text, overlapping connectors and legible
-   dimmed components. Check the image and source links here and the architecture link in the README.
+4. Inspect the exported image for legible labels and clear connectors.
+   Check the image and source links here and the architecture link in the README.
    Commit the source, image and relevant documentation together. Documentation-only
    changes need these checks, not a native application build or UI test pass.
