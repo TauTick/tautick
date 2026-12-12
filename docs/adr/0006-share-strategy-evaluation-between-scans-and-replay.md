@@ -1,0 +1,7 @@
+# Evaluate strategy code with the same engine in scans and replay
+
+A trader opens a scan result to understand what the strategy saw. The beta will use the same strategy evaluation engine for full-dataset scans and interactive replay. Given the same code, settings, starting state and recorded inputs, both modes must produce the same triggers at the same events. A scan can advance as fast as the engine allows. Playback speed and chart rendering must have no effect on a trigger.
+
+Opening a result takes the trader directly to the marked setup or simulated fill, with the preceding price movement in view. A setup can trigger without an order, and a simulated order may fill later than its trigger. Traders choose how deeply to inspect the lead-up. Some will use candles alone, while others may examine a footprint or the history of resting liquidity where the recording supports it. Stepping through individual events is optional.
+
+During review the trader can extend visible history backward while the fill stays marked at its original time and price. For example, they can [load detail for an earlier interval](0005-browse-candles-as-soon-as-ready.md) over the existing candles to inspect liquidity an hour before the fill. When the trader opens the heatmap for replay, it shares the candle chart's playhead. Pausing or seeking shows price and resting liquidity as of the same recorded event. The default lookback and heatmap layout remain open.

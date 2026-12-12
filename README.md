@@ -44,6 +44,7 @@ To explore a full day, open a daily MBO recording or generate a synthetic day. C
 
 ## Explore the project
 
+- [Backtesting milestone for the beta release](docs/adr/0001-first-backtesting-milestone.md)
 - [Platform status and validation](docs/platform-status.md)
 - [Offline replay command and examples](docs/replay-workflow.md#offline-replay-command)
 - [Architecture](docs/architecture.md) · [Developer guide](docs/development.md) · [Glossary](GLOSSARY.md)

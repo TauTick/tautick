@@ -28,6 +28,12 @@ _Avoid_: Order book when referring to executed volume inside a bar
 **Chart viewport**:
 The time or bar range and price range currently visible on the chart.
 
+**Overview chart**:
+The historical chart a trader browses to find and bookmark moments for replay. Its history period and candle timeframe are independent choices.
+
+**Replay view**:
+The charts through which a trader watches a selected interval unfold at a shared replay position. They can occupy different tabs and windows in the workspace.
+
 **Semantic zoom**:
 A change in chart representation as the available display space changes, such as revealing a bar's footprint when zooming in. The underlying bar interval and market data remain the same.
 
@@ -38,6 +44,9 @@ _Avoid_: Day when the intended meaning is a trading session spanning calendar da
 **Research interval**:
 A trader-selected span within a recorded session, optionally accompanied by a description of the behavior worth investigating. Selection alone does not arm Entry Trigger.
 _Avoid_: Trade, signal, opportunity when referring only to a selected span
+
+**Bookmark**:
+A saved reference to a moment of interest on a chart. The trader can mark it while scanning and choose a replay interval around it later.
 
 **Experiment**:
 A saved research interval together with its replay setup, manual actions, configurations, and associated results. It is the unit a trader reopens to continue an investigation.

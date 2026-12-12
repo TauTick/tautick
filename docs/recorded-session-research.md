@@ -15,7 +15,7 @@ The eventual experiment workflow supports one recorded NQ contract/session at a 
 5. Rerun a changed configuration against the same data and manual actions. Show when and why the result differs, including no-signal outcomes.
 6. Save and reopen the interval and experiment with their inputs, settings, actions, and results intact.
 
-Historical playback means recorded events presented at their original pace. A current-market connection belongs to later work. Initial evaluation concerns detector decisions and signal prices; execution simulation, automated exits, and trading-profit results need separate scope.
+Historical playback means recorded events presented at their original pace. A current-market connection belongs to later work. This detector experiment evaluates decisions and signal prices. The [first backtesting milestone](adr/0001-first-backtesting-milestone.md) also includes simulated orders submitted manually and by strategies. Automated exits and trading-profit results remain open questions.
 
 Example: select a few minutes around a reversal near VWAP, start watching before the approach, and arm at the point where an entry would have been considered. Compare the original configuration with a changed response threshold. Inspect the blocking conditions, confirmation delay, and price movement before the signal. VWAP supplies visual research context; it is not automatically a new Entry Trigger condition.
 
