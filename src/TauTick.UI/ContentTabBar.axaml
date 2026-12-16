@@ -4,7 +4,7 @@
              xmlns:chrome="using:Avalonia.Controls.Chrome"
              x:Class="TauTick.UI.ContentTabBar" Classes="tau" Focusable="True">
   <ui:WindowDragRegion x:Name="DragBackground" Background="{DynamicResource TauSurface}">
-    <Grid x:Name="Strip" ColumnDefinitions="Auto,*,Auto,Auto" Height="38" ClipToBounds="True">
+    <Grid x:Name="Strip" ColumnDefinitions="Auto,*,Auto,Auto" Height="38" HorizontalAlignment="Left" ClipToBounds="True">
       <Button x:Name="ScrollTabsLeft" Content="‹" Classes="tau tauCompact" Width="24" IsVisible="False"
               chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs left" ToolTip.Tip="Scroll tabs left" />
       <ScrollViewer x:Name="TabScroll" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
@@ -14,7 +14,16 @@
               chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs right" ToolTip.Tip="Scroll tabs right" />
       <Button x:Name="AddContentTab" Grid.Column="3" Content="+" Classes="tau tauCompact" Width="32" Margin="2,2"
               chrome:WindowDecorationProperties.ElementRole="User"
-              AutomationProperties.AutomationId="AddContentTab" AutomationProperties.Name="Add empty content tab" ToolTip.Tip="Add empty content tab" />
+              AutomationProperties.AutomationId="AddContentTab" AutomationProperties.Name="Add tab or widget" ToolTip.Tip="Add tab or widget">
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem x:Name="NewWidget" Header="New _Widget" AutomationProperties.AutomationId="NewWidget">
+              <MenuItem x:Name="NewChart" Header="_Chart" AutomationProperties.AutomationId="NewChart" />
+            </MenuItem>
+            <MenuItem x:Name="NewTab" Header="New _Tab" AutomationProperties.AutomationId="NewTab" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
       <Border x:Name="InsertionMarker" Grid.ColumnSpan="4" Width="3" Background="{DynamicResource TauAccent}" HorizontalAlignment="Left"
               IsHitTestVisible="False" IsVisible="False" />
     </Grid>

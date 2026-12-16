@@ -1,3 +1,126 @@
+# Content tabs and workspace replacement
+
+Recorded 2026-12-13 for TAU-37 on base `45384688` plus the working changes.
+The [walkthrough](workspace.md#save-and-load-workspaces) uses one active layout.
+For each native run a disposable version-2 layout named its tab `Workspace 1`
+and referenced a local copy of the [synthetic MBO recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+by length, SHA-256, ESZ2023 and instrument ID 7. Both runs used scale 1.
+
+## Windows content tabs
+
+On Windows (.NET SDK 10.0.302) a disposable host launched the production
+`MainWindow` with its normal themes and a temporary workspace store. UI
+Automation, native pointer and keyboard input and inspected captures showed
+one **Chart 1 · ESZ2023 · M1** tab. After saving **Beta** and pausing replay
+at record 9, dismissing **New Widget** kept the layout. Choosing **Chart**
+added a right chart. Dragging the divider to about 59/41 kept the left cursor.
+Ctrl+I opened the manager with the right chart focused. **New Tab** opened
+equal panes. After choosing Chart on the left, the right chooser stayed visible.
+
+Shift+F10 and Detach moved the partially filled tab to another window. Saving
+**Alpha** there captured both windows. Cancel and an invalid named layout
+preserved an unsaved rename. Loading **Beta** returned to one window. A
+missing recording was identified by filename. **Alpha** and a subsequent
+exit and restart recovered both windows, the split, empty chooser and paused
+record 9. Arrow keys and Enter loaded a named layout. Browsing to malformed
+JSON through the Windows picker kept the current layout. A two-chart group
+retained its selector across restart and both charts were accessible.
+
+## Linux content tabs
+
+The native Desktop executable ran in WSL Ubuntu 22.04 x64 (.NET SDK 10.0.114)
+on a private Xvfb display with D-Bus, Openbox and temporary XDG directories.
+AT-SPI, native pointer and keyboard input and inspected captures verified
+the single legacy tab, dismissing the submenu, a right chart, Ctrl+I, divider
+drag to about 57/43, two equal choosers, independent left selection, tab
+switching and keyboard detachment. Saving **Alpha** in the detached window,
+canceling, trying an invalid layout and switching to **Beta** and back
+preserved the expected window counts and selections. The missing recording
+showed its filename. Restart recovered both windows, the resized split, the
+empty chooser and paused record 9. Arrow keys and Enter loaded **Alpha**.
+The GTK picker opened malformed JSON without replacing the arrangement.
+Both grouped charts were accessible again after restart.
+
+## Grouped focus, pane proportions and exit during load
+
+The 2026-12-13 follow-up used the same base with the review fixes, new
+disposable profiles and the same synthetic MBO fixture. A version-2 layout
+grouped Charts 1 and 2 on the left with Chart 2 selected and the MBO recording
+open there. Chart 3 on the right had focus. Known chart IDs and the ID prefix
+in the indicator manager title identified the Ctrl+I target.
+
+- **Windows.** The temporary store host above ran the production window at
+  scale 1. UI Automation and native input confirmed that switching tabs and
+  returning kept the right chart targeted. Closing it through **Chart → Close
+  chart** left Chart 2 visible beside a chooser. The active snapshot recorded
+  Chart 2 at workspace and tab level and group index 1. Ctrl+I targeted Chart 2
+  after restart. Refilling the chooser, dragging the divider and splitting
+  the right pane gave widths of 794, 199 and 199 DIP in a 1200-DIP window.
+  Restart, Shift+F10 detachment and dragging the tab back to the original
+  window kept Ctrl+I on the rightmost chart.
+- **Linux.** The production executable ran on a fresh WSL Ubuntu Xvfb display
+  with a private bus, Openbox and temporary XDG directories at scale 1.
+  AT-SPI and native input confirmed Ctrl+I on Chart 3 after switching tabs,
+  Chart 2 after closing Chart 3 and Chart 2 again after restart. The refilled,
+  resized and split layout had the same three widths before and after restart.
+  Ctrl+I followed the rightmost chart through keyboard detachment and a
+  pointer transfer back to the original window.
+
+On each platform the saved shares were 2/3, 1/6 and 1/6. Inspected captures
+showed the grouped chart, the empty right pane after close, the three-pane
+layout and the final save recovery controls. From the detached window, we
+opened **Load workspace**, requested **Exit application** on the original
+window and confirmed the load. A directory occupying the backup path forced
+the final save to fail. The replacement stayed open and offered **Retry**
+and **Close without saving**. Removing that obstacle and choosing **Retry**
+saved the replacement and exited with code 0. Both restarts showed the loaded
+tab. Repeating the overlapping commands with a writable backup path saved the
+other layout and exited directly with code 0.
+
+Two further native Linux runs exercised the title-bar close after a failed
+exit. Each started with two synthetic windows on a private Xvfb display. After
+the queued exit reached the blocked backup path, one run used **Save workspace**
+and the other used **Load workspace** to recover. With a load dialog open in
+the right window, we closed the left window and canceled the dialog. In both
+captures the right window remained open with its widget chooser. Closing it
+then exited with code 0. Windows covered this sequence in headless tests.
+
+## Automated coverage and limits
+
+The final Desktop suite passed **258 tests** on both Windows and WSL Ubuntu.
+Both cases for title-bar close after recovery failed before the correction
+and passed afterward on Windows. The shared UI suite passed **11 tests** on
+each platform. The Windows Release Desktop build passed
+without warnings and its output contained no HotAvalonia, runtime XAML loader,
+gallery or synthetic fixture binaries.
+
+The [layout tests](../tests/TauTick.Desktop.Tests/WidgetLayoutTests.cs) cover
+legacy captions and explicit renames, grouped selection with no separate
+focus field, independently targeted choosers, transfers, resizing and Ctrl+0.
+The [menu test](../tests/TauTick.Desktop.Tests/WorkspaceMenuTests.cs) saves
+and reopens a split with VWAP and a replay group, checks disposal during Play,
+compares the verified reference, viewport, timeframe and cursor, then restarts
+with the recording removed. One Windows run reported an unexpected active chart.
+The test now waits for both window contents, focuses the actual chart before
+saving and checks the saved IDs. A separate failing legacy case led to using
+the saved active chart consistently for Dock and keyboard commands. The final
+suites passed after these changes. Native replacement used paused playback
+and preceded the final legacy focus correction. A final native startup check
+on each platform set the workspace's active chart to Chart 2, the group index
+to Chart 1 and the tab focus field to null. Windows UI Automation and Linux
+AT-SPI both reported Chart 2. Both exit snapshots saved Chart 2 for the
+workspace, tab and group.
+Additional Avalonia headless cases exercise the chart close fallback, keyboard
+and pointer selection after tab moves, same-axis and nested splits after a
+divider drag, and application exit during a load in another window. They cover
+load cancellation, retry and discard with a two-window replacement, and the
+separate effect of a title-bar close.
+The [gallery record](../samples/TauTick.UI.Gallery/VALIDATION.md#content-tabs-and-widget-chooser)
+covers shared controls and markup reload.
+
+Physical mixed-DPI displays, Wayland and native **Close without saving** remain
+unchecked for this change.
+
 # TAU-13 integrated header validation
 
 Recorded 2026-11-21. The [walkthrough](workspace.md) describes the compact header,

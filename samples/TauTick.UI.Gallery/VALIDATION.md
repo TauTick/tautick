@@ -1,3 +1,24 @@
+# Content tabs and widget chooser
+
+Recorded 2026-12-13 for TAU-37 on base `45384688` plus the working changes.
+Both native Debug runs used the toolbar scene at 1040 and 560 DIP, scale 1,
+with pointer and keyboard input and inspected captures. The UI suite passed
+11 tests on each platform.
+
+- **Windows** — UI Automation and native input exercised the add menu, two
+  independent choosers, a second synthetic chart, the Load workspace sample
+  request and Ctrl+R. An invalid property on the shared chooser produced the
+  reload diagnostic. Correcting it showed **Choose chart sample**, then
+  **Choose a widget** again. The chooser still worked in the same process.
+- **Linux** — WSL Ubuntu 22.04 on private Xvfb with Openbox and D-Bus exercised
+  the add menu, pane selection, Save workspace sample request and reset.
+  The watcher missed a change on the Windows mount. A copy on the Linux
+  filesystem passed the same invalid-edit, corrected-label, restore and input
+  sequence without restarting the gallery.
+
+The [Desktop checks](../../docs/workspace-validation.md#content-tabs-and-workspace-replacement)
+cover actual layout replacement. Physical mixed-DPI coverage remains open.
+
 # TAU-13 integrated header checks
 
 Recorded 2026-11-21. The toolbar scene and gallery window use the shared production

@@ -26,6 +26,7 @@ public partial class ContentTabBar : UserControl
     public event Action<string>? DetachRequested;
     public event Action<string, string>? RenameRequested;
     public event Action? AddRequested;
+    public event Action? NewChartRequested;
     public event Action<ContentTabDrag>? DragMoved;
     public event Action<ContentTabDrag>? DragCompleted;
     public event Action? DragCancelled;
@@ -33,7 +34,8 @@ public partial class ContentTabBar : UserControl
     public ContentTabBar() { InitializeComponent(); InitializeComponentState(); }
     private void InitializeComponentState()
     {
-        this.FindControl<Button>("AddContentTab")!.Click += (_, _) => AddRequested?.Invoke();
+        this.FindControl<MenuItem>("NewTab")!.Click += (_, _) => AddRequested?.Invoke();
+        this.FindControl<MenuItem>("NewChart")!.Click += (_, _) => NewChartRequested?.Invoke();
         this.FindControl<Button>("ScrollTabsLeft")!.Click += (_, _) => Scroll(-160);
         this.FindControl<Button>("ScrollTabsRight")!.Click += (_, _) => Scroll(160);
         this.FindControl<ScrollViewer>("TabScroll")!.ScrollChanged += (_, _) => UpdateOverflow();

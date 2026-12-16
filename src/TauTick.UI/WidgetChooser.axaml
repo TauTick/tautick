@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TauTick.UI.WidgetChooser" Classes="tau">
+  <Button x:Name="ChooseWidget" Content="Choose a widget" Classes="tau"
+          HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AutomationId="ChooseWidget">
+    <Button.Flyout>
+      <MenuFlyout Placement="BottomEdgeAlignedLeft">
+        <MenuItem x:Name="ChooseChart" Header="_Chart" AutomationProperties.AutomationId="ChooseChart" />
+      </MenuFlyout>
+    </Button.Flyout>
+  </Button>
+</UserControl>

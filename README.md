@@ -26,6 +26,8 @@ In the desktop workspace, choose **Open Databento file…**. Under `tests/TauTic
 1. **Replay a candle.** Select contract **ESZ2023** and timeframe **M1**. Choose **Select range**, click the **12:00 UTC** candle, then press **Play**. [Workspace guide](docs/workspace.md#replay-a-recorded-range)
 2. **Inspect a price.** Pin price **99** and open **Inspect price history**. Select record **5** to see 12 contracts bid there. Press **Step event** once to see the bid drop to zero at record **6**. [Sample events](docs/workspace-validation.md#tied-closes-executions-and-missing-depth)
 
+Choose **+ → New Widget → Chart** to add a chart on the right, or **+ → New Tab** to start with two empty panes. Use **Menu → Save workspace…** and **Load workspace…** to switch between complete window arrangements. [Workspace guide](docs/workspace.md#save-and-load-workspaces)
+
 On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch, zoom into the Bid × Ask footprint, or link charts to follow the same event across timeframes. For candles alone, the workspace also accepts minute CSV data. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
 
 ## Replay Inspector

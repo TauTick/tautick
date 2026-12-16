@@ -19,6 +19,8 @@ public sealed partial class ChartDocument : IChartDocument
     private int? _restoreYear;
     private int? _unresolvedYear;
     private CsvInputReference? _unresolvedInput;
+    internal string? UnavailableRecording => !IsRestoring && _unresolvedInput is { } input
+        ? Path.GetFileName(input.Path) : null;
     internal UnreadableChartInput? UnreadableInput { get; private set; }
     internal const string InputRecoveryNotice = "The saved input reference could not be read. Use Open Databento file to choose a replacement.";
     private ChartTimeRange? _range;
