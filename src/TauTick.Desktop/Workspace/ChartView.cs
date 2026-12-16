@@ -327,7 +327,8 @@ internal sealed partial class ChartView : UserControl
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
             var observations = _document.DisplayedReplay is { } frame ? frame.Intervals : _document.Source?.Intervals;
             Chart.SetIntervals(observations);
-            _summary.Text = _document.Source?.Summary(observations) ?? (session.Dataset is { } accepted ? DatasetSummary.Format(accepted) : "No dataset loaded.");
+            _summary.Text = _document.Source?.Summary(observations) ?? (session.Dataset is { } accepted ? DatasetSummary.Format(accepted)
+                : _document.UnavailableRecording is { } file ? $"Recording unavailable · {file}" : "No dataset loaded.");
             Chart.SetFootprints(_document.Source is not null, _document.Footprints);
             RefreshTransport();
             RefreshDetail();

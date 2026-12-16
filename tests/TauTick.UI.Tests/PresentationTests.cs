@@ -24,6 +24,30 @@ public static class TestAppBuilder
 public sealed class PresentationTests
 {
     [AvaloniaFact]
+    public void AddMenuAndChooserDispatchOnlyTheSelectedAction()
+    {
+        var header = new WindowHeader();
+        var chooser = new WidgetChooser();
+        var requests = new List<string>();
+        header.Tabs.AddRequested += () => requests.Add("tab");
+        header.Tabs.NewChartRequested += () => requests.Add("split");
+        chooser.ChartRequested += () => requests.Add("pane");
+        header.SaveWorkspaceRequested += () => requests.Add("save");
+        header.LoadWorkspaceRequested += () => requests.Add("load");
+        static void Choose(Control owner, string name) =>
+            owner.FindControl<MenuItem>(name)!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+        Choose(header.Tabs, "NewWidget");
+        Assert.Empty(requests);
+        Choose(header.Tabs, "NewTab");
+        Choose(header.Tabs, "NewChart");
+        Choose(chooser, "ChooseChart");
+        Choose(header, "SaveWorkspace");
+        Choose(header, "LoadWorkspace");
+        Assert.Equal(["tab", "split", "pane", "save", "load"], requests);
+    }
+
+    [AvaloniaFact]
     public void OpenPriceHistoryAdvancesWithTheReadoutAndInvokesOnlyTheChosenEvent()
     {
         var control = new ReplayPriceControl();

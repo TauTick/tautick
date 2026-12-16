@@ -1,10 +1,17 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Styling;
 using Dock.Avalonia.Controls;
 using Dock.Model.Avalonia;
 using Dock.Model.Avalonia.Controls;
 using Dock.Model.Avalonia.Core;
 using Dock.Model.Controls;
 using Dock.Model.Core;
+using TauTick.UI;
 
 namespace TauTick.Desktop.Workspace;
 
@@ -14,6 +21,8 @@ internal sealed class WorkspaceDockFactory : Factory
     private readonly string _group;
     internal Action<Guid>? ClosedView { get; set; }
     internal Action<Guid>? ActivatedView { get; set; }
+    internal Action<IDocumentDock>? ChartRequested { get; set; }
+    private sealed record EmptyPane(IDocumentDock Pane);
 
     internal WorkspaceDockFactory(string group)
     {
@@ -21,14 +30,19 @@ internal sealed class WorkspaceDockFactory : Factory
         HideDocumentsOnClose = false;
     }
 
-    public override IDocumentDock CreateDocumentDock() => new DocumentDock
+    public override IDocumentDock CreateDocumentDock()
     {
-        Id = Guid.NewGuid().ToString(), DockGroup = _group, IsCollapsable = true,
-        CanCreateDocument = false, CanCloseLastDockable = true, EnableWindowDrag = false,
-        AllowedDockOperations = DockOperationMask.All & ~DockOperationMask.Window,
-        AllowedDropOperations = DockOperationMask.All & ~DockOperationMask.Window,
-        VisibleDockables = CreateList<IDockable>()
-    };
+        var pane = new DocumentDock
+        {
+            Id = Guid.NewGuid().ToString(), DockGroup = _group, IsCollapsable = false,
+            CanCreateDocument = false, CanCloseLastDockable = true, EnableWindowDrag = false,
+            AllowedDockOperations = DockOperationMask.All & ~DockOperationMask.Window,
+            AllowedDropOperations = DockOperationMask.All & ~DockOperationMask.Window,
+            VisibleDockables = CreateList<IDockable>()
+        };
+        pane.EmptyContent = new EmptyPane(pane);
+        return pane;
+    }
 
     internal IRootDock EmptyRoot()
     {
@@ -62,11 +76,58 @@ internal sealed class WorkspaceDockFactory : Factory
         Content = new Func<IServiceProvider, object>(_ => create())
     };
 
-    internal DockControl Surface(IRootDock root) => new()
+    internal DockControl Surface(IRootDock root)
+    {
+        var surface = CreateSurface(root);
+        surface.AddHandler(SelectingItemsControl.SelectionChangedEvent, (_, e) =>
+        {
+            if (e.Source is DocumentTabStrip { IsLoaded: true, IsEffectivelyVisible: true, SelectedItem: IDocument { Owner: IDocumentDock pane } view })
+                SetFocusedDockable(pane, view);
+        });
+        surface.AddHandler(InputElement.GotFocusEvent, (_, e) =>
+        {
+            if (e.Source is DocumentTabStripItem { IsSelected: true, DataContext: IDocument { Owner: IDocumentDock pane } view })
+                SetFocusedDockable(pane, view);
+        });
+        return surface;
+    }
+
+    private DockControl CreateSurface(IRootDock root) => new()
     {
         Factory = this, InitializeFactory = false, InitializeLayout = false, Layout = root,
-        IsDockingEnabled = true
+        IsDockingEnabled = true,
+        // A tab can acquire new presenters after a move. Never retain a parented control on the model.
+        DataTemplates =
+        {
+            new FuncDataTemplate<EmptyPane>((empty, _) =>
+            {
+                var chooser = new WidgetChooser();
+                chooser.ChartRequested += () => ChartRequested?.Invoke(empty.Pane);
+                return chooser;
+            })
+        },
+        Styles =
+        {
+            new Style(s => s.OfType<DocumentTabStrip>())
+            {
+                Setters = { new Setter(Avalonia.Visual.IsVisibleProperty, new Binding("VisibleDockables.Count")
+                {
+                    Converter = new FuncValueConverter<int, bool>(count => count > 1)
+                }) }
+            }
+        }
     };
+
+    internal IDocumentDock SplitRight(IDocumentDock left)
+    {
+        var right = CreateDocumentDock();
+        var parent = left.Owner;
+        SplitToDock(left, right, DockOperation.Right);
+        // Dock already halves the target's share when inserting into a horizontal
+        // parent. Only a new nested split needs its own pair of equal proportions.
+        if (left.Owner != parent) left.Proportion = right.Proportion = .5;
+        return right;
+    }
 
     public override void OnDockableClosed(IDockable? dockable)
     {
@@ -74,11 +135,10 @@ internal sealed class WorkspaceDockFactory : Factory
         if (dockable is IDocument && Guid.TryParse(dockable.Id, out var id)) ClosedView?.Invoke(id);
     }
 
-    public override void OnActiveDockableChanged(IDockable? dockable)
-    {
-        base.OnActiveDockableChanged(dockable);
-        NotifyActive(dockable);
-    }
+    // Binding a new document strip briefly selects its first item, then the saved
+    // one. Only the loaded strip and actual chart input should change pane focus.
+    protected override bool ShouldFocusActiveDockable(IDockable dockable, IDock owner) =>
+        owner is not IDocumentDock && base.ShouldFocusActiveDockable(dockable, owner);
 
     public override void OnFocusedDockableChanged(IDockable? dockable)
     {
@@ -94,9 +154,17 @@ internal sealed class WorkspaceDockFactory : Factory
 
     private void NotifyActive(IDockable? dockable)
     {
-        while (dockable is IDock dock) dockable = dock.ActiveDockable;
-        if (dockable is IDocument && Guid.TryParse(dockable.Id, out var id)) ActivatedView?.Invoke(id);
+        if (ActiveDocument(dockable) is { } id) ActivatedView?.Invoke(id);
     }
+
+    private static Guid? ActiveDocument(IDockable? dockable)
+    {
+        while (dockable is IDock dock) dockable = dock.ActiveDockable;
+        return dockable is IDocument && Guid.TryParse(dockable.Id, out var id) ? id : null;
+    }
+
+    internal static Guid? VisibleDocument(IRootDock root) => ActiveDocument(root)
+        ?? Walk(root).OfType<IDocumentDock>().Select(ActiveDocument).FirstOrDefault(id => id.HasValue);
 
     // Native windows belong to the workspace, never to an inner chart docking root.
     public override IDockWindow? CreateWindowFrom(IDockable dockable) => null;
@@ -199,6 +267,7 @@ internal sealed class WorkspaceDockFactory : Factory
         }
         var root = (IRootDock)Build(state.Root)!;
         InitLayout(root);
+        FirstGroup(root);
         if (state.FocusedView is { } focused && documents.TryGetValue(focused, out var view)) Select(view, activateWindow: false);
         return root;
     }

@@ -18,7 +18,9 @@ hit testing on Windows. On Linux it distinguishes a double-click from a drag bef
 calling native `BeginMoveDrag`: Avalonia 12.1.5 X11 consumes TitleBar presses before
 managed click recognition. Interactive children use their own roles. Caption buttons retain native
 hit testing, accessible names, tooltips and keyboard invocation. Application menu
-items raise AddChart/Exit requests. The host retains a normal native Window and its
+items raise `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
+and `ExitRequested`. Desktop owns the dialogs, persistence and chart lifetimes.
+The host retains a normal native Window and its
 close policy. The tab bar instance survives header markup reload. `SetRestoreBounds`
 accepts the host's restored normal geometry; subsequent normal moves/resizes update
 the retained bounds after native state and layout events settle. Saved geometry
@@ -40,6 +42,14 @@ Rename uses an inline editor with Enter/blur to commit and Escape to cancel.
 Escape/capture loss cancels a tab drag. Pointer capture starts after a
 movement threshold. No document, window ownership or persistence lives here. The
 gallery toolbar scene exercises this exact strip with synthetic chart/empty tabs.
+
+The **+** button (`AddContentTab`) follows the last tab and stays visible on
+overflow. **New Tab** (`NewTab`) raises `AddRequested`. **New Widget** (`NewWidget`)
+only opens a submenu. Choosing **Chart** (`NewChart`) raises `NewChartRequested`.
+Each empty pane presents its own `WidgetChooser`. Its **Choose a widget** button
+(`ChooseWidget`) opens a menu whose **Chart** item (`ChooseChart`) raises
+`ChartRequested` on that instance. Scope repeated IDs to the intended pane.
+The host decides where to place each chart and supplies the displayed tab title.
 
 Decoration API references: [Avalonia 12 migration](https://docs.avaloniaui.net/docs/avalonia12-breaking-changes),
 [12.1.5 attached-role source](https://github.com/AvaloniaUI/Avalonia/blob/12.1.5/src/Avalonia.Controls/Chrome/WindowDecorationProperties.cs),

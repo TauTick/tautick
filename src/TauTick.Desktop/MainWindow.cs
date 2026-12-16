@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using TauTick.Charting;
 using TauTick.Desktop.Workspace;
 using TauTick.MarketData;
@@ -21,10 +22,8 @@ public sealed class MainWindow : Window
     private readonly Button _discardAndClose = new() { Content = "Close without saving", IsVisible = false };
     private bool _allowClose;
     private bool _layoutClose;
-    private bool _saving;
-    private bool _loadingLayout;
     private bool _resumeCloseAfterPersistence;
-    private CloseIntent _closeIntent;
+    private CloseIntent _failedSaveIntent;
     private enum CloseIntent { None, Window, Application }
     private WindowGeometry? _normalBounds;
     private readonly bool _startup;
@@ -50,9 +49,11 @@ public sealed class MainWindow : Window
         Controller = controller; Model = model ?? controller.Windows[0]; Model.Host = this;
         Store = store; _startup = startup;
         _header.AddChartRequested += () => Controller.AddChart(Model.SelectedTab);
+        _header.SaveWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: true);
+        _header.LoadWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: false);
         _header.ExitRequested += async () => await ExitAsync();
         _retrySave.Click += async (_, _) => await RetrySaveAsync();
-        _discardAndClose.Click += (_, _) => CompleteClose();
+        _discardAndClose.Click += (_, _) => CompleteClose(_failedSaveIntent);
         AutomationProperties.SetAutomationId(_status, "WorkspaceStatus");
         AutomationProperties.SetAutomationId(_retrySave, "RetryWorkspaceSave");
         AutomationProperties.SetAutomationId(_discardAndClose, "CloseWithoutSaving");
@@ -61,7 +62,8 @@ public sealed class MainWindow : Window
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         root.Children.Add(header); root.Children.Add(_content); Content = root;
-        _tabs.AddRequested += () => Controller.AddTab(Model);
+        _tabs.AddRequested += () => Controller.AddTab(Model, split: true);
+        _tabs.NewChartRequested += () => { if (Model.SelectedTab is { } tab) Controller.AddWidget(tab); };
         _tabs.SelectionRequested += id => Controller.SelectTab(Model, Model.Tabs.Single(t => t.Id.ToString() == id));
         _tabs.CloseRequested += id => Controller.CloseTab(Model.Tabs.Single(t => t.Id.ToString() == id));
         _tabs.DetachRequested += id => Controller.DetachTab(Model.Tabs.Single(t => t.Id.ToString() == id));
@@ -85,9 +87,8 @@ public sealed class MainWindow : Window
             if (_allowClose || Store is null) return;
             if (Controller.Windows.Count > 1 && !Controller.PersistenceBusy) return;
             e.Cancel = true;
-            if (_closeIntent != CloseIntent.Application) _closeIntent = CloseIntent.Window;
             if (Controller.PersistenceBusy) { _resumeCloseAfterPersistence = true; return; }
-            await SaveAndCloseAsync();
+            await SaveAndCloseAsync(CloseIntent.Window);
         };
         Closed += (_, _) =>
         {
@@ -121,7 +122,7 @@ public sealed class MainWindow : Window
     private void Refresh()
     {
         if (Controller.IsClosed) return;
-        _tabs.SetTabs(Model.Tabs.Select(t => new ContentTabItem(t.Id.ToString(), t.Name)), Model.SelectedTabId?.ToString());
+        _tabs.SetTabs(Model.Tabs.Select(t => new ContentTabItem(t.Id.ToString(), t.Title)), Model.SelectedTabId?.ToString());
         var selected = Model.SelectedTab;
         if (!ReferenceEquals(selected, _presentedTab))
         {
@@ -156,76 +157,121 @@ public sealed class MainWindow : Window
         && new PixelRect(host.Position, PixelSize.FromSize(host.Bounds.Size, host.RenderScaling)).Contains(point);
     private void ClearInsertion() { foreach (var window in Controller.Windows) window.Host?._tabs.ShowInsertion(null); }
 
-    public async Task<bool> SaveAsync(bool saveNamed = false)
+    private async Task<bool> PersistAsync(Func<WorkspaceStore, Task<bool>> operation)
     {
-        if (Store is null || _saving || _loadingLayout || Controller.IsClosed || !Controller.TryBeginPersistence()) return false;
-        _saving = true;
+        if (Store is null || Controller.IsClosed || !Controller.TryBeginPersistence()) return false;
+        try { return await operation(Store); }
+        finally { await Controller.EndPersistenceAsync(); }
+    }
+
+    private Task<bool> ChooseWorkspaceAsync(bool save) => PersistAsync(async store =>
+    {
+        IReadOnlyList<string> names;
+        try { names = await Task.Run(store.Names); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("The saved workspace folder could not be read. The current arrangement was kept.");
+            return false;
+        }
+        if (Controller.IsClosed || !IsVisible) return false;
+        var dialog = new WorkspaceDialog(save, Controller.Name, names);
+        var choice = await dialog.ShowDialog<WorkspaceChoice?>(this);
+        if (choice is null || Controller.IsClosed) return false;
+        if (save) return await SaveCoreAsync(store, choice.Name);
+        var selected = choice.File is { } path ? new WorkspaceStore(path) : store.Named(choice.Name!);
+        return await LoadCoreAsync(selected, startup: false);
+    });
+
+    public Task<bool> SaveAsync(bool saveNamed = false) =>
+        PersistAsync(store => SaveCoreAsync(store, saveNamed ? Controller.Name : null));
+
+    private async Task<bool> SaveCoreAsync(WorkspaceStore store, string? name, CloseIntent intent = CloseIntent.None)
+    {
         try
         {
-            var state = Controller.Capture();
-            if (saveNamed) await Store.Named(state.Name).SaveAsync(state);
-            await Store.SaveAsync(state);
+            var state = Controller.Capture() with { Name = name ?? Controller.Name };
+            if (name is not null) await store.Named(name).SaveAsync(state);
+            await store.SaveAsync(state);
             Controller.Name = state.Name;
-            _retrySave.IsVisible = _discardAndClose.IsVisible = false;
+            if (name is not null)
+            {
+                var confirmation = $"Workspace “{name}” saved.";
+                SetStatus(confirmation);
+                DispatcherTimer.RunOnce(() =>
+                {
+                    if (_status.Text == confirmation) _status.IsVisible = false;
+                }, TimeSpan.FromSeconds(4));
+            }
+            ClearSaveRecovery();
             return true;
         }
         catch (Exception)
         {
+            if (name is not null)
+            {
+                SetStatus("Could not complete the workspace save. Check the settings folder and chart settings, then choose Save workspace again.");
+                return false;
+            }
             SetStatus("The arrangement could not be saved. Check the settings folder and chart settings, then Retry or Close without saving.");
+            _failedSaveIntent = intent;
             _retrySave.IsVisible = _discardAndClose.IsVisible = true; return false;
         }
-        finally { _saving = false; Controller.EndPersistence(); }
     }
 
-    internal async Task<bool> LoadAsync(string? name)
+    internal Task<bool> LoadAsync(string? name) =>
+        PersistAsync(store => LoadCoreAsync(name is null ? store : store.Named(name), startup: name is null));
+
+    private async Task<bool> LoadCoreAsync(WorkspaceStore store, bool startup)
     {
-        if (Store is null || _saving || _loadingLayout || Controller.IsClosed || !Controller.TryBeginPersistence()) return false;
-        _loadingLayout = true;
-        try
+        if (startup)
         {
             // Let native initial sizing settle before restoring the visible host.
             // Hold persistence ownership while queued so an early exit cannot
             // overwrite the saved arrangement with the initial empty window.
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Loaded);
-            var loaded = await (name is null ? Store : Store.Named(name)).LoadAsync();
-            if (Controller.IsClosed) return false;
-            if (loaded.State is { } state) await Controller.RestoreAsync(state, Model);
-            if (loaded.Error is { } error) SetStatus(error);
-            else if (name is not null && loaded.State is null) SetStatus("That saved layout is unavailable. The current arrangement was kept.");
-            return loaded.State is not null;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
         }
-        finally
+        var loaded = await store.LoadAsync();
+        if (Controller.IsClosed) return false;
+        if (loaded.State is { } state)
         {
-            _loadingLayout = false;
-            Controller.EndPersistence();
+            ClearSaveRecovery();
+            _status.IsVisible = false;
+            await Controller.RestoreAsync(state, Model);
         }
+        if (!startup && loaded.State is null) SetStatus("The selected layout could not be read. The current arrangement was kept.");
+        else if (loaded.Error is { } error) SetStatus(error);
+        return loaded.State is not null;
     }
-    internal async Task ExitAsync()
-    {
-        _closeIntent = CloseIntent.Application;
-        if (Controller.PersistenceBusy) { _resumeCloseAfterPersistence = true; return; }
-        await SaveAndCloseAsync();
-    }
-    private async Task SaveAndCloseAsync()
+    internal Task ExitAsync() => Controller.ExitAsync(Model);
+    internal Task SaveAndExitAsync() => SaveAndCloseAsync(CloseIntent.Application);
+    private async Task SaveAndCloseAsync(CloseIntent intent)
     {
         if (Controller.IsClosed) return;
-        if (Store is null || (_closeIntent == CloseIntent.Window && Controller.Windows.Count > 1) || await SaveAsync()) CompleteClose();
+        if (Store is null || (intent == CloseIntent.Window && Controller.Windows.Count > 1)
+            || await PersistAsync(store => SaveCoreAsync(store, null, intent)))
+            CompleteClose(intent);
     }
     private async Task RetrySaveAsync()
     {
-        if (_closeIntent == CloseIntent.None) await SaveAsync();
-        else await SaveAndCloseAsync();
+        if (_failedSaveIntent == CloseIntent.None) await SaveAsync();
+        else if (_failedSaveIntent == CloseIntent.Application) await ExitAsync();
+        else await SaveAndCloseAsync(CloseIntent.Window);
     }
-    private void CompleteClose()
+    private void ClearSaveRecovery()
     {
-        if (_closeIntent == CloseIntent.Application) Controller.Close();
+        _failedSaveIntent = CloseIntent.None;
+        _retrySave.IsVisible = _discardAndClose.IsVisible = false;
+    }
+    private void CompleteClose(CloseIntent intent)
+    {
+        if (intent == CloseIntent.Application) Controller.Close();
         else { _allowClose = true; Close(); }
     }
     private void PersistenceCompleted()
     {
         if (!_resumeCloseAfterPersistence || Controller.IsClosed) return;
         _resumeCloseAfterPersistence = false;
-        Avalonia.Threading.Dispatcher.UIThread.Post(async () => await SaveAndCloseAsync());
+        Dispatcher.UIThread.Post(async () => await SaveAndCloseAsync(CloseIntent.Window));
     }
     internal WindowGeometry CaptureGeometry() => (_normalBounds ?? new(Position.X, Position.Y, Width, Height, false)) with { Maximized = WindowState == WindowState.Maximized };
     internal void SetRestoredNormalGeometry(WindowGeometry geometry)

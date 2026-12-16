@@ -7,9 +7,12 @@
     <ui:ChartToolbar x:Name="Toolbar" ShowContractYear="False" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
     <ui:ReplayGroupControl x:Name="ReplayGroups" />
     <ui:ReplayPriceControl x:Name="ReplayPrices" />
-    <Grid>
+    <Grid ColumnDefinitions="*,Auto,*" Height="300">
       <chart:BarChart x:Name="PreviewChart" Height="300" Focusable="True" AutomationProperties.AutomationId="BarChart" />
-      <TextBlock x:Name="EmptyTab" Margin="16" Text="Empty synthetic content tab" IsVisible="False" />
+      <ui:WidgetChooser x:Name="LeftChooser" />
+      <Border x:Name="Divider" Grid.Column="1" Width="2" Background="{DynamicResource TauBorder}" />
+      <ui:WidgetChooser x:Name="RightChooser" Grid.Column="2" />
+      <chart:BarChart x:Name="RightChart" Grid.Column="2" Focusable="True" AutomationProperties.AutomationId="RightChart" />
     </Grid>
     <TextBlock Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult" />
   </StackPanel>

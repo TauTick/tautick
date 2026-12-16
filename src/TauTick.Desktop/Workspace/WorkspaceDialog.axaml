@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TauTick.Desktop.Workspace.WorkspaceDialog" WindowStartupLocation="CenterOwner"
+        Width="420" Height="360" MinWidth="350" MinHeight="280"
+        FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="{DynamicResource TauPanelPadding}" RowSpacing="10">
+    <TextBlock x:Name="Description" TextWrapping="Wrap" />
+    <TextBox x:Name="WorkspaceName" Grid.Row="1" MaxLength="100" PlaceholderText="Workspace name"
+             AutomationProperties.AutomationId="WorkspaceName" AutomationProperties.Name="Workspace name" />
+    <ListBox x:Name="SavedWorkspaces" Grid.Row="2" Focusable="True" AutomationProperties.AutomationId="SavedWorkspaces"
+             AutomationProperties.Name="Saved workspaces" />
+    <TextBlock x:Name="Message" Grid.Row="3" TextWrapping="Wrap" />
+    <DockPanel Grid.Row="4">
+      <Button x:Name="BrowseWorkspace" Content="Browse…" Classes="tau" AutomationProperties.AutomationId="BrowseWorkspace" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CancelWorkspace" IsCancel="True" Content="Cancel" Classes="tau" AutomationProperties.AutomationId="CancelWorkspace" />
+        <Button x:Name="ConfirmWorkspace" IsDefault="True" Classes="tau" AutomationProperties.AutomationId="ConfirmWorkspace" />
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</Window>

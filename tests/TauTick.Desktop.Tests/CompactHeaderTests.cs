@@ -269,7 +269,7 @@ public sealed partial class WorkspaceTests
             Assert.True(window.Controller.TryBeginPersistence());
             await window.ExitAsync();
             Assert.True(window.IsVisible);
-            window.Controller.EndPersistence();
+            await window.Controller.EndPersistenceAsync();
             await Until(() => window.Controller.IsClosed);
             Assert.NotNull((await store.LoadAsync()).State);
         }

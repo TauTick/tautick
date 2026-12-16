@@ -4,9 +4,10 @@ TauTick has one active **workspace**: the complete arrangement of its native
 windows and their contents. Each window owns an ordered strip of **content tabs**.
 A content tab is empty or contains independently configured charts, chart tab groups
 and split panes. The application restores this arrangement automatically on startup
-and saves it on exit. Workspace naming and named-layout management are hidden;
-existing stored layouts remain compatible. TAU-11 supersedes TAU-8's independently
-active workspace tabs; TAU-13 integrates content tabs into the window header.
+and saves it on exit. Use the [application menu](#save-and-load-workspaces) to
+save named arrangements or load a different workspace. The header shows content
+tabs for this window. A single full-width chart supplies its tab's automatic
+title, including the instrument and timeframe when available.
 
 ## Controls and acceptance walkthrough
 
@@ -22,15 +23,16 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
 1. On the empty chart choose **Open Databento file…**, then a local daily GLBX.MDP3 MBO recording or a supported OHLCV-1m CSV. Choose a contract if the file contains several. The [sample-data guide](sample-data/README.md) describes available inputs. Drag the price labels up to stretch the candles or down to compress them. Drag the time labels right to increase spacing or left to reduce it. Drag a candle diagonally to bring it into view. Wheel or Ctrl+wheel zooms around the pointed time. Hover to inspect UTC/OHLCV. Double-click the price labels to fit prices at the current time zoom, or choose **Fit** to restore both axes. [Chart gesture details](chart-control.md#navigation-and-candle-inspection)
    **Ctrl+O**, **Ctrl+0** and **Ctrl+I** target the focused chart's picker, Fit and
    indicator manager. Indicators use the [existing study capabilities](indicators.md).
-2. Click **+** in a window's top-level tab strip. It creates and selects an empty
-   content tab with no copied chart, dataset, year or settings. Right-click a tab
+2. Choose **+ → New Tab** beside the last content tab. The new tab opens with
+   two equal panes. In the left pane choose **Choose a widget → Chart**. The
+   right chooser stays available. Return to the original tab to recover the
+   original chart and its viewport. Right-click a tab
    (or focus it and press **Shift+F10**) for **Rename**, **Close** and **Detach**.
    Rename edits the tab in place: Enter or leaving the field applies a nonempty
-   name; Escape cancels. **Menu → Add chart** adds an independent candle chart to
-   the selected content tab in that window.
+   name. Escape cancels. A custom name stays with the tab as its contents change.
 3. Create and name **A | B | C | +**. Drag **C** outside all application windows
-   and release: a second ordinary native window opens with **C | +**. Its **+**
-   creates empty **D**. Drag **B** from the first window onto the gap between C
+   and release: a second ordinary native window opens with **C | +**. Use
+   **+ → New Tab** there to create **D**. Drag **B** onto the gap between C
    and D: the result is **C | B | D | +**, with **A | +** in the first window.
    Drag D to the beginning for **D | C | B | +**, then move B back.
 4. The entire destination strip accepts a content tab: the first/second half of
@@ -43,11 +45,17 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    Long names are truncated with full-name tooltips. Overflow arrows scroll the
    tabs; keyboard focus reveals an offscreen tab. Menu, + and window buttons stay
    visible at the 560-DIP minimum width. The pinned + also accepts an append drop.
-5. Inside a populated content tab, **Menu → Add chart** creates a sibling chart. **Chart ▾ →
-   Split right / Split below** creates resizable panes. Use Dock's chart targets to
-   group or split charts inside that content tab. Native window creation belongs
-   to the top-level content strip; the inner chart tabs remain in their content tab.
-   Moving the content tab transfers its whole internal arrangement.
+5. On a full-width chart, open **+ → New Widget**. Escape dismisses the menu
+   without changing the layout. Choose **Chart** to add an independent chart
+   on the right. The left chart keeps its viewport, indicators and replay
+   position. Drag the divider to resize. Focus either chart before using a
+   shortcut. On a split tab this command fills the first empty pane, or splits
+   the focused pane to the right if all panes are occupied. The new chart
+   takes half of that pane's share. Other panes keep their proportions.
+   **Menu → Add chart** groups another chart with the focused chart. A group
+   shows a chart selector only when it has multiple charts. Use **Chart ▾ →
+   Split right / Split below** or Dock's chart targets to rearrange charts.
+   Moving the content tab transfers the whole layout, including empty panes.
 6. Drag empty header space to move the native window; double-click that space to
    maximize/restore. Tab drags and Menu/button input remain separate. Exercise the
    caption buttons, native resize edges, supported snapping and keyboard window
@@ -65,6 +73,27 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    layout: that chart explains the unavailable/changed input without silently
    accepting replacement bytes. Restore the original input or use **Open Databento file…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
+
+## Save and load workspaces
+
+1. With a split tab and a detached window open, choose **Menu → Save workspace…**
+   in either window. Enter a name such as **A** and choose **Save**. Selecting
+   an existing name offers **Replace**. This saves all windows together.
+2. Change the layout and save it under **B**. Choose **Menu → Load workspace…**,
+   select **A** and choose **Load**. You can also use the arrow keys and Enter,
+   or **Browse…** to open a trusted local layout (`.json` or `.backup`).
+3. Loading replaces the entire active arrangement, including unsaved edits.
+   The window handling the command hosts the first window in the saved layout.
+   Previous charts, replay sessions and other windows close. Check tab order
+   and selection, dividers, empty choosers, chart settings and paused replay.
+   Switch back to **B** to recover its layout.
+
+Canceling or choosing an unreadable layout keeps the current arrangement and
+unsaved edits. A valid layout still opens if a recording is missing or changed.
+The affected chart identifies the unavailable recording and retains its saved
+reference. Restore the original file or explicitly open a replacement there.
+Exiting and restarting restores the last active arrangement. Exit leaves your
+named snapshots unchanged.
 
 <a id="replay-an-m5-range"></a>
 
@@ -229,9 +258,12 @@ Window targeting comes from current workspace ownership, independently of a
 transient chart surface. Indicator manager windows close on transfer and reopen
 against the receiving host; as elsewhere, unapplied editor fields are discarded.
 
-Selecting an empty tab clears the active chart. Activating a native window targets
-its selected tab's last active chart. A chart's own Open/Fit/Indicators actions
-resolve that document; file pickers resolve its current native window.
+Selecting an empty tab clears the active chart. Activating a native window,
+returning to a tab or moving it between windows keeps that tab's last focused
+chart as the shortcut target. Selecting a chart in a group or focusing a chart
+changes the target. Closing the focused chart transfers commands to a visible
+chart if one remains. A chart's own Open/Fit/Indicators actions resolve that
+document. File pickers use its current native window.
 
 Closing a chart is final and affects only that document. Closing a content tab
 closes all of its charts. Closing or transferring a window's last content tab
@@ -251,12 +283,18 @@ ignores cancellation retains its borrowed stream until it returns.
 The active arrangement is stored at `TauTick/workspace-v1.json` under .NET's
 `LocalApplicationData` (`$XDG_DATA_HOME` or `~/.local/share` on Linux and
 `%LOCALAPPDATA%` on Windows). The filename is retained for compatibility; its current
-schema is **version 3**. Earlier named snapshots in `TauTick/layouts/` and their
-stored names remain intact and compatible with the existing persistence layer.
-The interface exposes no workspace name, switcher or named save/load action.
+schema is **version 3**. Named snapshots live in `TauTick/layouts/`. The load
+dialog lists stored names, including earlier named snapshots. An explicit
+save updates the named snapshot and the active snapshot from the same capture.
 Automatic close/exit saves update only the active snapshot and preserve its
-stored workspace name. Save/load operations are coordinated across windows;
-an exit requested during restore waits for persistence to finish.
+stored workspace name. Save/load operations are coordinated across windows.
+If another window requests **Exit application** during a load, the app waits
+for the choice and any restore to finish. It saves the loaded arrangement on
+success or the current arrangement after cancellation or failure, then exits.
+A final save failure offers recovery in a surviving window. A title-bar close
+applies only to the window where it was requested, including after a failed exit.
+Choosing **Retry** resumes that exit. Successfully saving or loading a workspace
+from the recovery window dismisses the recovery controls and keeps the workspace open.
 This is local layout persistence, not continuous crash recovery or experiment storage.
 
 Version 3 records the workspace name, stable window/tab/chart identities, each
@@ -265,6 +303,12 @@ maximized state, empty tabs, each tab's root/tab/split tree, proportions, focuse
 chart and chart input/settings state. Dock runtime objects and market data are
 never serialized. Positions use desktop pixels and sizes use logical units;
 restored geometry is clamped to available screen work areas.
+
+An empty chart group in the layout tree reopens with its own chooser. The
+optional `AutomaticTitle` flag distinguishes automatic titles from renames.
+Earlier files lack that distinction. Only the exact legacy caption
+`Workspace 1` is treated as automatic, even if a user once typed that same
+name. Renaming a tab to `Workspace 1` now records the explicit choice.
 
 Compatible version 1 files migrate on load: former workspace pages become content
 tabs in the corresponding window, and separately floating chart layouts become

@@ -23,7 +23,8 @@ internal sealed record LayoutNode(string Kind, Guid? ViewId, double? Proportion,
     int ActiveIndex, List<LayoutNode> Children);
 internal sealed record FloatingLayout(LayoutNode Root, WindowGeometry Geometry);
 internal sealed record DockLayoutState(LayoutNode Root, List<FloatingLayout> Windows, Guid? FocusedView);
-internal sealed record ContentTabState(Guid Id, string Name, DockLayoutState Layout, List<ChartState> Charts);
+internal sealed record ContentTabState(Guid Id, string Name, DockLayoutState Layout, List<ChartState> Charts,
+    bool? AutomaticTitle = null);
 internal sealed record WorkspaceWindowState(Guid Id, WindowGeometry Geometry, List<ContentTabState> Tabs, Guid SelectedTab);
 internal sealed record WorkspaceState(int Version, string Name, List<WorkspaceWindowState> Windows,
     Guid? ActiveWindow, Guid? ActiveChart, List<ReplayGroupState>? ReplayGroups = null)
@@ -101,7 +102,7 @@ public sealed class WorkspaceStore(string path)
                 var name = document.RootElement.GetProperty("Name").GetString();
                 return name is { Length: > 0 and <= 100 } ? name : null;
             }
-            catch (Exception e) when (e is JsonException or IOException or KeyNotFoundException or InvalidOperationException) { return null; }
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException) { return null; }
         }).Where(name => !string.IsNullOrWhiteSpace(name)).Cast<string>().Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -135,7 +136,8 @@ public sealed class WorkspaceStore(string path)
                 foreach (var floating in tab.Layout.Windows)
                 {
                     var chartIds = Ids(floating.Root).ToHashSet();
-                    var detached = new ContentTabState(Guid.NewGuid(), tab.Name[..Math.Min(tab.Name.Length, 191)] + " · charts",
+                    var detachedName = tab.Name == "Workspace 1" ? tab.Name : tab.Name[..Math.Min(tab.Name.Length, 191)] + " · charts";
+                    var detached = new ContentTabState(Guid.NewGuid(), detachedName,
                         new(floating.Root, [], chartIds.Contains(tab.Layout.FocusedView ?? Guid.Empty) ? tab.Layout.FocusedView : chartIds.Cast<Guid?>().FirstOrDefault()),
                         tab.Charts.Where(c => chartIds.Contains(c.Id)).ToList());
                     windows.Add(new(Guid.NewGuid(), floating.Geometry, [detached], detached.Id));
@@ -218,6 +220,7 @@ public sealed class WorkspaceStore(string path)
                 _ => false
             };
             if (!allowed || node.Kind == "root" && node.Children.Count > 1
+                || node.Kind == "split" && node.Children.All(child => child?.Kind == "splitter")
                 || node.Kind == "splitter" && node.Children.Count != 0)
                 throw new InvalidDataException("Invalid layout containment.");
             if (node.Kind == "view")

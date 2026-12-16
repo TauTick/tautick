@@ -76,13 +76,19 @@ Important IDs: `SceneSelector`, `ResetScene`, `CompactPreview`, `WidePreview`, `
 The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
 
 The gallery's first row uses the production `WindowHeader`, including caption
-buttons and native drag regions. The toolbar scene owns its synthetic content tabs:
-select a tab, add an empty tab with +, use Rename/Close/Detach through the context
-menu (also Shift+F10), reorder with a real drag and cancel with Escape. Long labels
+buttons and native drag regions. In the toolbar scene, open **+ → New Widget**
+and press Escape. Reopen it and choose **Chart** to show the second synthetic
+chart. Choose **+ → New Tab** for two empty panes. In one pane choose **Choose
+a widget → Chart** and check the other chooser remains. The preview has two
+slots per tab. Desktop owns actual docking and resizing.
+
+Use Rename/Close/Detach through the context menu (also Shift+F10), reorder with
+a real drag and cancel with Escape. Long labels
 truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
 cross-window ownership is exercised in Desktop. Menu → Add chart selects the
-synthetic chart; Menu → Exit application closes the gallery. Both toolbar widths offer **Open Databento file…**. Other scenes retain the same window chrome.
+synthetic chart. **Save workspace…** and **Load workspace…** report sample
+requests in `SceneResult`. **Exit application** closes the gallery. Both toolbar widths offer **Open Databento file…**. Other scenes retain the same window chrome.
 
 Exercise normal/maximized states, blank-header dragging and double-click restore,
 and native resizing. Use distinct pointer presses/releases for native double-click
