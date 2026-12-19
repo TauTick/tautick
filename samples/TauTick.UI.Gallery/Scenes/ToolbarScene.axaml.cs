@@ -15,28 +15,63 @@ public partial class ToolbarScene : UserControl
     private void InitializeComponentState()
     {
         if (!_tabsWired) { InitializeTabs(); _tabsWired = true; }
-        var groups = this.FindControl<ReplayGroupControl>("ReplayGroups")!;
-        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
-        void Show(Guid? selected) => groups.ShowGroups([new(id, "Synthetic replay")], selected, true, false);
-        Show(null);
-        groups.CreateRequested += () => { Show(id); if (DataContext is GalleryState state) state.Report("Created synthetic replay group."); };
-        groups.JoinRequested += selected => Show(selected);
-        groups.LeaveRequested += () => Show(null);
-        groups.StepRequested += () => { if (DataContext is GalleryState state) state.Report("Step event requested."); };
-        groups.SeekRequested += utc => { if (DataContext is GalleryState state) state.Report("Seek UTC requested: " + utc); };
-        var chart = this.FindControl<BarChart>("PreviewChart")!;
-        chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
-        this.FindControl<BarChart>("RightChart")!.SetDataset(SyntheticBars.Create("gallery-right-fixture"));
+        InitializePane("Toolbar", "PreviewChart", "SYN", true);
+        InitializePane("OtherToolbar", "RightChart", "SYNTHETIC-LONG-CONTRACT", false);
         this.FindControl<WidgetChooser>("LeftChooser")!.ChartRequested += () => Fill(_left);
         this.FindControl<WidgetChooser>("RightChooser")!.ChartRequested += () => Fill(_right);
         ShowPanes();
-        InitializePrices(chart);
-        this.FindControl<ChartToolbar>("Toolbar")!.FitCommand = new PresentationCommand(chart.FitToData);
     }
-    private void InitializePrices(BarChart chart)
+
+    private void InitializePane(string name, string chartName, string symbol, bool loadedRange)
     {
-        var control = this.FindControl<ReplayPriceControl>("ReplayPrices")!;
-        decimal? pinned = 100.25m;
+        var chart = this.FindControl<BarChart>(chartName)!;
+        chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
+        var toolbar = this.FindControl<ChartToolbar>(name)!;
+        toolbar.FitCommand = new PresentationCommand(chart.FitToData);
+        var groups = toolbar.Membership;
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        string[] timeframes = ["M1", "M5", "M30"];
+        string timeframe = "M1";
+        bool playing = false, picking = false, linked = false;
+        void Report(string message) => (DataContext as GalleryState)?.Report(message);
+        void Refresh()
+        {
+            chart.PickingBars = picking;
+            toolbar.ShowSource(symbol, "Invented minute bars · Gallery fixture", timeframes, timeframe, !playing);
+            groups.ShowGroups([new(id, "Synthetic replay 1")], linked ? id : null, true);
+            toolbar.ShowReplay(new(linked ? "Synthetic replay 1" : "Independent", linked,
+                picking ? "Pick first" : loadedRange ? "07:00:01 EST" : null,
+                loadedRange ? "[12:00, 12:01) UTC · end exclusive" : "Choose the first synthetic candle.",
+                loadedRange ? $"{(playing ? "Playing" : "Paused")} · synthetic record 5" : null,
+                HasRange: loadedRange, Picking: picking, Playing: playing, CanSelect: true, CanPlay: !playing,
+                CanPause: playing, CanStep: loadedRange, CanStop: loadedRange, CanOverview: picking || loadedRange,
+                CanSeek: loadedRange, ShortTarget: "G1", ShortPrompt: "First"));
+        }
+        groups.CreateRequested += () => { linked = true; Refresh(); Report("Created synthetic replay group."); };
+        groups.JoinRequested += _ => { linked = true; Refresh(); };
+        groups.LeaveRequested += () => { linked = false; Refresh(); };
+        toolbar.TimeframeRequested += item => { timeframe = (string)item; Refresh(); };
+        toolbar.StepRequested += () => Report("Step event requested.");
+        toolbar.SeekRequested += utc => Report("Seek UTC requested: " + utc);
+        toolbar.PlayRequested += () => { playing = true; Refresh(); };
+        toolbar.PauseRequested += () => { playing = false; Refresh(); };
+        toolbar.StopRequested += () => { playing = false; Refresh(); Report("Stop requested."); };
+        toolbar.OverviewRequested += () => { playing = picking = false; Refresh(); Report("Overview requested."); };
+        toolbar.SelectRequested += () => { picking = true; Refresh(); };
+        toolbar.AdjustStartRequested += () => Report("Adjust start requested.");
+        toolbar.AdjustEndRequested += () => Report("Adjust end requested.");
+        toolbar.SplitRightRequested += () => Fill(_right);
+        toolbar.SplitBelowRequested += () => Report("Split below requested.");
+        toolbar.CloseRequested += () => Report("Close chart requested.");
+        chart.BarClicked += _ => { if (picking) { picking = false; loadedRange = true; Refresh(); } };
+        Refresh();
+        InitializePrices(chart, toolbar, loadedRange);
+    }
+
+    private void InitializePrices(BarChart chart, ChartToolbar toolbar, bool pinnedInitially)
+    {
+        var control = toolbar.Inspection;
+        decimal? pinned = pinnedInitially ? 100.25m : null;
         var choice = new ReplayPriceChoice("12:00:01.000000037 UTC  ·  #5  ·  Bid 0 → 12 (+12)  ·  Offer 0 → 0 (0)  ·  Reported volume 0",
             () => (DataContext as GalleryState)?.Report("Inspected synthetic event 5."));
         void Show()
@@ -44,8 +79,10 @@ public partial class ToolbarScene : UserControl
             chart.WatchedPrice = pinned;
             bool sample = pinned == 100.25m;
             var price = pinned?.ToString("G29", System.Globalization.CultureInfo.InvariantCulture);
-            control.Show(true, chart.PickingPrice, price, chart.PickingPrice ? "Click a price on the plot." :
-                pinned is null ? "Resting liquidity" : $"{price}  ·  Bid {(sample ? 12 : 0)}  ·  Offer 0",
+            var readout = chart.PickingPrice ? "Click a price on the plot." :
+                pinned is null ? "Resting liquidity" : $"{price}  ·  Bid {(sample ? 12 : 0)}  ·  Offer 0";
+            toolbar.ShowPrice(price, sample ? "B 12  O 0" : "B 0  O 0", readout, chart.PickingPrice);
+            control.Show(true, chart.PickingPrice, price, readout,
                 sample ? "Inspect price history · 1 event" : "No qualifying events since the range opened", sample ? [choice] : []);
         }
         void Set(decimal? price) { pinned = price; chart.PickingPrice = false; Show(); }
@@ -69,12 +106,12 @@ public partial class ToolbarScene : UserControl
     private void ShowPanes()
     {
         var single = _selected == "chart" && !_right.Contains(_selected);
-        var chart = this.FindControl<BarChart>("PreviewChart")!;
+        var chart = this.FindControl<Grid>("LeftPane")!;
         Grid.SetColumnSpan(chart, single ? 3 : 1);
         chart.IsVisible = _left.Contains(_selected);
         this.FindControl<WidgetChooser>("LeftChooser")!.IsVisible = !chart.IsVisible;
         this.FindControl<Border>("Divider")!.IsVisible = !single;
-        this.FindControl<BarChart>("RightChart")!.IsVisible = _right.Contains(_selected);
+        this.FindControl<Grid>("RightPane")!.IsVisible = _right.Contains(_selected);
         this.FindControl<WidgetChooser>("RightChooser")!.IsVisible = !single && !_right.Contains(_selected);
     }
 

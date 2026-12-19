@@ -65,6 +65,9 @@ public sealed partial class WorkspaceReplayTests
             var view = new ChartView(chart);
             window.Content = view;
             window.Show();
+            var bounds = view.Chart.Bounds;
+            var toolbar = WorkspaceTestUi.Toolbar(view);
+            var pin = toolbar.FindControl<TextBlock>("PinLabel")!;
             chart.Play();
             clock.Advance(TimeSpan.FromTicks(10_000_001));
             Assert.True(SpinWait.SpinUntil(() => owner.Capture().Cursor?.Record == 6, TimeSpan.FromSeconds(5)));
@@ -74,11 +77,17 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal(new(0, 0), chart.PriceHistory.Current);
             Assert.Equal(chart.PriceHistory.Rows[0].Cursor.EventNanoseconds, chart.PriceHistory.Rows[1].Cursor.EventNanoseconds);
             Assert.Equal(new(12, 0), chart.PriceHistory.Rows[0].After);
-            var history = view.GetVisualDescendants().OfType<ReplayPriceControl>().Single().FindControl<ComboBox>("History")!;
+            window.UpdateLayout();
+            Assert.Equal(bounds, view.Chart.Bounds);
+            Assert.Contains("99  B 0  O 0", pin.Text);
+            var history = toolbar.Inspection.FindControl<ComboBox>("History")!;
             history.SelectedIndex = 0;
             await Until(() => !owner.Busy && chart.Frame?.Cursor?.Record == 5);
             Assert.Equal(new(12, 0), chart.PriceHistory!.Current);
             Assert.Single(chart.PriceHistory.Rows);
+            window.UpdateLayout();
+            Assert.Equal(bounds, view.Chart.Bounds);
+            Assert.Contains("99  B 12  O 0", pin.Text);
             Assert.Equal(chart.Frame!.Cursor, peer.Frame!.Cursor);
             Assert.Equal(9, independent.Frame!.Cursor?.Record);
             Assert.Equal(new TauTick.Charting.ChartPriceRange(96, 103), chart.ManualPriceRange);

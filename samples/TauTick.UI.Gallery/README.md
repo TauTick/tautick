@@ -34,7 +34,7 @@ An ordinary interactive launch uses the user's desktop and identifies its PID/di
 The default mechanism is **HotAvalonia 3.1.5 (MIT)** with **Avalonia.Markup.Xaml.Loader 12.1.5**. It auto-enables in Debug and watches the real source paths encoded in the build. It is installed in both startup and shared-control projects, private to each. Its runtime compiler applies AXAML; this avoids a solution build on each save, not all compilation. The [project documentation](https://github.com/Kira-NT/HotAvalonia/tree/v3.1.5) describes its hooks. [Our compatibility evidence](VALIDATION.md) establishes the tested scope for TauTick's pinned stack.
 
 1. Select/reset a known scene and choose the desired width.
-2. Edit the actual shared `src/TauTick.UI/*.axaml` or gallery scene AXAML. For a first visible experiment, change `Content="Fit"` to `Content="Fit range"` in `ChartToolbar.axaml`, then save. Restore it after inspecting.
+2. Edit the actual shared `src/TauTick.UI/*.axaml` or gallery scene AXAML. For a first visible experiment, switch to Wide and change `Content="Fit"` to `Content="All"` in `ChartToolbar.axaml`, then save. Restore it after inspecting.
 3. Observe terminal `Reloading`/`Recompiling` output and the `GalleryStatus` surface. These report tool activity, not proof that an intended edit rendered. Wait for the expected label, property/bounds or pixels to change; fail a bounded check (for example 15 seconds) rather than silently accepting a stale preview.
 4. Inspect native rendering and relevant structured targets, then exercise hover/focus/input/commands. Refine and save again. Do not invoke the solution restore/build, normal application launchers or full tests after each visual edit.
 5. Convert feedback into the library's authored resources/templates. A runtime inspector property experiment becomes durable only after an equivalent source edit and recheck.
@@ -71,9 +71,9 @@ python3 samples/TauTick.UI.Gallery/tools/inspect-linux.py --pid "$TAUTICK_APP_PI
 
 Replace `FitData` with `DisplayName` for settings or `StateAction` for controls. Captures must be outside Git. Open the PNG with the agent's image viewer; a capture saved but never inspected is not a visual check. The helper's JSON supplies current screen bounds for XTEST mouse/keyboard input using `xdotool`, following the developer guide. A matching label alone does not prove pixels or real interaction.
 
-Important IDs: `SceneSelector`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `OpenCsv`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
+Important IDs: `SceneSelector`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `Instrument`, `ChooseTimeframe`, `ReplayTarget`, `ReplayPosition`, `InspectPrice`, `PaneMenu`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
 
-The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
+The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open **Inspect price** on the toolbar, expand the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
 
 The gallery's first row uses the production `WindowHeader`, including caption
 buttons and native drag regions. In the toolbar scene, open **+ → New Widget**
@@ -88,7 +88,7 @@ truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
 cross-window ownership is exercised in Desktop. Menu → Add chart selects the
 synthetic chart. **Save workspace…** and **Load workspace…** report sample
-requests in `SceneResult`. **Exit application** closes the gallery. Both toolbar widths offer **Open Databento file…**. Other scenes retain the same window chrome.
+requests in `SceneResult`. **Exit application** closes the gallery. Open the symbol or **…** for **Open Databento file…**. Other scenes retain the same window chrome.
 
 Exercise normal/maximized states, blank-header dragging and double-click restore,
 and native resizing. Use distinct pointer presses/releases for native double-click
@@ -107,6 +107,10 @@ Add an AXAML UserControl under `Scenes`, using real shared controls and a typed 
 
 Extend the library through presentation APIs, demonstrate the exact implementation here, then integrate at a narrow desktop seam. The production chart toolbar already uses `ChartToolbar` and `Theme`, with the same base theme order and Inter font. Do not copy its appearance into a gallery lookalike. Design values remain provisional; record accepted source-backed conventions in the [library guide](../../src/TauTick.UI/README.md), and measurements/limitations in [VALIDATION.md](VALIDATION.md).
 
-The toolbar scene includes `ReplayGroupControl`: create/join/leave the synthetic
-group, step an event, enter a UTC seek value and inspect `SceneResult`. These are
-presentation requests; the desktop integration exercises market reconstruction.
+In the toolbar scene, toggle Play and Pause. Open the replay target to create,
+join or leave the synthetic group. Step an event, then open the clock and enter
+a UTC seek value. Inspect `SceneResult` for the Step and Seek requests. Add the
+second chart and switch to Compact. Check both 32 DIP rows, the second symbol's
+full tooltip, **Select range**, and **…** for actions that moved off the row.
+Resize to Wide and reset. The scene uses synthetic presentation state. Desktop
+owns file handling, endpoint validation and replay reconstruction.

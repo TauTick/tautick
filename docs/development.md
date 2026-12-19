@@ -133,10 +133,20 @@ TAUTICK_WINDOW=$(timeout 20s xdotool search --sync --onlyvisible \
 xdotool windowactivate --sync "$TAUTICK_WINDOW"
 ```
 
-Use AT-SPI (`gi.repository.Atspi`) to find controls by PID, role and ID:
-`OpenCsv` (Open Databento file), `FitData`, `DatasetSummary`, `LoadStatus`, `SelectRange`, `ReplayRange` and `ReplayClock`. Wait for usable
-bounds and expected text/state. The GTK picker is a separate accessible application
-with the same PID: Ctrl+L, type a clearly synthetic CSV's absolute path, then Return.
+Use AT-SPI (`gi.repository.Atspi`) to find controls by PID, role and ID. Scope
+each `ChartToolbar` to its pane and wait for usable bounds and expected state.
+Use `OpenCsv` on an empty chart. Once loaded, open `Instrument` for
+`DatasetSummary` and `ReplaceFile`. Open `ChartStatus` for full feedback
+(including `LoadStatus` during import) and recovery actions. For MBO, use
+`SelectRange`, pick a candle, then open `ReplayPosition` for `ReplayRange`
+and, during replay, `ReplayClock`. Look for flyout descendants in the open
+popup, which can be a separate native window of the same process. Reacquire
+targets after closing a popup or resizing a pane. If `FitData` or
+`OpenIndicators` is absent, open `PaneMenu` for `MenuFit` or `MenuIndicators`.
+The [toolbar guide](workspace.md#chart-toolbar) describes the other overflow actions.
+
+The GTK picker is a separate accessible application with the same PID. Press
+Ctrl+L, type a clearly synthetic CSV's absolute path, then press Return.
 Full-desktop portal dialogs may need different targeting.
 
 Each chart exposes a `BarChart` surface; scope repeated control IDs to the intended

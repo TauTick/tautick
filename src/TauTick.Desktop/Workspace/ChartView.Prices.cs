@@ -7,7 +7,7 @@ namespace TauTick.Desktop.Workspace;
 
 internal sealed partial class ChartView
 {
-    private readonly ReplayPriceControl _prices = new();
+    private ReplayPriceControl _prices => _toolbar.Inspection;
     private ReplayPriceHistory? _shownHistory;
     private Guid? _priceGeneration;
     private long? _historyPrice;
@@ -22,6 +22,7 @@ internal sealed partial class ChartView
             _pickingPrice = false;
             _prices.ShowError(_document.EnterPrice(text));
             RefreshPrices();
+            RefreshFeedback();
         };
         _prices.ClearRequested += () => { _pickingPrice = false; _document.PinPrice(null); };
         _prices.PickRequested += () =>
@@ -31,6 +32,7 @@ internal sealed partial class ChartView
             _pickingPrice = !_pickingPrice;
             _prices.ShowError(null);
             RefreshPrices();
+            RefreshFeedback();
             if (_pickingPrice) Chart.Focus();
         };
         Chart.PricePicked += price =>
@@ -41,12 +43,14 @@ internal sealed partial class ChartView
                 price = decimal.Round(price / tick, 0, MidpointRounding.AwayFromZero) * tick;
             if (ChartDocument.TryPriceNanos(price, out var nanos)) _document.PinPrice(nanos);
             RefreshPrices();
+            RefreshFeedback();
         };
         Chart.KeyDown += (_, e) =>
         {
             if (!_pickingPrice || e.Key != Key.Escape) return;
             _pickingPrice = false;
             RefreshPrices();
+            RefreshFeedback();
             e.Handled = true;
         };
     }
@@ -61,7 +65,6 @@ internal sealed partial class ChartView
         _pickingPrice &= canPin && _document.Picking == RangePick.None;
         Chart.PickingPrice = _pickingPrice;
         Chart.WatchedPrice = canPin ? pin / 1_000_000_000m : null;
-        _prices.IsVisible = _document.Selection is not null || pin.HasValue;
         if (!ReferenceEquals(history, _shownHistory) || _priceGeneration != frame?.Generation || _historyPrice != pin)
         {
             if (_priceGeneration != frame?.Generation || _historyPrice != pin || history is null || history.Rows.IsEmpty)
@@ -88,7 +91,10 @@ internal sealed partial class ChartView
         var label = history is null ? "Price history" : count == 0 ? "No qualifying events since the range opened" :
             $"Inspect price history · {count} {(count == 1 ? "event" : "events")}" +
             (history.Omitted > 0 ? $" · {history.Omitted} older omitted" : "");
-        _prices.Show(canPin, _pickingPrice, price, PriceReadout(price, frame, history), label, _priceChoices);
+        var readout = PriceReadout(price, frame, history);
+        var sizes = history is null ? null : $"B {history.Current.Bid?.ToString() ?? "—"}  O {history.Current.Offer?.ToString() ?? "—"}";
+        _toolbar.ShowPrice(price, sizes, readout, _pickingPrice);
+        _prices.Show(canPin, _pickingPrice, price, readout, label, _priceChoices);
     }
 
     private string PriceReadout(string? price, ReplayFrame? frame, ReplayPriceHistory? history)

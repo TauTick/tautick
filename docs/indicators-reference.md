@@ -23,7 +23,7 @@ is the rendering reference; compilation/tests use pinned Avalonia 12.1.5.
 
 TauTick decisions: a modeless chart-owned manager; searchable catalog, instances
 and selected settings; explicit Apply for settings, immediate add/remove/order/
-visibility. Closing or switching selection discards unapplied fields. Persistent
-legend buttons are used instead of hover-only controls. No favorites/templates,
+visibility. Closing or switching selection discards unapplied fields. The
+manager keeps study actions and status available through **Indicators…** or Ctrl+I. No favorites/templates,
 DLL installation or trading features. These are deliberate local decisions pending
 an interactive comparison with current ATAS X. Full reference fidelity is not claimed.

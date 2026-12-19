@@ -4,9 +4,21 @@ TauTick.UI owns reusable Avalonia presentation controls, AXAML compositions, tem
 
 ## Presentation API and ownership
 
-`ChartToolbar` is the exact implementation used by `Desktop/Workspace/ChartView` and the gallery's toolbar scene. Its properties are `ContractYearText` (two way), `ShowContractYear`, `CanEditYear`, `CanOpen`, `CanFit` and `AdditionalContent`. Set `OpenCommand`, `FitCommand`, `IndicatorsCommand`, or subscribe to `OpenRequested`, `FitRequested`, `IndicatorsRequested`. An owner normally uses one action mechanism; setting both invokes both. Events are wired to freshly created buttons by `InitializeComponentState`, including after markup reload. Do not cache child controls across reloads.
+Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 32 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **…** and expose full labels through tooltips, automation names and flyouts. Below 180 DIP a Viewbox scales the compact strip together. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
 
-The desktop and gallery toolbar show **Open Databento file…** with the optional year field hidden. The desktop owner retains loading, error/cancellation handling, active chart targeting, data and indicator lifetime. The library neither opens provider files nor reconstructs a chart. `AdditionalContent` is a presentation slot for existing owner controls. Stable IDs (`ContractYear`, `OpenCsv`, `FitData`, `OpenIndicators`) remain scoped to each toolbar/window.
+Use `CanOpen`, `CanFit` and either `OpenCommand`, `FitCommand`, `IndicatorsCommand` or the corresponding request events. Assigning both invokes both. Overflow buttons share the direct commands and availability. Requests for timeframe, range, transport, seek, recovery and pane actions are events. Layout and binding refresh must never dispatch a request. The optional `ContractYearText` field uses two-way binding and `CanEditYear` in the instrument popup. Both hosts turn off `ShowContractYear`. Reacquire children after markup reload.
+
+Scope IDs by pane. `OpenCsv` opens an empty chart. Once loaded, open `Instrument` for `DatasetSummary` and `ReplaceFile`, `ChooseTimeframe` for `Timeframe`, `ReplayTarget` for membership, `ReplayPosition` for interval, clock and seek, `InspectPrice` for the pin and `ChartStatus` for full feedback. `PaneMenu` exposes `MenuOpen` and overflow equivalents such as `MenuFit` and `MenuIndicators` when `FitData` and `OpenIndicators` are hidden.
+
+Flyout content has its own keyboard route. Subscribe to `FlyoutKeyDown` to
+handle pane shortcuts there. The sender is the open `Flyout`, so the host can
+dismiss it before opening a dialog. Leave unrelated keys to the focused control.
+Keep a focusable target in read-only popups so Escape returns to the opener.
+`ShowFeedback` closes the status popup when the last message clears and
+focuses `PaneMenu` only if the popup still has keyboard focus.
+The shared Play/Pause panel can hold focus while both actions are disabled.
+It stays out of the tab order and hands focus to the next available action
+only if focus remains inside the panel.
 
 `SettingsPanel` exposes `DisplayNameText`, nullable `StrokeWidth`, `PriceDisplayIndex`, `ErrorText`, `CanApply` and Apply/Cancel commands. The caller owns drafts, validation and persistence; the gallery's `GalleryState` supplies deterministic sample behavior. The selector demonstrates two display choices; this initial panel is not the production indicator editor. `PresentationCommand` is a synchronous action adapter. An owner starting async work must retain its own cancellation/error lifetime, as the desktop already does.
 
@@ -86,12 +98,6 @@ Build affected projects first after C# changes. Tests cover meaningful bindings,
 
 HotAvalonia and the matching runtime XAML loader are pinned, private development dependencies. HotAvalonia's build targets disable weaving and remove their runtime references for Release (`HotAvaloniaIncludeXamlLoader=false`). The production Release output must contain neither reload binaries nor gallery/fixture dependencies. Do not add developer inspectors, endpoints or license requirements to production composition.
 
-`ReplayGroupControl` presents membership choices, create/leave requests, event Step
-and a UTC seek field. Its owner supplies names, readiness and actions, and can
-disable Step while keeping Seek available. The host can also disable membership
-changes during input selection or loading while transport remains available. The control performs
-no parsing, input verification or replay. `ReplayMembership`, `CreateReplayGroup`,
-`LeaveReplayGroup`, `StepEvent`, `SeekUtc` and `SeekReplay` are stable automation IDs.
-The gallery toolbar uses the same component with synthetic group actions.
+`ReplayGroupControl` presents membership choices and create/leave requests. Its owner can disable membership while transport remains available. It keeps IDs `ReplayMembership`, `CreateReplayGroup`, `LeaveReplayGroup`. The toolbar owns `StepEvent` and the clock popup's `SeekUtc` and `SeekReplay`. Step and seek have independent availability. The gallery demonstrates these requests with invented data.
 
 `ReplayPriceControl` presents exact entry, chart picking, clearing, a resting-quantity readout and a recent-event selector. The host supplies formatted values and a selection action per row. An open selector updates with the readout as playback advances. The desktop validates prices and owns the resulting seek. The control exposes `ReplayPriceEntry`, `PinReplayPrice`, `PickReplayPrice`, `ClearReplayPrice`, `ReplayPriceReadout` and `ReplayPriceHistory` for native automation.

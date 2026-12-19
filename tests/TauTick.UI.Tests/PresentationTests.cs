@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -166,6 +167,165 @@ public sealed class PresentationTests
             toolbar.FindControl<Button>("OpenCsv")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             toolbar.FindControl<Button>("FitData")!.Command!.Execute(null);
             Assert.Equal(1, opens); Assert.Equal(1, fits);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void CompactTransportKeepsPrimaryTargetsAndNeverDispatchesOnResizeOrRefresh()
+    {
+        var bar = new ChartToolbar { ShowContractYear = false };
+        var window = new Window { Content = bar, Width = 1200, Height = 100 };
+        var requests = new List<string>();
+        bar.PlayRequested += () => requests.Add("play");
+        bar.PauseRequested += () => requests.Add("pause");
+        bar.StepRequested += () => requests.Add("step");
+        bar.TimeframeRequested += _ => requests.Add("timeframe");
+        bar.Membership.JoinRequested += _ => requests.Add("join");
+        bar.Membership.LeaveRequested += () => requests.Add("leave");
+        var group = new ReplayGroupChoice(Guid.NewGuid(), "Very long named replay group 7");
+        var paused = new ToolbarReplay(group.Name, true, "07:00:01 EST", "[12:00, 12:01) UTC · end exclusive",
+            "Paused · record 5", true, false, false, true, true, false, true, true, true, true);
+        Button ButtonNamed(string name) => bar.FindControl<Button>(name)!;
+        window.Show();
+        try
+        {
+            foreach (int width in new[] { 1200, 560, 276, 195, 180, 130, 220, 340, 560, 1200, 220 })
+            {
+                bar.Width = width;
+                bar.ShowSource("Extremely long instrument symbol", "Details", new[] { "M1", "M5" }, "M5", false);
+                bar.Membership.ShowGroups([group], group.Id, false);
+                bar.ShowReplay(paused);
+                bar.ShowFeedback(null, null, null, null, null, "Incomplete coverage", null, false);
+                bar.ShowPrice("99", "B 12  O 0", "Bid 12 · Offer 0", false);
+                window.UpdateLayout();
+                Assert.Equal(32, bar.Bounds.Height);
+                if (width <= 180) Assert.Equal("E", bar.FindControl<TextBlock>("Symbol")!.Text);
+                if (width == 276) Assert.Equal(" 99", bar.FindControl<TextBlock>("PinLabel")!.Text);
+                var play = ButtonNamed("Play");
+                var point = play.TranslatePoint(default, bar);
+                Assert.True(play.IsEffectivelyVisible && play.IsEnabled);
+                bar.ShowFeedback(null, null, null, null, null, null, null, false);
+                bar.ShowReplay(paused with { Playing = true, CanPause = true, CanPlay = false, CanStep = false });
+                window.UpdateLayout();
+                Assert.Equal(point, ButtonNamed("Pause").TranslatePoint(default, bar));
+                bar.ShowFeedback(null, null, null, null, null, "Incomplete coverage", null, false);
+                window.UpdateLayout();
+                Assert.Equal(point, ButtonNamed("Pause").TranslatePoint(default, bar));
+                Assert.False(play.IsVisible);
+                Assert.False(ButtonNamed("MenuStep").IsEnabled);
+                foreach (var name in new[] { "Instrument", "Interval", "Target", "Pause", "Price", "Pane", "Feedback" })
+                {
+                    var button = ButtonNamed(name);
+                    Assert.True(button.IsEffectivelyVisible && button.Bounds.Width > 0, name);
+                    Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(button)));
+                    var origin = button.TranslatePoint(default, bar)!.Value;
+                    var end = button.TranslatePoint(new(button.Bounds.Width, button.Bounds.Height), bar)!.Value;
+                    Assert.InRange(origin.X, 0, bar.Bounds.Width);
+                    Assert.InRange(end.X, origin.X, bar.Bounds.Width + 0.01);
+                    Assert.InRange(origin.Y, 0, 32);
+                    Assert.InRange(end.Y, origin.Y, 32.01);
+                }
+            }
+            bar.ShowPrice("123456.123456789", "B 25  O 20", "123456.123456789 · Bid 25 · Offer 20", false);
+            Assert.Empty(bar.FindControl<TextBlock>("PinLabel")!.Text!);
+            Assert.Contains("123456.123456789", AutomationProperties.GetName(ButtonNamed("Price")));
+            Assert.Empty(requests);
+            Assert.Contains(group.Name, AutomationProperties.GetName(ButtonNamed("Pause")));
+            Assert.Contains("exclusive", AutomationProperties.GetName(ButtonNamed("Position")));
+            ButtonNamed("Pause").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            bar.ShowReplay(paused);
+            Assert.True(ButtonNamed("MenuStep").IsVisible && ButtonNamed("MenuStep").IsEnabled);
+            ButtonNamed("MenuStep").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(["pause", "step"], requests);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PlayStaysInTabOrderAndRegainsFocusAfterAnUnavailableState()
+    {
+        var bar = new ChartToolbar();
+        var ready = new ToolbarReplay("Independent", false, "12:00–12:05", "Selected interval", null,
+            true, false, false, true, true, false, true, false, false, true);
+        bar.ShowSource("SYN", "Details", new[] { "M5" }, "M5", true);
+        bar.ShowReplay(ready);
+        var window = new Window { Content = bar, Width = 560, Height = 380 };
+        window.Show();
+        try
+        {
+            var play = bar.FindControl<Button>("Play")!;
+            var target = bar.FindControl<Button>("Target")!;
+            Assert.True(target.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            Assert.True(play.IsFocused);
+            bar.ShowReplay(ready with { CanPlay = false, Clock = "Preparing" });
+            Assert.False(play.IsEnabled);
+            Assert.True(bar.IsKeyboardFocusWithin);
+            bar.ShowReplay(ready with { Clock = "Failed" });
+            Assert.True(play.IsFocused);
+            bar.ShowReplay(ready with { CanPlay = false, Clock = "Preparing" });
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+            var next = window.FocusManager!.GetFocusedElement();
+            Assert.NotNull(next);
+            bar.ShowReplay(ready with { Playing = true, CanPlay = false, CanPause = true });
+            Assert.Same(next, window.FocusManager.GetFocusedElement());
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void ClearingFeedbackClosesTheFlyoutWithoutTakingFocusFromAnotherControl()
+    {
+        var bar = new ChartToolbar();
+        bar.ShowFeedback("Loading", null, null, null, null, null, null, false);
+        var window = new Window { Content = bar, Width = 560, Height = 380 };
+        window.Show();
+        try
+        {
+            var status = bar.FindControl<Button>("Feedback")!;
+            var open = bar.FindControl<Button>("OpenCsv")!;
+            Assert.True(status.Focus(NavigationMethod.Tab));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Assert.True(status.Flyout!.IsOpen);
+            Assert.True(open.Focus(NavigationMethod.Tab));
+            Assert.True(status.Flyout.IsOpen);
+            bar.ShowFeedback(null, null, null, null, null, null, null, false);
+            Assert.False(status.Flyout.IsOpen);
+            Assert.True(open.IsFocused);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PaneMenuUsesTheSameCommandsAndReturnsFocusOnEscape()
+    {
+        int invoked = 0;
+        var toolbar = new ChartToolbar { CanFit = false, FitCommand = new PresentationCommand(() => invoked++) };
+        var window = new Window { Width = 156, Height = 380, Content = toolbar };
+        window.Show();
+        try
+        {
+            toolbar.ShowSource("SYN", "Details", new[] { "M5" }, "M5", false);
+            window.UpdateLayout();
+            var pane = toolbar.FindControl<Button>("Pane")!;
+            var fit = toolbar.FindControl<Button>("MenuFit")!;
+            Assert.True(fit.IsVisible);
+            Assert.False(fit.IsEnabled);
+            toolbar.CanFit = true;
+            Assert.True(fit.IsEnabled);
+            Assert.Same(toolbar.FitCommand, fit.Command);
+            pane.Focus(NavigationMethod.Tab);
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.UpdateLayout();
+            Assert.True(pane.Flyout!.IsOpen);
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(pane.Flyout.IsOpen);
+            Assert.True(pane.IsFocused);
+            Assert.Equal(0, invoked);
         }
         finally { window.Close(); }
     }

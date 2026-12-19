@@ -14,6 +14,68 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class WorkspaceReplayTests
 {
+    [AvaloniaTheory]
+    [InlineData("Instrument")]
+    [InlineData("Interval")]
+    [InlineData("Target")]
+    [InlineData("Position")]
+    [InlineData("Price")]
+    [InlineData("Feedback")]
+    [InlineData("Pane")]
+    public async Task FlyoutShortcutsActOnTheirOwnPane(string name)
+    {
+        var leftPicker = new ReplacePicker();
+        var rightPicker = new ReplacePicker();
+        var host = new MainWindow(picker: leftPicker);
+        host.Show();
+        var workspace = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var tab = workspace.SelectedTab!;
+            var left = workspace.InitialChart;
+            var right = workspace.AddChart(picker: rightPicker, pane: tab.Factory.SplitRight(tab.ActivePane));
+            await Until(() => right.LatestChart.IsAttachedToVisualTree());
+            foreach (var chart in new[] { left, right })
+            {
+                await OpenPriceFixture(chart, PriceFixture);
+                chart.BeginPick(RangePick.First);
+                chart.Pick(chart.Dataset!.Bars.First(b => b.StartUtc == Start));
+            }
+            foreach (var (chart, peer, picker, other) in new[]
+                { (left, right, leftPicker, rightPicker), (right, left, rightPicker, leftPicker) })
+            {
+                chart.SetViewport(chart.Extent, new(96, 103));
+                peer.SetViewport(peer.Extent, new(96, 103));
+                host.UpdateLayout();
+                var toolbar = WorkspaceTestUi.Toolbar(chart.LatestChart.FindAncestorOfType<ChartView>()!);
+                void Shortcut(Key key, PhysicalKey physical)
+                {
+                    Assert.True(peer.LatestChart.Focus());
+                    var button = WorkspaceTestUi.OpenFlyout(host, toolbar, name);
+                    if (name == "Position") Assert.True(toolbar.FindControl<TextBox>("SeekUtc")!.Focus());
+                    if (name == "Price") Assert.True(toolbar.Inspection.FindControl<TextBox>("Entry")!.Focus());
+                    WorkspaceTestUi.Press(host, key, physical, RawInputModifiers.Control);
+                    Assert.False(button.Flyout!.IsOpen);
+                    Assert.Same(chart, workspace.ActiveChart);
+                }
+                Shortcut(Key.D0, PhysicalKey.Digit0);
+                Assert.Null(chart.ManualPriceRange);
+                Assert.NotNull(peer.ManualPriceRange);
+                int previous = other.Calls;
+                Shortcut(Key.O, PhysicalKey.O);
+                Assert.Equal(1, picker.Calls);
+                Assert.Equal(previous, other.Calls);
+                Shortcut(Key.I, PhysicalKey.I);
+                var manager = Assert.Single(host.OwnedWindows);
+                Assert.Equal($"Indicators · {chart.Id.ToString()[..6]}", manager.Title);
+                manager.Close();
+                host.Activate();
+            }
+        }
+        finally { workspace.Close(); }
+    }
+
     private static async Task ChooseWorkspace(MainWindow window, bool save, string? name, Action? beforeChoice = null)
     {
         var header = window.GetVisualDescendants().OfType<WindowHeader>().Single();
@@ -257,12 +319,60 @@ public sealed partial class WorkspaceReplayTests
                 var missing = Assert.IsType<ChartDocument>(restarted.Controller.ActiveChart);
                 Assert.Equal(left.Id, missing.Id);
                 Assert.Equal(input, missing.Capture().Input);
-                Assert.Contains(restarted.GetVisualDescendants().OfType<TextBlock>(),
-                    t => t.Name == "DatasetSummary" && t.Text == "Recording unavailable · invented.mbo.dbn.zst");
+                await Until(() => missing.LatestChart.IsAttachedToVisualTree());
+                var toolbar = WorkspaceTestUi.Toolbar(missing.LatestChart.FindAncestorOfType<ChartView>()!);
+                restarted.UpdateLayout();
+                AssertRecoveryFeedback(restarted, toolbar);
+                WorkspaceTestUi.Press(restarted, Key.Escape, PhysicalKey.Escape);
                 Assert.True(restarted.Controller.ActivateChart(right.Id));
             }
             finally { restarted.Controller.Close(); }
         }
         finally { workspace.Close(); directory.Delete(true); }
+    }
+
+    private static void AssertRecoveryFeedback(Window window, ChartToolbar toolbar)
+    {
+        WorkspaceTestUi.OpenFlyout(window, toolbar, "Feedback");
+        var error = toolbar.FindControl<TextBlock>("LoadError")!;
+        Assert.True(error.IsAttachedToVisualTree() && error.IsEffectivelyVisible && error.Bounds.Height > 0);
+        Assert.Contains("Recording unavailable · invented.mbo.dbn.zst", error.Text);
+        Assert.True(toolbar.FindControl<Button>("RecoverFile")!.IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task CancelingReplacementKeepsTheMissingRecordingAccessibleUntilAFileLoads()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var picker = new ReplacePicker();
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker);
+        var view = new ChartView(chart);
+        var window = new Window { Content = view, Width = 560, Height = 380 };
+        try
+        {
+            window.Show();
+            var input = new CsvInputReference(Path.Combine(directory.FullName, "invented.mbo.dbn.zst"),
+                new string('0', 64), 100, "ESZ2023", 7);
+            await chart.RestoreAsync(chart.Capture() with { Input = input });
+            window.UpdateLayout();
+            var toolbar = WorkspaceTestUi.Toolbar(view);
+            AssertRecoveryFeedback(window, toolbar);
+            Assert.True(toolbar.FindControl<Button>("RecoverFile")!.Focus());
+            WorkspaceTestUi.Press(window, Key.Enter, PhysicalKey.Enter);
+            Assert.Equal("Selection canceled.", chart.Session.Status);
+            Assert.Equal(input, chart.Capture().Input);
+            AssertRecoveryFeedback(window, toolbar);
+            picker.Text = """
+                ts_event,rtype,publisher_id,instrument_id,open,high,low,close,volume,symbol
+                2025-09-22T09:30:00Z,33,1,42,100,105,98,103,123,ESZ5
+                """;
+            Assert.True(toolbar.FindControl<Button>("RecoverFile")!.Focus());
+            WorkspaceTestUi.Press(window, Key.Enter, PhysicalKey.Enter);
+            await Until(() => !chart.Session.IsBusy);
+            Assert.NotNull(chart.Dataset);
+            Assert.Null(chart.UnavailableRecording);
+            Assert.False(toolbar.FindControl<TextBlock>("LoadError")!.IsVisible);
+        }
+        finally { window.Close(); chart.Close(); directory.Delete(true); }
     }
 }
