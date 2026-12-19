@@ -50,7 +50,20 @@ identified both damaged files together. All three attempts kept the H4
 chart and the original saved paths. These interactions used cache version 7.
 On the next restart with version 8 the saved H4 chart reopened with both
 gaps and all 21 paths. The cache contained 21 new entries alongside the 21
-older ones. Wayland and physical mixed-DPI checks remain open.
+older ones.
+
+A version 8 replacement check used the same 21 valid recordings plus three
+damaged files. The status popup named the blank raw-symbol mapping, broken
+header and truncated final record together. The H4 chart stayed visible
+and the saved workspace retained all 21 original paths.
+
+On restart, a 0.25 tick definition received one nanosecond after the first
+recording began and a 0.50 amendment at the next UTC midnight prevented
+restore. The status popup reported conflicting tick sizes, the chart showed
+no bars and all 21 paths remained saved. After correcting the amendment to
+0.25, the next restart restored ESZ3 at H4 with the two-day gap. All 21
+daily cache timestamps were unchanged. Wayland and physical mixed-DPI
+checks remain open.
 
 # Compact chart toolbar
 

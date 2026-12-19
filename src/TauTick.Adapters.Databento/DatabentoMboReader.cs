@@ -204,6 +204,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
                       from interval in mapping.Intervals
                       where interval.StartDate <= date && date < interval.EndDate
                       select (mapping.RawSymbol, interval.Symbol)).Distinct().ToArray();
+        if (mapped.Any(m => string.IsNullOrWhiteSpace(m.RawSymbol)))
+            throw new InvalidDataException("Invalid mapped raw symbol. Check the recording's contract mappings.");
         return mapped.Select(m => uint.TryParse(m.Symbol, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             ? new RecordedContract(m.RawSymbol, id) : throw new InvalidDataException("Invalid mapped instrument ID.")).ToArray();
     }

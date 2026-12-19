@@ -45,6 +45,10 @@ chosen contract’s matching updates across all selected directories once per
 open or restore. It applies the recording window separately for each day, so
 an update received after that window cannot change the earlier day’s result.
 Same-time updates share precedence regardless of directory or selection order.
+The multi-file importer checks increments for the resolved month even when
+an additional definition has an invalid month. An increment that applies for
+part of a day can conflict with another day’s increment. Only a constant
+increment verified throughout every recording can label the chart.
 
 ### Price increments
 

@@ -293,6 +293,137 @@ public sealed class RecordingSelectionTests : IDisposable
         finally { chart.Close(); restored.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData("ESZ6", false)]
+    [InlineData("ESZ2026", false)]
+    [InlineData("ESZ2026", true)]
+    public async Task SimultaneousTickConflictsAcrossFoldersBlockColdWarmAndRestoredCharts(string symbol, bool malformedMonth)
+    {
+        var date = new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero);
+        ulong start = (ulong)date.ToUnixTimeSeconds() * 1_000_000_000;
+        string CopyDay(string directory, int offset)
+        {
+            string path = Path.Combine(folder.CreateSubdirectory(directory).FullName, "daily.dbn.zst");
+            File.Copy(Write((date - Start).Days + offset, symbol), path);
+            return path;
+        }
+        string a = CopyDay("first", 0);
+        string b = CopyDay("second", 1);
+        void Define(string file, long tick, ulong received) =>
+            SyntheticDefinition.Write(Path.Combine(Path.GetDirectoryName(file)!, "ES.definition.dbn"),
+                symbol, 7, 2026, 12, received, tick, expiration: start + 2 * Day + 52_200_000_000_000);
+        void AssertConflict(ChartDocument target)
+        {
+            Assert.Contains("tick", target.Session.Error);
+            Assert.Contains(Path.Combine("first", "daily.dbn.zst"), target.Session.Error);
+            Assert.Contains(Path.Combine("second", "daily.dbn.zst"), target.Session.Error);
+        }
+
+        Define(a, 250_000_000, start - 10);
+        Define(b, 500_000_000, start - 10);
+        if (malformedMonth)
+            SyntheticDefinition.Write(Path.Combine(Path.GetDirectoryName(a)!, "bad.definition.dbn"),
+                symbol, 7, 2026, 11, start - 10, 250_000_000, expiration: start + 2 * Day + 52_200_000_000_000);
+        picker.Paths = [b, a];
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            AssertConflict(chart);
+            Assert.Null(chart.Source);
+            var writes = CacheStamps();
+            Assert.Equal(2, writes.Count);
+            picker.Paths = [a, b];
+            await chart.OpenInputAsync();
+            AssertConflict(chart);
+
+            // A newer definition before the opening supersedes the older one.
+            Define(b, 500_000_000, start - 1);
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            var previous = Assert.IsType<WorkspaceSource>(chart.Source);
+            Assert.Equal(malformedMonth ? null : 0.50m, previous.Instrument.TickSize);
+            var saved = chart.Capture();
+            Define(b, 500_000_000, start - 10);
+            await chart.OpenInputAsync();
+            AssertConflict(chart);
+            Assert.Same(previous, chart.Source);
+            await restored.RestoreAsync(saved);
+            AssertConflict(restored);
+            Assert.Null(restored.Source);
+            Assert.Same(saved.Input, restored.Capture().Input);
+
+            // An unavailable increment cannot certify a tick or contradict a known one.
+            Define(b, 0, start - 10);
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.Null(chart.Source!.Instrument.TickSize);
+            Assert.Equal(writes, CacheStamps());
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("ESZ6", true, false)]
+    [InlineData("ESZ6", false, true)]
+    [InlineData("ESZ6", true, true)]
+    [InlineData("ESZ2026", true, false)]
+    [InlineData("ESZ2026", false, true)]
+    [InlineData("ESZ2026", true, true)]
+    public async Task PartialDefinitionWindowsStillContributeKnownTicksAcrossDays(
+        string symbol, bool lateOpening, bool earlyExpiry)
+    {
+        var date = new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero);
+        ulong start = (ulong)date.ToUnixTimeSeconds() * 1_000_000_000;
+        ulong midnight = start + Day;
+        var first = Write((date - Start).Days, symbol);
+        var second = Path.Combine(folder.FullName, "second.dbn.zst");
+        using (var file = new SyntheticMboFile(midnight, true, midnight + Day, symbol))
+        {
+            file.Row('T', price: 105, size: 2, eventTime: midnight + 100, receiveTime: midnight + 200);
+            File.WriteAllBytes(second, file.Compress());
+        }
+        SyntheticDefinition.Write(Path.Combine(folder.FullName, "initial.definition.dbn"), symbol, 7,
+            2026, 12, lateOpening ? start + 1 : start - 1, 250_000_000);
+        void Amend(long tick) =>
+            SyntheticDefinition.Write(Path.Combine(folder.FullName, "amended.definition.dbn"), symbol, 7,
+                2026, 12, midnight, tick, expiration: earlyExpiry ? midnight + Day / 2 : midnight + Day, action: 'M');
+        void AssertConflict(ChartDocument target)
+        {
+            Assert.Contains("tick", target.Session.Error);
+            Assert.Contains(Path.GetFileName(first), target.Session.Error);
+            Assert.Contains(Path.GetFileName(second), target.Session.Error);
+        }
+        picker.Paths = [second, first];
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            Amend(500_000_000);
+            await chart.OpenInputAsync();
+            AssertConflict(chart);
+            Assert.Null(chart.Source);
+            var writes = CacheStamps();
+            Assert.Equal(2, writes.Count);
+            await chart.OpenInputAsync();
+            AssertConflict(chart);
+
+            Amend(250_000_000);
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.Null(chart.Source!.Instrument.TickSize);
+            var saved = chart.Capture();
+            Amend(500_000_000);
+            await restored.RestoreAsync(saved);
+            AssertConflict(restored);
+            Assert.Null(restored.Source);
+            Assert.Same(saved.Input, restored.Capture().Input);
+            Assert.Equal(writes, CacheStamps());
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
     [AvaloniaFact]
     public async Task UnknownOpeningTickDoesNotHideConflictingKnownTicksOnLaterDays()
     {
@@ -333,13 +464,16 @@ public sealed class RecordingSelectionTests : IDisposable
             var original = Assert.IsType<WorkspaceSource>(chart.Source);
             var badHeader = Path.Combine(folder.FullName, "header.dbn.zst");
             File.WriteAllBytes(badHeader, [0x28, 0xb5]);
-            picker.Paths = [badHeader, Write(2, partial: true), Write(3, symbol: "SYN"), Write(1)];
+            picker.Paths = [badHeader, Write(2, partial: true), Write(3, symbol: "SYN"), Write(1),
+                Write(4, symbol: "   "), Write(5, symbol: "")];
             await chart.OpenInputAsync();
             var error = Assert.IsType<string>(chart.Session.Error);
             Assert.Contains("header.dbn.zst", error);
             Assert.Contains("day-2.dbn.zst", error);
             Assert.Contains("Truncated MBO record", error);
             Assert.Contains("day-3.dbn.zst", error);
+            Assert.Contains("day-4.dbn.zst: Invalid mapped raw symbol", error);
+            Assert.Contains("day-5.dbn.zst: Invalid mapped raw symbol", error);
             Assert.DoesNotContain("day-1.dbn.zst", error);
             Assert.Same(original, chart.Source);
 

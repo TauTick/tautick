@@ -21,7 +21,7 @@ internal static class RecordingSelection
     }
 
     private sealed record Prepared(Header Header, CsvInputReference Reference, InstrumentIdentity Instrument,
-        Instant? LastIndexed, Instant FirstActivity, Instant LastActivity,
+        decimal? ApplicableTick, Instant? LastIndexed, Instant FirstActivity, Instant LastActivity,
         Dictionary<ChartTimeframe, IReadOnlyList<TimeBarInterval>> Views);
 
     internal static async Task<(WorkspaceSource? Source, CsvInputReference? Input)> LoadAsync(
@@ -136,8 +136,8 @@ internal static class RecordingSelection
         else if (days.Length > 1 && identity.ContractMonth is null && FuturesContract.CrossesPossibleMaturity(selected.Symbol,
             days.Min(d => d.FirstActivity), days.Max(d => d.LastActivity)))
             errors.Add($"Cannot verify one maturity for {selected} across {Names([days[0].Header, days[^1].Header])}.");
-        var knownTicks = days.Where(d => d.Instrument.TickSize.HasValue).ToArray();
-        if (knownTicks.Select(d => d.Instrument.TickSize).Distinct().Count() > 1)
+        var knownTicks = days.Where(d => d.ApplicableTick.HasValue).ToArray();
+        if (knownTicks.Select(d => d.ApplicableTick).Distinct().Count() > 1)
             errors.Add($"Conflicting tick sizes for {selected} in {Names(knownTicks.Select(d => d.Header))}.");
         if (year.HasValue && identity.ContractMonth?.Year != year)
             errors.Add($"The saved maturity for {selected} could not be verified.");
@@ -185,14 +185,14 @@ internal static class RecordingSelection
             throw new InvalidDataException("Cached UTC day does not match the recording.");
         if (!recording.Day.HasCompletedEvents)
             throw new InvalidDataException($"No completed events for {selected}.");
-        var instrument = definitions.Resolve(start, end, recording, stop);
+        var (instrument, applicableTick) = definitions.Resolve(start, end, recording, stop);
         Instant? last = recording.LastFileIndexNanoseconds is { } index ? DbnTime.ToInstant(index) : null;
         var firstActivity = DbnTime.ToInstant(Math.Min(start, recording.FirstSelectedEventNanoseconds ?? start));
         var lastActivity = DbnTime.ToInstant(recording.LastSelectedEventNanoseconds ?? start);
         var views = ChartTimeframes.Choices.ToDictionary(t => t, t =>
             WorkspaceSource.ProjectDay(recording.Day, t, DbnTime.ToInstant(start),
                 end is { } until ? DbnTime.ToInstant(until) : null, last).Item1);
-        return new(header, reference, instrument, last, firstActivity, lastActivity, views);
+        return new(header, reference, instrument, applicableTick, last, firstActivity, lastActivity, views);
     }
 
     private static string Names(IEnumerable<Header> headers) => string.Join(", ", headers.Select(h => h.Label));
