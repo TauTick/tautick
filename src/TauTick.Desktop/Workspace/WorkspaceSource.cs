@@ -13,6 +13,9 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
     ChartTimeRange Extent, Instant CoverageStart, Instant? ExclusiveEnd, Instant? LastIndexedRecord,
     IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, RecordedDay? Day, ChartTimeframe Timeframe = ChartTimeframe.M5)
 {
+    internal sealed record Projection(IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, ChartTimeRange Extent);
+    internal IReadOnlyDictionary<ChartTimeframe, Projection>? History { get; init; }
+    internal bool IsMultiDay => History is not null;
     internal (string Previous, string Overview)? LegacyBinding { get; private init; }
     internal bool MissingContractYearOnly { get; private init; }
 
@@ -39,14 +42,20 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
 
     internal WorkspaceSource WithTimeframe(ChartTimeframe timeframe)
     {
-        if (Day is null || timeframe == Timeframe) return this;
+        if (timeframe == Timeframe) return this;
+        if (History is not null)
+        {
+            var view = History[timeframe];
+            return this with { Timeframe = timeframe, Intervals = view.Intervals, Extent = view.Extent, Overview = view.Overview };
+        }
+        if (Day is null) return this;
         var (bars, extent) = ProjectDay(Day, timeframe, CoverageStart, ExclusiveEnd, LastIndexedRecord);
         var priced = bars.Select(b => b.Values).OfType<Bar>().ToArray();
         return this with { Timeframe = timeframe, Intervals = bars, Extent = extent,
             Overview = priced.Length == 0 ? null : new BarDataset(Instrument, Source, priced), LegacyBinding = null };
     }
 
-    private static (IReadOnlyList<TimeBarInterval>, ChartTimeRange) ProjectDay(RecordedDay day, ChartTimeframe timeframe,
+    internal static (IReadOnlyList<TimeBarInterval>, ChartTimeRange) ProjectDay(RecordedDay day, ChartTimeframe timeframe,
         Instant from, Instant? end, Instant? lastIndexed)
     {
         var firstInstant = from.ToDateTimeOffset();
@@ -59,6 +68,9 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         return (dayBars.Where(b => b.StartUtc >= first && b.StartUtc <= final).ToArray(),
             new(first.Ticks, (final + timeframe.Width()).Ticks));
     }
+
+    internal static RecordedDayCache DayCache => new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "RecordedDays"));
 
     internal static async Task<WorkspaceSource?> LoadAsync(Stream input, CsvFile file, CsvInputReference? expected,
         int? verifiedYear, Func<IReadOnlyList<RecordedContract>, Task<RecordedContract?>> choose, CancellationToken stop)
@@ -105,8 +117,7 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         bool missingContractYearOnly = false;
         if (mbo)
         {
-            var cache = new RecordedDayCache(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "TauTick", "RecordedDays"));
+            var cache = DayCache;
             var (recording, _) = await cache.OpenRecordingAsync(input, selected.Symbol, stop, selected.Id).ConfigureAwait(false);
             identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
                 FuturesContract.RecordingWindow(first, end, recording), out missingContractYearOnly);

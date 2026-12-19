@@ -10,14 +10,16 @@ public sealed class CsvViewerSession
 {
     private readonly ICsvFilePicker picker;
     private readonly Func<IHistoricalBarReader>? createReader;
-    private readonly Func<Stream, CsvFile, CsvInputReference?, CancellationToken, Task<WorkspaceSource?>>? loadWorkspace;
+    private readonly RecordedDayCache? historyCache;
+    private readonly Func<int?>? restoreYear;
+    private readonly Func<IReadOnlyList<RecordedContract>, CancellationToken, Task<RecordedContract?>>? choose;
 
     public CsvViewerSession(Func<IHistoricalBarReader> createReader, ICsvFilePicker picker)
         => (this.createReader, this.picker) = (createReader, picker);
 
-    internal CsvViewerSession(ICsvFilePicker picker,
-        Func<Stream, CsvFile, CsvInputReference?, CancellationToken, Task<WorkspaceSource?>> loadWorkspace)
-        => (this.picker, this.loadWorkspace) = (picker, loadWorkspace);
+    internal CsvViewerSession(ICsvFilePicker picker, Func<int?> restoreYear,
+        Func<IReadOnlyList<RecordedContract>, CancellationToken, Task<RecordedContract?>> choose, RecordedDayCache? historyCache)
+        => (this.picker, this.restoreYear, this.choose, this.historyCache) = (picker, restoreYear, choose, historyCache);
 
     public CsvViewerSession(IHistoricalBarReader reader, ICsvFilePicker picker) : this(() => reader, picker) { }
 
@@ -38,9 +40,8 @@ public sealed class CsvViewerSession
     public Task RestoreAsync(CsvInputReference input) => RestoreAsync(input, null);
 
     internal Task RestoreAsync(CsvInputReference input, Action<WorkspaceSource, Stream, CancellationToken>? inspect) => OpenCoreAsync(() =>
-        Task.FromResult<CsvFile?>(new CsvFile(Path.GetFileName(input.Path),
-            () => Task.FromResult<Stream>(new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read)),
-            localPath: input.Path)), input, inspect);
+        Task.FromResult<CsvFile?>(input.Recordings is { } files
+            ? CsvFile.Recordings(files.Select(f => f.Path).ToArray()) : CsvFile.Local(input.Path)), input, inspect);
 
     private async Task OpenCoreAsync(Func<Task<CsvFile?>> select, CsvInputReference? expected,
         Action<WorkspaceSource, Stream, CancellationToken>? inspect = null)
@@ -70,14 +71,33 @@ public sealed class CsvViewerSession
             Changed?.Invoke();
             // Move BOTH stream opening and the reader's synchronous prefix/CPU work off the UI thread.
             // Keep the stream alive until the reader really finishes, including after cancellation.
-            if (loadWorkspace is { } load)
+            if (choose is not null)
             {
-                var (source, reference) = await Task.Run(() => CsvInputSnapshot.ReadAsync(file, async stream =>
+                var year = restoreYear!();
+                Task<RecordedContract?> Choose(IReadOnlyList<RecordedContract> contracts) => choose(contracts, token);
+                Task<(WorkspaceSource? Source, CsvInputReference? Input)> LoadSingle() =>
+                    CsvInputSnapshot.ReadAsync(file, async stream =>
+                    {
+                        var accepted = await WorkspaceSource.LoadAsync(stream, file, expected, year, Choose, token).ConfigureAwait(false);
+                        if (accepted is not null) inspect?.Invoke(accepted, stream, token);
+                        return accepted;
+                    }, expected, token);
+
+                (WorkspaceSource? Source, CsvInputReference? Input) result;
+                if (file.RecordingPaths is { } paths)
                 {
-                    var accepted = await load(stream, file, expected, token).ConfigureAwait(false);
-                    if (accepted is not null) inspect?.Invoke(accepted, stream, token);
-                    return accepted;
-                }, expected, token), token);
+                    CanCancel = true;
+                    Changed?.Invoke();
+                    var progress = new Progress<string>(message =>
+                    {
+                        if (_operation != operation || token.IsCancellationRequested) return;
+                        Status = message;
+                        Changed?.Invoke();
+                    });
+                    result = await Task.Run(() => RecordingSelection.LoadAsync(paths, expected, year, Choose, progress, token, historyCache), token);
+                }
+                else result = await Task.Run(LoadSingle, token);
+                var (source, reference) = result;
                 file.Dispose();
                 if (IsClosed || token.IsCancellationRequested) return;
                 if (source is null) { Status = "Selection canceled."; return; }
@@ -135,12 +155,24 @@ public sealed class CsvViewerSession
         finally
         {
             _operation = null;
+            CanCancel = false;
             if (!IsClosed)
             {
                 IsBusy = false;
                 Changed?.Invoke();
             }
         }
+    }
+
+    internal bool CanCancel { get; private set; }
+
+    internal void CancelImport()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!CanCancel || _operation is not { } operation) return;
+        _ = ObserveCancellationAsync(operation);
+        Status = "Canceling import…";
+        Changed?.Invoke();
     }
 
     public void Close()

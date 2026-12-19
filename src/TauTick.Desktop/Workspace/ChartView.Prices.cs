@@ -100,6 +100,7 @@ internal sealed partial class ChartView
     private string PriceReadout(string? price, ReplayFrame? frame, ReplayPriceHistory? history)
     {
         if (_pickingPrice) return "Click a price on the plot.";
+        if (_document.Source?.IsMultiDay == true) return HistoryHint;
         if (_document.Source?.Day is null) return "Resting liquidity requires a verified MBO recording.";
         if (_document.Selection is null) return "Select a replay range to inspect resting liquidity.";
         if (price is null) return "Resting liquidity";

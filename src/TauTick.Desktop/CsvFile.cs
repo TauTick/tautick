@@ -5,6 +5,15 @@ public sealed class CsvFile(string name, Func<Task<Stream>> openReadAsync, Actio
 {
     private Action? _release = release;
 
+    internal string[]? RecordingPaths { get; private init; }
+
+    internal static CsvFile Recordings(string[] paths) =>
+        new($"{paths.Length} MBO recordings", () => throw new InvalidOperationException("Open each recording separately."))
+        { RecordingPaths = paths };
+
+    internal static CsvFile Local(string path) => new(Path.GetFileName(path),
+        () => Task.FromResult<Stream>(File.OpenRead(path)), localPath: path);
+
     public string Name { get; } = name;
     public string? LocalPath { get; } = localPath;
     public Task<Stream> OpenReadAsync() => openReadAsync();

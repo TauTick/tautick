@@ -6,7 +6,24 @@ namespace TauTick.Desktop;
 /// <summary>Reference to the exact bytes accepted by an import, never embedded market data.</summary>
 public sealed record CsvInputReference(string Path, string Sha256, long Length, string? Symbol = null, uint? InstrumentId = null)
 {
-    internal bool IsValid => !string.IsNullOrWhiteSpace(Path) && System.IO.Path.IsPathFullyQualified(Path) &&
+    // Even a reader that ignores Recordings cannot verify the first path as the entire chart.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CsvInputReference[]? Recordings { get; init; }
+
+    internal static CsvInputReference Selection(CsvInputReference[] recordings)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var file in recordings) hash.AppendData(Convert.FromHexString(file.Sha256));
+        return new(recordings[0].Path, Convert.ToHexStringLower(hash.GetHashAndReset()), recordings.Sum(r => r.Length))
+            { Recordings = recordings };
+    }
+
+    internal bool IsValid => ValidFile && (Recordings is null ||
+        Recordings.Length >= 2 && Symbol is not null && InstrumentId.HasValue &&
+        Recordings.All(r => r is { Recordings: null, ValidFile: true }) && Path == Recordings[0].Path &&
+        MatchesContent(Selection(Recordings)));
+
+    private bool ValidFile => !string.IsNullOrWhiteSpace(Path) && System.IO.Path.IsPathFullyQualified(Path) &&
         Length >= 0 && Sha256 is { Length: 64 } && Sha256.All(Uri.IsHexDigit);
     internal bool MatchesContent(CsvInputReference other) =>
         Length == other.Length && string.Equals(Sha256, other.Sha256, StringComparison.OrdinalIgnoreCase);

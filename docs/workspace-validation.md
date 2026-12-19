@@ -1,3 +1,76 @@
+# Multi-day historical candles
+
+Checked 2026-12-19 for TAU-39 on `1ff77f9` plus working changes.
+See the [workspace walkthrough](workspace.md#browse-several-daily-recordings) and
+[import contract](historical-candle-generation.md#multi-day-workspace-import).
+
+On Windows 11 Pro 10.0.26300, Ryzen 7 2700X, .NET SDK 10.0.302, a disposable
+Release host opened the production chart document and view in a native window.
+Its picker supplied 26 local ESZ6 recordings in reverse order, 8,095,954,798
+compressed bytes covering October 28 through November 26, 2026. A stopwatch
+ran from Open through UI publication and rendering the fitted 1240 × 690 view
+to an Avalonia bitmap. This excludes human picker time and process startup.
+It does not measure compositor presentation.
+
+| Daily cache | Elapsed | Process peak working set through render |
+| --- | ---: | ---: |
+| Empty | 53.51 s | 175 MiB |
+| Verified reopen | 6.84 s | 176 MiB |
+
+Each row is one fresh process with four import workers and cache version 8.
+The reopen left all 26 daily entry timestamps unchanged. OS file caching and
+other workloads were uncontrolled. The earlier [prototype](historical-candle-generation.md#windows-month-prototype)
+used a different timing boundary. The fitted M5 chart showed 6,012 priced
+candles with visible gaps. M1, M5, M30, H1 and H4 agreed on high 7,819.50,
+low 6,898 and volume 42,833,008. This comparison checks consistency across
+timeframes. An independent decode of the whole month was outside this check.
+
+A separate Windows check used a private desktop and the production native
+picker. Automation entered 21 synthetic paths in reverse order in the Windows
+Open dialog. The workspace prompted once and automation chose ESZ3 from two
+contracts. The host verified that the selection contained 21 recordings and
+the M5 view fitted all 6,048 candles. The inspected bitmap showed the two-day
+gap. All five timeframes had volume 18,144.
+
+On Ubuntu 22.04.5 under WSL, SDK 10.0.114, a private Xvfb display and D-Bus
+session ran the Release workspace at 100%. AT-SPI and native input selected
+21 synthetic, two-contract daily files in GTK and chose ESZ3 once. Inspected
+captures showed the fitted M5 chart with the two omitted days blank, individual
+candles after wheel zoom and pan, and the historical-only status. Fit and
+restart restored the full span. H4 showed 126 priced candles. Another restart
+restored H4. Canceling a replacement with two local recordings retained the
+synthetic H4 chart and all 21 saved paths.
+
+Three further replacement attempts exercised file errors in the same Linux
+workspace. The status popup named both recordings with truncated final
+records in a three-file selection. It also named both cached recordings
+with conflicting 2023 and 2033 definitions for ESZ3, ID 7. In a selection
+with one valid file, a broken header and a truncated final record, the popup
+identified both damaged files together. All three attempts kept the H4
+chart and the original saved paths. These interactions used cache version 7.
+On the next restart with version 8 the saved H4 chart reopened with both
+gaps and all 21 paths. The cache contained 21 new entries alongside the 21
+older ones.
+
+A version 8 replacement check used the same 21 valid recordings plus three
+damaged files. The status popup named the blank raw-symbol mapping, broken
+header and truncated final record together. The H4 chart stayed visible
+and the saved workspace retained all 21 original paths.
+
+On restart, a 0.25 tick definition received one nanosecond after the first
+recording began and a 0.50 amendment at the next UTC midnight prevented
+restore. The status popup reported conflicting tick sizes, the chart showed
+no bars and all 21 paths remained saved. After correcting the amendment to
+0.25, the next restart restored ESZ3 at H4 with the two-day gap. All 21
+daily cache timestamps were unchanged.
+
+A separate Release host on the same Linux setup started eight simultaneous
+chart restores from the saved 21-file H4 selection. Each chart waited for
+its first header on a distinct named pipe. The process had four open header
+readers. The other four charts canceled before any pipe supplied data and
+kept all 21 saved paths each. Releasing the four readers restored 126 H4
+candles per chart. Wayland and physical mixed-DPI checks remain open.
+
 # Compact chart toolbar
 
 Checked 2026-12-19 for TAU-38 against `7b3fceb` and the working changes.

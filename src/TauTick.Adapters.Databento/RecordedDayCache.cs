@@ -10,12 +10,16 @@ public sealed record CachedRecording(RecordedDay Day, ulong? LastFileIndexNanose
 {
     public ulong? FirstFileIndexNanoseconds { get; init; }
     public bool AllRecordsIndexed { get; init; }
+    [System.Text.Json.Serialization.JsonRequired]
+    public ulong? FirstSelectedEventNanoseconds { get; init; }
+    [System.Text.Json.Serialization.JsonRequired]
+    public ulong? LastSelectedEventNanoseconds { get; init; }
 }
 
 public sealed class RecordedDayCache(string directory)
 {
-    // Stores the crossing cursor for each boundary to distinguish higher-timeframe corrections.
-    public const int CalculationVersion = 7;
+    // The coverage watermark alone cannot establish the selected contract's lifetime.
+    public const int CalculationVersion = 8;
 
     public async Task<(RecordedDay Day, bool CacheHit)> OpenAsync(Stream input, string? symbol, CancellationToken stop, uint? instrumentId = null)
     {
@@ -24,9 +28,11 @@ public sealed class RecordedDayCache(string directory)
     }
 
     public async Task<(CachedRecording Recording, bool CacheHit)> OpenRecordingAsync(Stream input, string? symbol,
-        CancellationToken stop, uint? instrumentId = null)
+        CancellationToken stop, uint? instrumentId = null, string? expectedRevision = null)
     {
         string revision = await IdentifyAsync(input, stop).ConfigureAwait(false);
+        if (expectedRevision is not null && !string.Equals(expectedRevision, revision, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Recording changed. Select the complete set again to accept the current files.");
         string prefix = Path.Combine(directory, $"v{CalculationVersion}-{revision}-");
         string singleContract = prefix + "single.json";
         string? named = (symbol, instrumentId) switch
@@ -57,11 +63,19 @@ public sealed class RecordedDayCache(string directory)
         }
 
         stop.ThrowIfCancellationRequested();
-        var reader = new DatabentoMboReader(input, symbol, cancellation: stop, instrumentId: instrumentId);
+        // A local file can change between the cache lookup and decoding. Hash the bytes
+        // consumed by the streaming importer before publishing under the lookup revision.
+        using var digest = SHA256.Create();
+        using var verified = new CryptoStream(input, digest, CryptoStreamMode.Read, leaveOpen: true);
+        var reader = new DatabentoMboReader(verified, symbol, cancellation: stop, instrumentId: instrumentId);
         var imported = RecordedDay.Import(reader, reader.DayStartUtc, revision, stop);
+        if (verified.ReadByte() != -1 || Convert.ToHexStringLower(digest.Hash!) != revision)
+            throw new InvalidDataException("Recording changed during import. Open the recording again.");
         var entry = new CachedRecording(imported, reader.LastFileIndexNanoseconds)
         {
             FirstFileIndexNanoseconds = reader.FirstFileIndexNanoseconds,
+            FirstSelectedEventNanoseconds = reader.FirstSelectedEventNanoseconds,
+            LastSelectedEventNanoseconds = reader.LastSelectedEventNanoseconds,
             AllRecordsIndexed = reader.AllRecordsIndexed
         };
         path = reader.HasSingleContract ? singleContract : named!;

@@ -31,6 +31,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
     internal bool HasSingleContract { get; }
     internal ulong? FirstFileIndexNanoseconds { get; private set; }
     internal ulong? LastFileIndexNanoseconds { get; private set; }
+    internal ulong? FirstSelectedEventNanoseconds { get; private set; }
+    internal ulong? LastSelectedEventNanoseconds { get; private set; }
     internal bool AllRecordsIndexed { get; private set; } = true;
     public uint InstrumentId { get; }
     public DateTimeOffset DayStartUtc { get; }
@@ -144,7 +146,14 @@ public sealed class DatabentoMboReader : IOrderBookSource
         if (update.HasGap)
             MarkCoverageGap(update.Position);
         if (!update.Position.IsSnapshot && update.Position.EventNanoseconds != ulong.MaxValue)
-            eventTime = Math.Max(eventTime, update.Position.EventNanoseconds);
+        {
+            // Only selected rows pass here. Other instruments' gap notices affect coverage
+            // but cannot establish contract activity. Unfinished events fail the import.
+            ulong time = update.Position.EventNanoseconds;
+            FirstSelectedEventNanoseconds = Math.Min(FirstSelectedEventNanoseconds ?? time, time);
+            LastSelectedEventNanoseconds = Math.Max(LastSelectedEventNanoseconds ?? time, time);
+            eventTime = Math.Max(eventTime, time);
+        }
         if (!update.EndsEvent)
             return update;
 
@@ -195,6 +204,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
                       from interval in mapping.Intervals
                       where interval.StartDate <= date && date < interval.EndDate
                       select (mapping.RawSymbol, interval.Symbol)).Distinct().ToArray();
+        if (mapped.Any(m => string.IsNullOrWhiteSpace(m.RawSymbol)))
+            throw new InvalidDataException("Invalid mapped raw symbol. Check the recording's contract mappings.");
         return mapped.Select(m => uint.TryParse(m.Symbol, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             ? new RecordedContract(m.RawSymbol, id) : throw new InvalidDataException("Invalid mapped instrument ID.")).ToArray();
     }

@@ -14,6 +14,27 @@ public sealed class ChartRenderingTests
     [AvaloniaTheory]
     [InlineData(1)]
     [InlineData(2)]
+    public void DenseColumnsKeepIntrabarExtremesAndZoomRestoresIndividualCandles(double scale)
+    {
+        var start = ChartFixtures.Start;
+        var data = ChartFixtures.Dataset(Enumerable.Range(0, 10000).Select(i =>
+            new Bar(start.AddMinutes(i), TimeSpan.FromMinutes(1), 100, i == 2 ? 300 : 101,
+                i == 3 ? 5 : 99, 100, 1)).ToArray());
+        var fit = ChartViewport.Fit(data);
+        var layout = ChartLayout.Create(data, fit, new(400, 300), scale)!;
+        Assert.InRange(layout.Candles.Length, 1, (int)Math.Ceiling(layout.Plot.Width * scale) + 1);
+        Assert.Equal(layout.Coordinates.Y(300), layout.Candles[0].HighY);
+        Assert.Equal(layout.Coordinates.Y(5), layout.Candles[0].LowY);
+        var zoom = new ChartViewport(start.Ticks, start.AddMinutes(6).Ticks, fit.Low, fit.High);
+        var detail = ChartLayout.Create(data, zoom, new(400, 300), scale)!;
+        Assert.Equal(6, detail.Candles.Length);
+        Assert.Equal(detail.Coordinates.Y(300), detail.Candles[2].HighY);
+        Assert.Equal(detail.Coordinates.Y(5), detail.Candles[3].LowY);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1)]
+    [InlineData(2)]
     public void FootprintLayoutUsesHysteresisAndShapesOnlyVisibleExactPrices(double scale)
     {
         var start = SyntheticFootprint.StartUtc;

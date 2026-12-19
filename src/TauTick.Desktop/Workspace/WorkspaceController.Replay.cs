@@ -151,7 +151,7 @@ internal sealed partial class WorkspaceController
         if (chart.UnreadableInput is not null) return ChartDocument.InputRecoveryNotice;
         if (chart.Session.InputReference is not { } input || chart.Source is not { } source)
             return "The chart's input could not be verified.";
-        if (source.Day is not { } day) return "A CSV chart cannot replay MBO events.";
+        if (source.Day is not { } day) return source.IsMultiDay ? "Replay requires a single MBO recording." : "A CSV chart cannot replay MBO events.";
         if (SavedReferenceMismatch(input, group.Input) is { } mismatch) return mismatch;
         if (day.InstrumentId != group.Input.InstrumentId || source.Instrument != group.Instrument)
             return "The source instrument or contract differs from the saved group.";

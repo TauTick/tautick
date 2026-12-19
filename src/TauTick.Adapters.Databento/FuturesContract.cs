@@ -39,6 +39,19 @@ public static class FuturesContract
         return true;
     }
 
+    /// <summary>Reject reuse of an abbreviated year code across a possible maturity.
+    /// This does not assign a contract year from the recording dates.</summary>
+    public static bool CrossesPossibleMaturity(string symbol, Instant first, Instant last)
+    {
+        for (int year = first.InUtc().Year; year <= last.InUtc().Year; year++)
+        {
+            if (!TryResolve(symbol, year, out var candidate, out var esOrNq)) continue;
+            var limit = MissingExpirationLimit(candidate.ContractMonth!.Value, esOrNq);
+            if (first < limit && limit <= last) return true;
+        }
+        return false;
+    }
+
     public static Interval RecordingWindow(ulong start, ulong? end, CachedRecording? recording)
     {
         var from = DbnTime.ToInstant(Math.Min(start, recording?.FirstFileIndexNanoseconds ?? start));
@@ -66,44 +79,115 @@ public static class FuturesContract
         if (!outright || inputPath is null) return identity;
         stop.ThrowIfCancellationRequested();
         var definitions = new List<Definition>();
-        bool incomplete = false;
+        bool complete;
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(inputPath))!;
-            foreach (var path in Directory.EnumerateFiles(directory))
-            {
-                if (!path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase) &&
-                    !path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase)) continue;
-                stop.ThrowIfCancellationRequested();
-                int firstMatch = definitions.Count;
-                try
-                {
-                    ReadDefinitions(path, contract, identity.ContractMonth, recording, definitions, stop);
-                }
-                catch (Exception ex) when (ex is DbnDecodeException or ZstdSharp.ZstdException or InvalidDataException
-                    or IOException or UnauthorizedAccessException)
-                {
-                    // A decoded update can contradict a constant tick even if later bytes fail.
-                    // Keep the matches for their own maturity and time without certifying from this file.
-                    incomplete = true;
-                    for (int i = firstMatch; i < definitions.Count; i++)
-                        definitions[i] = definitions[i] with { IncompleteFile = true };
-                }
-            }
+            complete = ReadDirectory(directory, contract, identity.ContractMonth, recording, definitions, stop);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return definitions.Count == 0 ? identity : new(identity.Symbol, identity.Venue, identity.Kind, identity.ContractMonth);
         }
+        var resolved = ResolveDefinitions(identity, definitions, complete, recording, stop);
+        missingYearOnly = resolved.MissingYearOnly;
+        return resolved.Instrument;
+    }
 
-        if (definitions.Count == 0)
+    /// <summary>One read-only set of matching definitions shared by all days in a selection.</summary>
+    public sealed class HistoryDefinitions
+    {
+        private readonly List<Definition> matches = [];
+        private readonly bool complete = true;
+        private readonly InstrumentIdentity product;
+        public RecordedContract Contract { get; }
+
+        public HistoryDefinitions(RecordedContract contract, IEnumerable<string> recordingPaths, CancellationToken stop)
         {
-            missingYearOnly = !incomplete && identity.ContractMonth is null;
-            return identity;
+            Contract = contract;
+            if (!TryResolve(contract.Symbol, null, out product))
+                throw new InvalidDataException($"Expected an outright futures contract for {contract}.");
+            var directories = recordingPaths.Select(p => Path.GetDirectoryName(Path.GetFullPath(p))!).Distinct();
+            foreach (var directory in directories)
+            {
+                stop.ThrowIfCancellationRequested();
+                try
+                {
+                    complete &= ReadDirectory(directory, contract, product.ContractMonth, null, matches, stop);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new InvalidDataException($"Cannot check instrument definitions in {directory}.", ex);
+                }
+            }
         }
+
+        /// <summary>ApplicableTick can rule out a combination even when the instrument
+        /// has no certified tick covering the whole recording.</summary>
+        public (InstrumentIdentity Instrument, decimal? ApplicableTick) Resolve(
+            ulong start, ulong? end, CachedRecording recording, CancellationToken stop)
+        {
+            // A definition beside any selected file is evidence for this contract. Apply
+            // the same receipt cutoff as a single-file lookup, even on a daily cache hit.
+            var window = RecordingWindow(start, end, recording);
+            var definitions = matches.Where(d => d.Received is null || d.Received < window.End).ToArray();
+            var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop);
+            if (ticks.Conflicting)
+                throw new InvalidDataException($"Conflicting tick sizes for {Contract}. Check the local instrument definitions.");
+            if (identity.ContractMonth is not { } month)
+            {
+                if (!missingYearOnly)
+                    throw new InvalidDataException($"Cannot verify one maturity for {Contract}. Check the local instrument definitions.");
+            }
+            else if (recording.FirstSelectedEventNanoseconds is { } first && recording.LastSelectedEventNanoseconds is { } last &&
+                !WithinLifetime(Contract.Symbol, month, definitions, DbnTime.ToInstant(first), DbnTime.ToInstant(last)))
+                throw new InvalidDataException($"Selected activity falls outside the maturity lifetime for {Contract}.");
+            return (identity, ticks.Increment ?? identity.TickSize);
+        }
+    }
+
+    private static bool ReadDirectory(string directory, RecordedContract contract, DateOnly? knownMonth,
+        Interval? recording, List<Definition> definitions, CancellationToken stop)
+    {
+        bool complete = true;
+        foreach (var path in Directory.EnumerateFiles(directory))
+        {
+            stop.ThrowIfCancellationRequested();
+            if (!path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase) &&
+                !path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase)) continue;
+            int firstMatch = definitions.Count;
+            try
+            {
+                ReadDefinitions(path, contract, knownMonth, recording, definitions, stop);
+            }
+            catch (Exception ex) when (ex is DbnDecodeException or ZstdSharp.ZstdException or InvalidDataException
+                or IOException or UnauthorizedAccessException)
+            {
+                // A decoded update can contradict a constant tick even if later bytes fail.
+                // Keep the matches for their own maturity and time without certifying from this file.
+                complete = false;
+                for (int i = firstMatch; i < definitions.Count; i++)
+                    definitions[i] = definitions[i] with { IncompleteFile = true };
+            }
+        }
+        return complete;
+    }
+
+    private readonly record struct TickEvidence(decimal? Increment, bool Conflicting)
+    {
+        public TickEvidence Include(decimal? value) => value is null ? this :
+            new(Increment ?? value, Conflicting || Increment.HasValue && Increment != value);
+    }
+
+    private static (InstrumentIdentity Instrument, bool MissingYearOnly, TickEvidence Ticks) ResolveDefinitions(
+        InstrumentIdentity identity, IReadOnlyList<Definition> definitions, bool complete, Interval? recording, CancellationToken stop)
+    {
+        if (definitions.Count == 0)
+            return (identity, complete && identity.ContractMonth is null, default);
         var maturities = definitions.GroupBy(d => d.Month);
         DateOnly? month = identity.ContractMonth;
         decimal? tick = null;
+        TickEvidence evidence = default;
         if (recording is { } window)
         {
             var candidates = maturities.Select(group => (Month: group.Key, State: DuringRecording(group, window, stop)))
@@ -116,16 +200,20 @@ public static class FuturesContract
             else if (candidates.Length == 0 && !definitions.Any(d => d.Overlaps(window.Start, window.End)))
             {
                 // Only unrelated lifetimes, so the product fallback still applies.
-                missingYearOnly = !incomplete && identity.ContractMonth is null;
-                return identity;
+                return (identity, complete && identity.ContractMonth is null, default);
             }
+            // A malformed candidate can prevent tick certification, but cannot erase
+            // the increments for a month already established by the raw symbol.
+            if (month.HasValue)
+                evidence = candidates.FirstOrDefault(c => c.Month == month).State.Evidence;
         }
         else
         {
             var months = maturities.Select(group => group.Key).ToArray();
             if (months.Length == 1 && definitions.Any(d => !d.IncompleteFile)) month ??= months[0];
         }
-        return new(identity.Symbol, identity.Venue, month.HasValue ? InstrumentKind.DatedContract : identity.Kind, month, tick);
+        return (new(identity.Symbol, identity.Venue, month.HasValue ? InstrumentKind.DatedContract : identity.Kind, month, tick),
+            false, evidence);
     }
 
     private sealed record Definition(Instant? Received, DateOnly? Month, Instant? Activation, Instant? End,
@@ -139,13 +227,35 @@ public static class FuturesContract
         public bool Covers(Instant start, Instant end) => !InvalidLifetime && !(Activation > start || End < end);
     }
 
-    private static (bool Possible, bool IdentifiesMonth, decimal? Tick) DuringRecording(IEnumerable<Definition> maturity, Interval window,
-        CancellationToken stop)
+    private static bool WithinLifetime(string symbol, DateOnly month, IReadOnlyList<Definition> definitions,
+        Instant first, Instant last)
+    {
+        var updates = definitions.Where(d => d.Month == month).GroupBy(d => d.Received).OrderBy(g => g.Key).ToArray();
+        if (updates.Length == 0)
+        {
+            TryResolve(symbol, month.Year, out _, out bool esOrNq);
+            return last < MissingExpirationLimit(month, esOrNq);
+        }
+
+        // The first definition can identify a lifetime even if it arrived too late
+        // to certify the opening tick. Amendments supersede it at their receive time.
+        var until = last + Duration.Epsilon;
+        for (int i = 0; i < updates.Length; i++)
+        {
+            var from = i == 0 ? first : Instant.Max(first, updates[i].Key!.Value);
+            var to = i + 1 == updates.Length ? until : Instant.Min(until, updates[i + 1].Key!.Value);
+            if (from < to && updates[i].Any(d => d.Deleted || !d.Covers(from, to))) return false;
+        }
+        return true;
+    }
+
+    private static (bool Possible, bool IdentifiesMonth, decimal? Tick, TickEvidence Evidence) DuringRecording(
+        IEnumerable<Definition> maturity, Interval window, CancellationToken stop)
     {
         bool possible = false;
         bool identifiesMonth = false;
         bool continuous = true;
-        decimal? tick = null;
+        TickEvidence evidence = default;
         // Walk backwards so each update has an exact exclusive end: the next
         // update for this maturity. Same-time records must agree in any file order.
         var end = window.End;
@@ -160,6 +270,7 @@ public static class FuturesContract
                     {
                         possible = true;
                         identifiesMonth |= !unknown.IncompleteFile;
+                        evidence = evidence.Include(unknown.Tick);
                     }
                     continuous = false;
                 }
@@ -173,13 +284,14 @@ public static class FuturesContract
                 {
                     possible = true;
                     identifiesMonth |= !definition.IncompleteFile;
+                    evidence = evidence.Include(definition.Tick);
                 }
-                tick ??= definition.Tick;
-                continuous &= !definition.IncompleteFile && definition.Tick.HasValue && definition.Tick == tick && definition.Covers(start, end);
+                continuous &= !definition.IncompleteFile && definition.Tick.HasValue && definition.Covers(start, end);
             }
             end = start;
         }
-        return (possible, identifiesMonth, continuous && end == window.Start ? tick : null);
+        bool certified = continuous && !evidence.Conflicting && end == window.Start;
+        return (possible, identifiesMonth, certified ? evidence.Increment : null, evidence);
     }
 
     private static void ReadDefinitions(string path, RecordedContract contract, DateOnly? knownMonth,

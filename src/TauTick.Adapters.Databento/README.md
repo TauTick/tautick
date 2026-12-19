@@ -4,7 +4,9 @@
 file through the managed DBN codec. It resolves the contract from dated symbol
 mappings and translates CME records into ordered updates for recorded-day preparation and book replay. The reader checks each available MBO index timestamp (`ts_recv`) against the file’s UTC day before selecting the instrument. Exchange time (`ts_event`) determines candle membership and replay pacing. A trade received after midnight can retain a previous-day exchange timestamp. [Offline command and event contract](../../docs/replay-workflow.md#offline-replay-command)
 
-On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Version 7 additionally stores the crossing event for each boundary. A v6 entry is rebuilt once to supply higher-timeframe correction semantics. [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
+On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Version 7 added the crossing event for each boundary. Version 8 adds the earliest and latest non-snapshot exchange times from the selected instrument, excluding channel notices from other instruments. The first open rebuilds older entries under a new key. [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
+
+For [multi-day historical charts](../../docs/historical-candle-generation.md#multi-day-workspace-import), each selected file has its own verified revision. On a miss, the cache compares a second SHA-256 over the bytes consumed during decoding with the initial lookup digest before publishing. A saved revision mismatch stops the load before decoding. A possible maturity boundary can rule out combining abbreviated symbols without assigning a full year.
 
 ## Minute CSV
 
@@ -37,6 +39,16 @@ The parameterless reader keeps the recorded symbol and ID when the decade is unr
 The local contract resolver also reports when a short outright has only its year
 missing. Desktop uses this distinction for explicit same-recording replay groups.
 Conflicting applicable maturities and unreadable definition files do not qualify.
+
+For a multi-file selection, `FuturesContract.HistoryDefinitions` collects the
+chosen contract’s matching updates across all selected directories once per
+open or restore. It applies the recording window separately for each day, so
+an update received after that window cannot change the earlier day’s result.
+Same-time updates share precedence regardless of directory or selection order.
+The multi-file importer checks increments for the resolved month even when
+an additional definition has an invalid month. An increment that applies for
+part of a day can conflict with another day’s increment. Only a constant
+increment verified throughout every recording can label the chart.
 
 ### Price increments
 
