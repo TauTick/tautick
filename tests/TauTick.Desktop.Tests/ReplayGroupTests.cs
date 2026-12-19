@@ -17,8 +17,21 @@ public sealed class ReplayGroupTests
     private static readonly DateTimeOffset Start = new(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
     private const ulong Second = 1_000_000_000;
 
-    private static T Control<T>(ChartView view, string id) where T : Control =>
-        view.GetVisualDescendants().OfType<T>().Single(c => AutomationProperties.GetAutomationId(c) == id);
+    private static T Control<T>(ChartView view, string id) where T : Control
+    {
+        var toolbar = WorkspaceTestUi.Toolbar(view);
+        var control = id switch
+        {
+            "CreateReplayGroup" => toolbar.Membership.FindControl<T>("Create"),
+            "LeaveReplayGroup" => toolbar.Membership.FindControl<T>("Leave"),
+            "ReplayMembership" => toolbar.Membership.FindControl<T>("Membership"),
+            "ChartStatus" => toolbar.FindControl<T>("Feedback"),
+            "StepEvent" => toolbar.FindControl<T>("Step"),
+            _ => toolbar.FindControl<T>(id)
+        };
+        Assert.Equal(id, AutomationProperties.GetAutomationId(control!));
+        return control!;
+    }
 
     private static async Task<ReplayOwner> OpenSelectedGroup(ChartDocument chart)
     {
@@ -376,8 +389,8 @@ public sealed class ReplayGroupTests
             var view = new ChartView(chart);
             window.Content = view;
             window.Show();
-            bool ShowsRestoreWarning() => view.GetVisualDescendants().OfType<TextBlock>()
-                .Any(t => t.IsVisible && t.Text?.Contains("retained for recovery", StringComparison.Ordinal) == true);
+            bool ShowsRestoreWarning() => Control<Button>(view, "ChartStatus").IsVisible &&
+                AutomationProperties.GetName(Control<Button>(view, "ChartStatus"))!.Contains("retained for recovery", StringComparison.Ordinal);
             Assert.True(ShowsRestoreWarning());
             var overview = Control<Button>(view, "Overview");
             Assert.True(overview.IsEnabled);
@@ -1197,7 +1210,7 @@ public sealed class ReplayGroupTests
             var selector = Control<ComboBox>(view, "ReplayMembership");
             Assert.Equal(new[] { "Independent", "Replay 1", "Replay 1 (2)" }, selector.Items.Select(item => item!.ToString()));
             Assert.Equal(group.GroupId, member.Replay!.GroupId);
-            Assert.StartsWith(selector.SelectedItem!.ToString()!, view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ReplayRange").Text);
+            Assert.StartsWith(selector.SelectedItem!.ToString()!, Control<TextBlock>(view, "ReplayRange").Text);
             Assert.All(restored.Capture().ReplayGroups!, g => Assert.Equal("Replay 1", g.Name));
         }
         finally { window.Close(); restored.Close(); original.Close(); }
@@ -2428,8 +2441,8 @@ public sealed class ReplayGroupTests
             window.Show();
             var input = Control<TextBox>(view, "SeekUtc");
             var seek = Control<Button>(view, "SeekReplay");
-            bool Shows(string text) => view.GetVisualDescendants().OfType<TextBlock>()
-                .Any(t => t.IsEffectivelyVisible && t.Text == text);
+            bool Shows(string text) => Control<Button>(view, "ChartStatus").IsVisible &&
+                AutomationProperties.GetName(Control<Button>(view, "ChartStatus"))!.Contains(text, StringComparison.Ordinal);
             const string prompt = "Enter a UTC time within the selected interval.";
             input.Text = "";
             seek.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

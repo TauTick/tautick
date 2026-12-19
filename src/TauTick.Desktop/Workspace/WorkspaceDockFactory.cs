@@ -99,8 +99,11 @@ internal sealed class WorkspaceDockFactory : Factory
         // A tab can acquire new presenters after a move. Never retain a parented control on the model.
         DataTemplates =
         {
-            new FuncDataTemplate<EmptyPane>((empty, _) =>
+            // A selector with no selection also presents null inside this Dock.
+            // Only a real empty-pane model may create a widget chooser.
+            new FuncDataTemplate(value => value is EmptyPane, (value, _) =>
             {
+                var empty = (EmptyPane)value!;
                 var chooser = new WidgetChooser();
                 chooser.ChartRequested += () => ChartRequested?.Invoke(empty.Pane);
                 return chooser;

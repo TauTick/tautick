@@ -48,7 +48,37 @@
         <Setter Property="BoxShadow" Value="0 0 0 2 #66397DD4" />
       </Style>
     </ControlTheme>
+    <SolidColorBrush x:Key="TauChartBar">#202F3D</SolidColorBrush>
+    <SolidColorBrush x:Key="TauChartText">#EFF6FC</SolidColorBrush>
+    <SolidColorBrush x:Key="TauChartFocus">#87CBFF</SolidColorBrush>
+    <ControlTheme x:Key="ChartAction" TargetType="Button" BasedOn="{StaticResource TauButton}">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TauChartText}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="2,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Style Selector="^.primary"><Setter Property="Background" Value="#365674" /></Style>
+      <Style Selector="^.linked"><Setter Property="Foreground" Value="{DynamicResource TauChartFocus}" /></Style>
+      <Style Selector="^.pin"><Setter Property="Background" Value="#59452D" /><Setter Property="Foreground" Value="#FFDB91" /></Style>
+      <Style Selector="^.warning"><Setter Property="Background" Value="#734031" /><Setter Property="Foreground" Value="#FFE4C6" /></Style>
+      <Style Selector="^:pointerover"><Setter Property="Background" Value="#446381" /></Style>
+      <Style Selector="^:pressed, ^:flyout-open"><Setter Property="Background" Value="#27547B" /></Style>
+      <Style Selector="^:focus-visible /template/ Border#Chrome">
+        <Setter Property="BorderBrush" Value="{DynamicResource TauChartFocus}" />
+        <Setter Property="BoxShadow" Value="none" />
+      </Style>
+    </ControlTheme>
   </Styles.Resources>
+  <Style Selector="Button.chartAction"><Setter Property="Theme" Value="{DynamicResource ChartAction}" /></Style>
+  <Style Selector="Button.chartMenu">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="MinHeight" Value="28" />
+  </Style>
   <Style Selector="Button.tau"><Setter Property="Theme" Value="{DynamicResource TauButton}" /></Style>
   <Style Selector="Button.tauCompact">
     <Setter Property="MinHeight" Value="28" />

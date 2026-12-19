@@ -4,15 +4,18 @@
   <StackPanel Spacing="12" Margin="16">
     <TextBlock Text="Toolbar and content tabs" Classes="tauHeading" />
     <TextBlock Text="SYNTHETIC · invented minute bars, including a gap and known zero volume" TextWrapping="Wrap" />
-    <ui:ChartToolbar x:Name="Toolbar" ShowContractYear="False" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
-    <ui:ReplayGroupControl x:Name="ReplayGroups" />
-    <ui:ReplayPriceControl x:Name="ReplayPrices" />
-    <Grid ColumnDefinitions="*,Auto,*" Height="300">
-      <chart:BarChart x:Name="PreviewChart" Height="300" Focusable="True" AutomationProperties.AutomationId="BarChart" />
+    <Grid ColumnDefinitions="*,Auto,*" Height="332">
+      <Grid x:Name="LeftPane" RowDefinitions="Auto,*">
+        <ui:ChartToolbar x:Name="Toolbar" ShowContractYear="False" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+        <chart:BarChart x:Name="PreviewChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="BarChart" />
+      </Grid>
       <ui:WidgetChooser x:Name="LeftChooser" />
       <Border x:Name="Divider" Grid.Column="1" Width="2" Background="{DynamicResource TauBorder}" />
       <ui:WidgetChooser x:Name="RightChooser" Grid.Column="2" />
-      <chart:BarChart x:Name="RightChart" Grid.Column="2" Focusable="True" AutomationProperties.AutomationId="RightChart" />
+      <Grid x:Name="RightPane" Grid.Column="2" RowDefinitions="Auto,*">
+        <ui:ChartToolbar x:Name="OtherToolbar" ShowContractYear="False" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+        <chart:BarChart x:Name="RightChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="RightChart" />
+      </Grid>
     </Grid>
     <TextBlock Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult" />
   </StackPanel>

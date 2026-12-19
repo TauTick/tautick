@@ -22,7 +22,8 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
 
 1. On the empty chart choose **Open Databento file…**, then a local daily GLBX.MDP3 MBO recording or a supported OHLCV-1m CSV. Choose a contract if the file contains several. The [sample-data guide](sample-data/README.md) describes available inputs. Drag the price labels up to stretch the candles or down to compress them. Drag the time labels right to increase spacing or left to reduce it. Drag a candle diagonally to bring it into view. Wheel or Ctrl+wheel zooms around the pointed time. Hover to inspect UTC/OHLCV. Double-click the price labels to fit prices at the current time zoom, or choose **Fit** to restore both axes. [Chart gesture details](chart-control.md#navigation-and-candle-inspection)
    **Ctrl+O**, **Ctrl+0** and **Ctrl+I** target the focused chart's picker, Fit and
-   indicator manager. Indicators use the [existing study capabilities](indicators.md).
+   indicator manager, including from that chart's open toolbar popups. Indicators
+   use the [existing study capabilities](indicators.md).
 2. Choose **+ → New Tab** beside the last content tab. The new tab opens with
    two equal panes. In the left pane choose **Choose a widget → Chart**. The
    right chooser stays available. Return to the original tab to recover the
@@ -53,7 +54,7 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    the focused pane to the right if all panes are occupied. The new chart
    takes half of that pane's share. Other panes keep their proportions.
    **Menu → Add chart** groups another chart with the focused chart. A group
-   shows a chart selector only when it has multiple charts. Use **Chart ▾ →
+   shows a chart selector only when it has multiple charts. Use **… →
    Split right / Split below** or Dock's chart targets to rearrange charts.
    Moving the content tab transfers the whole layout, including empty panes.
 6. Drag empty header space to move the native window; double-click that space to
@@ -73,6 +74,29 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    layout: that chart explains the unavailable/changed input without silently
    accepting replacement bytes. Restore the original input or use **Open Databento file…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
+
+## Chart toolbar
+
+Each chart has one 32 DIP row. Open the **symbol** to check the instrument ID,
+contract resolution, source, UTC coverage and candle counts or to replace the
+file. Open the **timeframe** to change it in Overview. Minute CSV stays at M5.
+The **replay target** shows Independent (Solo or S in small panes) or the
+linked group (G1, G2, … in workspace order). Open it to see the full name.
+Play and Pause share a position, including in a split pane. Press Enter on
+Play and press it again once playback starts to pause. Moving focus during
+preparation leaves it where you moved it.
+
+Use **…** for file actions, splitting, closing and any controls that no longer
+fit, including Fit, Indicators, Step event, Stop and Overview. The status
+button (sometimes **!**) opens full preparation, coverage, footprint and error
+messages, with file and saved replay recovery actions when available. For
+minute CSV, incomplete coverage includes partial candles and gaps between
+complete candles. If a saved recording cannot reopen, status keeps its
+filename available even after you cancel a replacement. Tab to a button and
+press Space or Enter to open it. Escape returns focus to the button. When the
+last status message clears, the popup closes automatically. If focus was still
+inside it, focus moves to **…** on the same chart. Tooltips and accessible names
+expand compact labels. [Layout checks](workspace-validation.md#compact-chart-toolbar)
 
 ## Save and load workspaces
 
@@ -101,26 +125,26 @@ named snapshots unchanged.
 
 Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol year or a matching local instrument definition supplies the contract month. Short symbols can open with an unresolved decade. The overview and MBO replay share the selected contract’s tick. At close zoom, ES and NQ outrights with a quarter-point tick show quarter-point price labels. See the [adapter’s tick sources](../src/TauTick.Adapters.Databento/README.md#price-increments). In Overview, choose **M1**, **M5**, **M30**, **H1** or **H4** in the **Timeframe** selector. M5 is the default. Changing timeframe fits the intervals spanned by the recording. It keeps both UTC endpoints of a completed selection and cancels an unfinished range pick. The selector becomes available again on return to Overview. MBO file bounds use Databento’s receive-time index. When metadata omits the exclusive end, the summary labels the latest receive timestamp across all contracts as **Last indexed record**. The chart includes the selected timeframe’s interval containing that record in its fit. Tooltips report trade coverage for the selected instrument. Candle membership uses exchange time, so a trade received just after midnight can belong to the previous exchange date. A CSV chart fits from the earliest supplied minute across all contracts through the M5 interval containing the last minute. Its candles aggregate only the selected contract’s minute bars on their source timestamp convention. Missing minutes leave partial coverage, and a completely missing M5 interval leaves a gap. Event replay requires MBO input.
 
-1. Open a daily recording and use **Select range**. Click the first and last priced candles in the selected timeframe. The highlight covers both, and the UTC readout shows the exclusive right edge. On M5, clicking 16:50 and 16:55 selects [16:50, 17:00). Choose **Play** after the first click for a single candle.
-2. Use **Adjust start** or **Adjust end** and click the replacement candle. Drag to pan, use the wheel to zoom or choose **Fit**. The selected UTC times stay anchored to the recording. While replay advances, manually positioned prices stay fixed. Switch to a second chart, adjust its view and return to the first to recover its own time and price ranges.
-3. **Play** copies the recording to a private temporary file on a worker and verifies its SHA-256 against the selected revision. The worker prepares the opening book and replays from that copy, so editing the original during playback keeps the active run on the verified revision. A new run verifies the file again. The chart keeps the Overview while the first replay frame is being prepared. The preparation message uses a reserved line to avoid shrinking the plot. If preparation fails, the chart keeps the Overview, displays the reason and re-enables the Timeframe selector. The clock starts after warmup, follows exchange time at 1× and displays New York local time with EST or EDT. An event between two 100 ns playback ticks becomes eligible on the later tick. The cursor and quotes identify the last complete event. The plotted OHLCV and studies use trades published through that cursor, including corrections to preceding candles. Hover over an interval to inspect its coverage and closed state at that cursor. A fully covered quiet interval shows zero volume. Partial or missing coverage with no prints shows unknown volume.
+1. Open a daily recording and use **Select range** (or **[ ]**). If a range already exists, open the interval or clock and choose **Select range** there. Click the first and last priced candles in the selected timeframe. The highlight covers both, and the UTC readout shows the exclusive right edge. On M5, clicking 16:50 and 16:55 selects [16:50, 17:00). Choose **Play** after the first click for a single candle.
+2. Open the interval for both UTC dates and its exclusive end. Use **Adjust start** or **Adjust end** and click the replacement candle. Drag to pan, use the wheel to zoom or choose **Fit**. The selected UTC times stay anchored to the recording. While replay advances, manually positioned prices stay fixed. Switch to a second chart, adjust its view and return to the first to recover its own time and price ranges.
+3. **Play** copies the recording to a private temporary file on a worker and verifies its SHA-256 against the selected revision. The worker prepares the opening book and replays from that copy, so editing the original during playback keeps the active run on the verified revision. A new run verifies the file again. The chart keeps the Overview while the first replay frame is being prepared. The toolbar shows preparation while the plot stays in place. If preparation fails, the chart keeps the Overview, displays the reason and re-enables the Timeframe selector. The clock starts after warmup, follows exchange time at 1× and displays New York local time with EST or EDT. An event between two 100 ns playback ticks becomes eligible on the later tick. Open the clock for state, completed record, book availability, best quotes and **Seek UTC**. In small panes the clock appears as an icon. The plotted OHLCV and studies use trades published through that cursor, including corrections to preceding candles. Hover over an interval to inspect its coverage and closed state at that cursor. A fully covered quiet interval shows zero volume. Partial or missing coverage with no prints shows unknown volume.
 4. **Pause** holds the clock, book and candles. **Play** resumes. The exclusive end holds the last eligible event. **Stop** restores the prepared opening frame. **Overview** returns to the historical chart with the range available. Independent charts have their own transport; replay group controls target the named group.
 
 Zoom around a bar with the wheel or stretch the time axis. When the columns fit and the price rows have enough vertical space, the candle narrows and its Bid × Ask quantities appear. Stretch the right price axis if rows are crowded. Sellers are on the left, buyers on the right, and `?` marks unknown aggressor volume. Hover a row for its exact price, quantities, UTC bar time and coverage. Zooming out returns to candles. Your first close view of a recording in Overview prepares historical detail in the background. If you zoom in during replay preparation, a new footprint request waits for the first replay frame. During replay, a close view uses the current completed event. [Chart zoom and layout](chart-control.md#bid--ask-footprints)
 
 ### Inspect resting liquidity
 
-With a daily MBO range selected, choose **Pick on chart** and click the desired price on the candle or footprint plot. The dashed amber line follows that price as you pan and zoom. Picking snaps to the instrument tick when it is known. You can also type a signed price in **Exact price** and press Enter or **Pin price**. Exact entry supports up to nine decimal places. **Clear** removes this chart's pin. Minute CSV has no resting-depth evidence.
+With a daily MBO range selected, open the **Inspect price** pin, choose **Pick on chart** and click the desired price on the candle or footprint plot. The dashed amber line follows that price as you pan and zoom. Picking snaps to the instrument tick when it is known. You can also type a signed price in **Exact price** and press Enter or **Pin price**. Exact entry supports up to nine decimal places. **Clear** removes this chart's pin. Minute CSV has no resting-depth evidence.
 
 Play or step to see the bid and offer at the displayed event. The opening book seeds both quantities. An empty level in a valid book reads zero. A gap or missing initialization displays **unavailable** until the book recovers. You can change the pin during Play. Transport stays available while a background reader prepares its history from the same verified recording.
 
-Open **Inspect price history** to see completed events in closing-record order. Each row gives the closing record's exchange UTC to nanosecond precision, bid and offer before and after the event, and total reported executions at the pin. A snapshot can have an unavailable exchange timestamp. A numerical delta appears only when both quantities are known. A decrease records a change in resting size. The separate execution total sums the published trades at the price, including multiple trades in one event.
+The pin shows the price and, where space permits, resting bid (**B**) and offer (**O**). A dash means unavailable. Open the pin for full values, then **Inspect price history** to see completed events in closing-record order. Each row gives the closing record's exchange UTC to nanosecond precision, bid and offer before and after the event, and total reported executions at the pin. A snapshot can have an unavailable exchange timestamp. A numerical delta appears only when both quantities are known. A decrease records a change in resting size. The separate execution total sums the published trades at the price, including multiple trades in one event.
 
 The history keeps the newest 100 qualifying events since the range opened and shows how many older rows were omitted. Select a row to pause at its exact closing record. **Step event** advances to the next completed event, including another event at the same timestamp. Linked charts follow together and keep their own pin, timeframe and viewport. Saving preserves each pin and the verified replay position. Reopening rebuilds the history through that position. [Fixture and native checks](workspace-validation.md#selected-price-history)
 
 ## Replay groups
 
-Configure each MBO chart's instrument and timeframe independently. In **Replay**, choose
+Configure each MBO chart's instrument and timeframe independently. Open the **replay target** beside the timeframe. Choose
 **Create group** on an accepted chart, or select an existing group by name. Creation
 pauses an active replay without resetting its position. A join adopts the group's exact
 UTC selection and completed-event boundary; it never changes the chart's instrument.

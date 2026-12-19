@@ -155,7 +155,7 @@ public sealed class IndicatorTests
         finally { window.Close(); }
     }
     [AvaloniaFact]
-    public async Task LegendClickSurvivesStudyRecalculationBetweenPressAndRelease()
+    public async Task IndicatorsButtonSurvivesStudyRecalculationBetweenPressAndRelease()
     {
         var document = new ChartDocument(Guid.NewGuid(), picker: new Picker());
         var view = new ChartView(document);
@@ -167,15 +167,17 @@ public sealed class IndicatorTests
             var study = document.Studies.Add(VwapDefinition.Id);
             await document.Studies.Pending;
             window.UpdateLayout();
-            var button = view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Hide"));
+            var button = WorkspaceTestUi.Toolbar(view).FindControl<Button>("OpenIndicators")!;
+            var bounds = view.Chart.Bounds;
             var center = button.TranslatePoint(new(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
             window.MouseDown(center, MouseButton.Left);
             await document.Session.OpenAsync();
             await document.Studies.Pending;
             window.UpdateLayout();
             window.MouseUp(center, MouseButton.Left);
-            Assert.False(study.Saved.Descriptor.Visible);
-            Assert.Equal("Show", button.Content);
+            var manager = Assert.Single(window.OwnedWindows.OfType<IndicatorManager>());
+            Assert.Contains(study, Find<ListBox>(manager, "AddedIndicators").Items.Cast<StudyInstance>());
+            Assert.Equal(bounds, view.Chart.Bounds);
         }
         finally { window.Close(); document.Close(); }
     }

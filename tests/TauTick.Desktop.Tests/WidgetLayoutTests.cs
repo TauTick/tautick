@@ -22,9 +22,8 @@ public sealed partial class WorkspaceTests
 
     private static void ChartCommand(BarChart chart, string label)
     {
-        var menu = chart.FindAncestorOfType<ChartView>()!.GetVisualDescendants().OfType<Menu>().Single();
-        menu.Items.OfType<MenuItem>().Single().Items.OfType<MenuItem>().Single(i => Equals(i.Header, label))
-            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var toolbar = WorkspaceTestUi.Toolbar(chart.FindAncestorOfType<ChartView>()!);
+        toolbar.FindControl<Button>(label)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     private static void CheckIndicators(MainWindow host, Guid expected)
@@ -62,7 +61,7 @@ public sealed partial class WorkspaceTests
         try
         {
             var (left, right) = await GroupAndSplit(host);
-            ChartCommand(right.LatestChart, "Close chart");
+            ChartCommand(right.LatestChart, "CloseChart");
             await Panes<WidgetChooser>(host, 1);
             Assert.True(right.IsClosed);
             Assert.Same(left.LatestChart, Assert.Single(await Panes<BarChart>(host, 1)));
@@ -149,7 +148,7 @@ public sealed partial class WorkspaceTests
             {
                 InvokeItem(host.GetVisualDescendants().OfType<WindowHeader>().Single(), "AddChart");
                 await Panes<DocumentTabStrip>(host, 1);
-                ChartCommand(Assert.Single(await Panes<BarChart>(host, 1)), "Split below");
+                ChartCommand(Assert.Single(await Panes<BarChart>(host, 1)), "SplitBelow");
             }
             else InvokeItem(tabs, "NewChart");
             var charts = await Panes<BarChart>(host, 2);
@@ -197,6 +196,54 @@ public sealed partial class WorkspaceTests
         }
         Assert.Fail($"Expected {count} visible {typeof(T).Name}, found {items.Length}.");
         return items;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1200, 800)]
+    [InlineData(560, 632)]
+    [InlineData(560, 380)]
+    public async Task OneToolbarPerPaneKeepsChartTopAcrossASplitAndDividerMove(int width, int height)
+    {
+        var host = new MainWindow(picker: new TextPicker(Csv)) { Width = width, Height = height };
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            await owner.InitialChart.Session.OpenAsync();
+            var tabs = host.GetVisualDescendants().OfType<ContentTabBar>().Single();
+            var top = tabs.TranslatePoint(default, host)!.Value.Y;
+            async Task Check(int count)
+            {
+                foreach (var chart in await Panes<BarChart>(host, count))
+                {
+                    var bar = WorkspaceTestUi.Toolbar(chart.FindAncestorOfType<ChartView>()!);
+                    Assert.Equal(32, bar.Bounds.Height);
+                    Assert.InRange(chart.TranslatePoint(default, host)!.Value.Y - top, 70, 72);
+                    Assert.Equal(chart.Bounds.Width, bar.Bounds.Width);
+                    Assert.True(chart.Bounds.Height > 300);
+                }
+            }
+            await Check(1);
+            var menu = WorkspaceTestUi.Toolbar(host);
+            Assert.False(menu.FindControl<ComboBox>("Timeframe")!.IsEnabled);
+            Assert.Equal("M5", menu.FindControl<Button>("Interval")!.Content);
+            Assert.True(menu.FindControl<Button>("Feedback")!.IsVisible);
+            Assert.False(menu.FindControl<Button>("SelectRange")!.IsVisible);
+            Assert.DoesNotContain(host.GetVisualDescendants().OfType<DockControl>().Single().DataTemplates,
+                t => t.Match(null));
+            InvokeItem(tabs, "NewChart");
+            await Check(2);
+            var divider = Assert.Single(await Panes<ProportionalStackPanelSplitter>(host, 1));
+            var point = divider.TranslatePoint(new(divider.Bounds.Width / 2, divider.Bounds.Height / 2), host)!.Value;
+            var before = owner.InitialChart.LatestChart.Bounds.Width;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseMove(point + new Point(50, 0));
+            host.MouseUp(point + new Point(50, 0), MouseButton.Left);
+            await Check(2);
+            Assert.True(owner.InitialChart.LatestChart.Bounds.Width > before);
+        }
+        finally { owner.Close(); }
     }
 
     [AvaloniaFact]

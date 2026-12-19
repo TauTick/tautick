@@ -1,3 +1,38 @@
+# Compact chart toolbar
+
+Recorded 2026-12-19 for TAU-38, Debug on `7b3fceb` plus working changes,
+Avalonia 12.1.5. The native [toolbar scene](README.md) exercised the shared
+AXAML before Desktop integration on Windows 11 Pro at 100% and Ubuntu 22.04.5
+under WSL/X11 at 100% and 200%. Windows used UI Automation with native input.
+Linux used a private Xvfb display, Openbox, D-Bus, temporary profile, AT-SPI
+and XTEST. See [Desktop measurements](../../docs/workspace-validation.md#compact-chart-toolbar)
+for the environment and scale limits.
+
+At 1040 and 560 DIP the invented SYN chart showed one dark 32 DIP toolbar.
+The compact split kept Play/Pause, the pin and pane menu in the first pane,
+and a shortened symbol, timeframe, target and Select range in the other.
+Hovering the second symbol exposed its full name. The runs exercised Play
+and Pause, group and pin popups, history, width changes, split and Reset.
+Linux at 200% also exercised keyboard entry in the UTC seek field.
+
+Changing the shared color, introducing invalid AXAML and correcting it showed
+an edit, visible error and recovery in the same process on each system.
+Inspected local captures include `wgedit`, `wgerr`, `wgrecover` (PID 33260),
+`lgedit2`, `lgerror2`, `lgrecover2` (PID 151591), `lgprice`, `gwfinal` and
+`g2final`. A later Windows test host sent a simulated 192 DPI change to the
+gallery window at compact width and exercised Play/Pause (`wg2`). Physical
+Windows 200% and scaled popup behavior remain open. No fixtures or captures
+were added to the repository.
+
+The TAU-38 keyboard recheck at 100% used the compact toolbar on both
+systems. Tab reached Play, Enter started playback and Space opened the
+read-only timeframe. Escape and Tab returned to transport for a keyboard
+pause. Inspected `gtime`, `gpause`, `wgtime` and `wgpause`. The Linux
+200% run repeated the keyboard sequence (`g2time`). On Linux at 100%,
+changing Fit to All, adding an invalid button property, correcting it and
+resetting the scene restored the original toolbar in PID 176053
+(`gedit2`, `gerror`, `grecovered2`).
+
 # Content tabs and widget chooser
 
 Recorded 2026-12-13 for TAU-37 on base `45384688` plus the working changes.

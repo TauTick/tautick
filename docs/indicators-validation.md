@@ -100,12 +100,25 @@ Headless regressions exercise independent and grouped replay, including a late
 correction, an anchored peer, Stop and a change of price convention. The calculation
 tests compare incremental and full results and check which bar indices are read.
 
+## Compact toolbar and study status
+
+The 2026-12-19 TAU-38 runs on `7b3fceb` plus working changes used the
+[workspace validation setup](workspace-validation.md#compact-chart-toolbar).
+Adding two VWAP instances through the native host left the chart top at 72 DIP.
+Linked Step preserved both instances on M1 and none on M5. At Linux 200%,
+restart restored both and Ctrl+I exposed two WaitingForData statuses at
+record 5. At 100%, opening Indicators from each Linux pane produced distinct
+chart-owned windows. The Windows 100% and simulated 200% checks exercised
+linked transport with both studies attached. On Windows at 100%, Ctrl+I
+opened separate managers for the restored panes with two WaitingForData
+entries on M1 and none on M5. These checks cover chart space
+and targeting. The earlier calculation evidence retains its original scope.
+
 ## Outstanding acceptance
 
 Current ATAS X installed-build interaction comparison, especially Apply semantics,
 remains unverified; see [reference evidence](indicators-reference.md). Windows
-native manager/focus/detach/DPI validation and physical mixed-DPI/multiple monitors
-remain unverified. The full native in-flight cancellation/replacement/close matrix
+manager edits across detach and physical mixed-DPI transfers remain unverified. The full native in-flight cancellation/replacement/close matrix
 has not been exercised; automated lifecycle tests cover stale publication and
 disposal, while the native runs cover completed replacement and normal close.
 No latency, presented-frame performance or complete cross-platform acceptance is

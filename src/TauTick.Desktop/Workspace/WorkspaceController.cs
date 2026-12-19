@@ -191,7 +191,7 @@ internal sealed partial class WorkspaceController : IChartHost
     private void AddDocument(ContentTab tab, ChartDocument document)
     {
         var label = $"Chart {tab.Charts.Count + 1}";
-        var view = tab.Factory.View(document.Id, label, () => new ChartView(document, () => ChartMenu(tab, document)));
+        var view = tab.Factory.View(document.Id, label, () => new ChartView(document, toolbar => ChartMenu(toolbar, tab, document)));
         document.Workspace = this;
         document.IsWorkspaceHosted = true;
         document.WindowOwner = () => _windows.FirstOrDefault(w => w.Tabs.Contains(tab))?.Host;
@@ -416,20 +416,11 @@ internal sealed partial class WorkspaceController : IChartHost
         SetActive(null);
     }
 
-    private Menu ChartMenu(ContentTab tab, ChartDocument document)
+    private void ChartMenu(UI.ChartToolbar toolbar, ContentTab tab, ChartDocument document)
     {
-        var menu = new MenuItem { Header = "Chart ▾", Padding = new(8, 4), Height = 28 };
-        menu.Items.Add(Item("Split right", () => SplitChart(tab, document.Id, false)));
-        menu.Items.Add(Item("Split below", () => SplitChart(tab, document.Id, true)));
-        menu.Items.Add(Item("Close chart", () => CloseChart(tab, document.Id)));
-        return new Menu { Items = { menu } };
-    }
-
-    internal static MenuItem Item(string label, Action action)
-    {
-        var item = new MenuItem { Header = label };
-        item.Click += (_, _) => action();
-        return item;
+        toolbar.SplitRightRequested += () => SplitChart(tab, document.Id, false);
+        toolbar.SplitBelowRequested += () => SplitChart(tab, document.Id, true);
+        toolbar.CloseRequested += () => CloseChart(tab, document.Id);
     }
 
     private void VerifyWindow(WorkspaceWindow window) { VerifyOpen(); if (!_windows.Contains(window)) throw new InvalidOperationException("Unknown workspace window."); }

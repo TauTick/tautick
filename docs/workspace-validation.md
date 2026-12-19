@@ -1,3 +1,148 @@
+# Compact chart toolbar
+
+Checked 2026-12-19 for TAU-38 against `7b3fceb` and the working changes.
+See the [toolbar guide](workspace.md#chart-toolbar), [gallery record](../samples/TauTick.UI.Gallery/VALIDATION.md#compact-chart-toolbar)
+and [study checks](indicators-validation.md#compact-toolbar-and-study-status).
+
+## Native measurements
+
+A disposable Debug host ran the production MainWindow, Dock controls, chart,
+replay and workspace store with a private layout. It supplied client sizes and
+repeatable starting states, including the selected recording, timeframes,
+studies and exact record positions. It logged the difference between the top
+of ContentTabs and BarChart in the same window's logical coordinates, plus
+chart bounds, selection, cursor, viewport and pin. The measurements include
+the 39 DIP header, one DIP Dock border and 32 DIP toolbar. A real grouped
+selector measured 24 DIP, with two more DIP of Dock borders. Its chart started
+at 98 DIP and a single-chart sibling stayed at 72.
+
+The input was a local copy of [the invented recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst),
+ESZ2023 ID 7, 2023-11-14. For the before/after comparison use M5, pick the
+12:00 UTC candle and pin 99 at completed record 5. All distances are DIP.
+
+| Linux X11 at 100%, client | Overview before | First click before | Pinned before | All three after | Chart area after |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1200 × 800 | 227 | 281 | 327 | 72 | 1198 × 727 |
+| 560 × 632 | 287 | 356 | 387 | 72 | 558 × 559 |
+| 560 × 380 | — | — | 379 | 72 | 558 × 307 |
+
+At the shortest size the baseline pinned chart had zero height. Dashes mark
+unmeasured baseline states. Native runs used Avalonia and Dock 12.1.5. Windows
+11 Pro used .NET SDK 10.0.302, PID-scoped UI Automation, native mouse input
+and SendKeys. Ubuntu 22.04.5 under WSL used SDK 10.0.114, an isolated 2800 × 1900
+Xvfb display, Openbox, D-Bus session and temporary profile. AT-SPI located
+ordinary controls and XTEST supplied pointer and keyboard input.
+
+| Native run | Actual single and split clients (DIP) | Two chart widths after dragging at 560 | Top of each ungrouped chart |
+| --- | --- | --- | --- |
+| Linux 100% | 1200 × 800, 560 × 632, 560 × 380 | 320 + 232 | 72 |
+| Linux 200% | 1200 × 800, 560 × 632, 560 × 380 | 319 + 233 | 72 |
+| Windows 100% | 1200 × 800, 560 × 632, 560 × 387 | 323 + 229 | 72 |
+| Windows simulated 200% | 1200 × 603, 560 × 603, 560 × 381 | 320 + 232 | 72 |
+
+Equal splits at width 560 gave 276 DIP per chart. Windows constrained some
+heights when requesting 800, 632 and 380. The available Windows displays ran
+at 96 DPI. A test-only WM_DPICHANGED at 192 DPI on the owned native window
+gave RenderScaling 2, a 64-pixel toolbar and a 144-pixel offset. Popup windows
+could still use the monitor scale. Physical 200% Windows, exact missing Windows
+client heights, mixed-DPI transfers, Wayland and GPU performance are unverified.
+Linux 200% used the Avalonia scale override on X11.
+
+## Input and inspected captures
+
+The following are representative checks across the runs. The capture names
+refer to inspected local PNGs kept outside Git. The full interaction sequence
+was not repeated at every size and scale.
+
+- Linux 100% captures `latestOverview`, `latestFirst`, `latestPin` and
+  `latestError` showed the same 558 × 307 chart at 560 × 380. Play worked
+  after one click. Adjust start moved the left endpoint to 11:55 and Adjust
+  end changed the exclusive end to 12:00. Changing the disposable file made
+  verification fail with the original candles still visible. The status
+  popup offered the full reason and file action. Restoring the bytes and
+  retrying Play worked at Linux 200% (`lfail`, `lpause`).
+- At M1 [12:00, 12:01) UTC the Linux pin and Step checks at 99 showed 12 bid
+  and zero offered at record 5, then zero on both sides at 6 with identical
+  exchange timestamps. At 25 both were unavailable. Invalid seek text exposed
+  the error, and 12:00:55Z reached 30. The open history showed distinct rows.
+  Selecting 5 again paused at that exact event. With the pointer picker at 200%
+  the new pin snapped to 98.25. Clear and exact entry worked as well.
+  With the history open during playback at 200%, both charts advanced
+  from 25 to 30. Selecting 5 paused both. Step from the peer's menu took
+  both to 6. Inspected `badseek`, `seek`, `history30`, `pickhistory2`,
+  `liveRows` and `read25`.
+  The baseline `baseleak` showed the widget chooser in a blank selection.
+  Restricting Dock's empty-pane template to actual empty models eliminated
+  that match. New Tab still offered both genuine choosers.
+- A linked M1 pane kept its pin and two VWAP instances. Its M5 peer stayed
+  unpinned. Step through the right pane's overflow advanced both to 22.
+  Escape from that menu left the selection, cursor and view unchanged.
+  Linux 200% restart restored the moved 319 + 233 split, both charts paused
+  at 5, the two studies and the original pin. Inspected `ls2` and `lmenu2`.
+  Opening synthetic ESZ5 minute CSV through the native picker in a grouped
+  pane gave fixed M5, two partial candles, unresolved year and the explanation
+  of unavailable MBO features (`csv`, `csvinfo`).
+- Linux 100% used Ctrl+O, Ctrl+I and Ctrl+0 in the split, including after
+  tab switching and detach. File prompts were canceled. Indicator windows
+  identified the chart. At 200%, zooming both charts and pressing Ctrl+0
+  in each restored only the focused viewport. Pointer input also reordered
+  tabs, moved the window by its header and maximized and restored it.
+- Windows inspected `whistory`, `wm1`, `wlatest`, `wlatestLinked`, `w2range`,
+  `w2seek` and `wlatest2`. Native actions included a two-candle M5 replay
+  [11:55, 12:05), pinned history, linked Step from 5 to 6, Play and Pause.
+  A second check after correcting a horizontal shift found Play and Pause
+  at the same UI Automation bounds, including in the right split at scale 2.
+  On restart at 100%, the 320 + 232 split and record 9 were intact.
+  Ctrl+I showed the two VWAP instances in the M1 manager and none on M5.
+  Ctrl+O raised the grouped replacement prompt in both panes. Cancel kept
+  the linked charts intact (`winrestored`).
+- At an extreme 145 DIP pane width on Linux, Play and Pause still shared a
+  position. The compact toolbar scales down below 180 DIP. The symbol reduced
+  to its first character with the full name on the button. The chart's existing
+  request to enlarge the plot was itself cut short at this size. Dragging back
+  to 277 DIP showed the full symbol and pin price (`tiny2`, `latest2`).
+
+### Keyboard and recovery recheck
+
+The TAU-38 follow-up used the same Debug host and recording. A synthetic
+ESZ5 CSV supplied every minute from 09:30 through 09:34 and 09:40 through
+09:44 UTC on 2025-09-22. The two complete M5 candles left the middle slot
+empty and the toolbar warned of incomplete coverage. On Linux and Windows
+at 100%, keyboard checks opened and dismissed the read-only timeframe,
+target and status popups. On Linux, Ctrl+O from the missing recording's
+status opened the native picker. After canceling, the status still named
+`absent.mbo.dbn.zst` and offered a replacement. Inspected `lmissing`,
+`lback`, `ltimeEnter`, `ltarget`, `lstatusAgain`, `wtime`, `wtarget` and `wstatus`.
+
+In the split, Enter started the M1 interval at 12:00 UTC and a second Enter
+paused at record 6 on both systems at 100%. Ctrl+I from a popup in each
+pane opened managers with distinct chart IDs. On Linux, Ctrl+0 from price
+inspection and the other instrument popup restored only the corresponding
+zoomed viewport. Ctrl+O from price inspection opened the picker. Linux at
+200% and Windows at simulated 200% resumed and paused at record 9. Both
+charts stayed 72 DIP below the tabs. Inspected `lplay`, `lpause`, `lfit`,
+`l2status`, `l2paused`, `wplay`, `wpause` and `w2pause`. Headless tests
+cover the complete shortcut matrix and moving focus during preparation.
+
+On Linux X11 at 100%, a disposable Debug host delayed a synthetic ESZ5 CSV
+read until Enter opened Chart status. The production reader loaded 120
+minutes from 09:30 UTC on 2025-09-22. With all 24 M5 candles present, the
+popup closed and Enter opened the same chart's **…** menu. Omitting
+09:35–09:39 kept the popup open with **Incomplete coverage** until Escape.
+The compact gallery repeated the focus handoff with a synthetic loading
+message. Inspected `complete-loading`, `complete-returned`, `complete-menu`,
+`gap-warning`, `gallery-loading` and `gallery-returned`. Moving focus elsewhere
+before the message cleared was checked headlessly. Windows coverage of this
+transition was headless only.
+
+Focused [presentation tests](../tests/TauTick.UI.Tests/PresentationTests.cs)
+cover refresh without dispatch, open history updates, whole price labels,
+availability, focus return and stable Play/Pause placement. Desktop regressions
+cover all three requested client sizes, moved splitters, Dock template matching,
+the historical view during preparation, footprint status changes, repeated
+study updates, tied records and restored positions. The tests use controlled
+state to check short-lived transitions that screenshots cannot reliably sample.
+
 # Content tabs and workspace replacement
 
 Recorded 2026-12-13 for TAU-37 on base `45384688` plus the working changes.

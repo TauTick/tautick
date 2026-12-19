@@ -23,6 +23,50 @@ public sealed partial class WorkspaceReplayTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task InitialKeyboardPlayKeepsTransportFocusUnlessTheUserMovesAway(bool moveAway)
+    {
+        var host = new MainWindow();
+        host.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var chart = host.Controller.InitialChart;
+            await OpenPriceFixture(chart, PriceFixture);
+            chart.BeginPick(RangePick.First);
+            chart.Pick(chart.Dataset!.Bars.First(b => b.StartUtc == Start));
+            host.UpdateLayout();
+            var toolbar = WorkspaceTestUi.Toolbar(host);
+            var play = toolbar.FindControl<Button>("Play")!;
+            var pause = toolbar.FindControl<Button>("Pause")!;
+            // A small recording can finish before the key release pumps the dispatcher.
+            bool sawDisabledPlay = false;
+            void DuringPreparation()
+            {
+                if (chart.Frame?.State != PlaybackState.Preparing) return;
+                chart.Changed -= DuringPreparation;
+                sawDisabledPlay = !play.IsEnabled;
+                if (moveAway) Assert.True(chart.LatestChart.Focus());
+            }
+            Assert.True(play.Focus(NavigationMethod.Tab));
+            chart.Changed += DuringPreparation;
+            WorkspaceTestUi.Press(host, Key.Enter, PhysicalKey.Enter);
+            Assert.True(sawDisabledPlay);
+            await Until(() => chart.Frame?.State == PlaybackState.Playing);
+            if (moveAway) Assert.True(chart.LatestChart.IsFocused);
+            else
+            {
+                Assert.True(pause.IsFocused);
+                WorkspaceTestUi.Press(host, Key.Enter, PhysicalKey.Enter);
+                await Until(() => chart.Frame?.State == PlaybackState.Paused);
+                Assert.True(play.IsFocused);
+            }
+        }
+        finally { host.Controller.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task StartingReplayKeepsTheOverviewUntilTheFirstVerifiedFrame(bool grouped)
     {
         var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
@@ -95,9 +139,15 @@ public sealed partial class WorkspaceReplayTests
             document.Play();
             await Until(() => document.Frame?.State == PlaybackState.Failed);
             Assert.NotNull(document.Frame!.Error);
+            window.UpdateLayout();
+            var toolbar = WorkspaceTestUi.Toolbar(view);
+            Assert.True(toolbar.FindControl<Button>("Feedback")!.IsEffectivelyVisible);
+            Assert.Equal(document.Frame.Error, toolbar.FindControl<TextBlock>("LoadError")!.Text);
+            Assert.True(toolbar.FindControl<Button>("RecoverFile")!.IsVisible);
+            Assert.Equal(overviewPlot, view.Chart.PreparedLayout!.Plot);
             Assert.Same(overview, view.Chart.Dataset);
             Assert.Same(historicalFootprints, document.Footprints);
-            var timeframe = view.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "Timeframe");
+            var timeframe = WorkspaceTestUi.Toolbar(view).FindControl<ComboBox>("Timeframe")!;
             Assert.True(timeframe.IsEnabled);
             timeframe.SelectedItem = ChartTimeframe.M1;
             Assert.Equal(ChartTimeframe.M1, document.Source!.Timeframe);
@@ -118,7 +168,7 @@ public sealed partial class WorkspaceReplayTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ForwardReplayPublishesVwapWithItsCandlesAtTheLegendWrapThreshold(bool grouped)
+    public async Task ForwardReplayPublishesVwapWithItsCandlesWithoutMovingTheCompactPlot(bool grouped)
     {
         var ticks = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
         using var fixture = new SyntheticMboFile(ticks - Second, singleContract: true, symbol: "ESZ2023");
@@ -165,18 +215,9 @@ public sealed partial class WorkspaceReplayTests
             Assert.True(await owner.Prepare(false, Start, 2));
             chart.SetViewport(chart.Extent, new(96, 108));
             window.UpdateLayout();
-            var row = view.GetVisualDescendants().OfType<StudyLegendRow>().Single();
-            double WidthOf(string label)
-            {
-                var text = new TextBlock { Text = label, FontSize = 11 };
-                text.Measure(Size.Infinity);
-                return text.DesiredSize.Width;
-            }
-            var controlsWidth = row.Children.SkipLast(1).Sum(c => c.DesiredSize.Width);
-            var threshold = controlsWidth + (WidthOf("Ready") + WidthOf("Calculating")) / 2;
-            view.Width = threshold + view.Bounds.Width - row.Bounds.Width;
+            view.Width = 560;
             window.UpdateLayout();
-            Assert.InRange(row.Bounds.Width - controlsWidth, WidthOf("Ready"), WidthOf("Calculating") - 0.1);
+            Assert.Equal(32, view.Chart.Bounds.Top);
             Rect Plot()
             {
                 window.UpdateLayout();
@@ -509,7 +550,7 @@ public sealed partial class WorkspaceReplayTests
             document.Pick(bar);
             await File.WriteAllTextAsync(path, "changed bytes", token);
 
-            var status = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FootprintStatus");
+            var status = WorkspaceTestUi.Toolbar(view).FindControl<TextBlock>("FootprintStatus")!;
             string? preparingStatus = null;
             bool? startedDuringPreparation = null;
             document.Changed += ZoomDuringPreparation;
@@ -555,7 +596,7 @@ public sealed partial class WorkspaceReplayTests
             Assert.Single(doc.Dataset!.Bars);
             window.UpdateLayout();
             var plotSize = view.Chart.Bounds.Size;
-            var status = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FootprintStatus");
+            var status = WorkspaceTestUi.Toolbar(view).FindControl<TextBlock>("FootprintStatus")!;
             Assert.True(string.IsNullOrEmpty(status.Text));
             doc.SetViewport(new(Start.Ticks, Start.AddMinutes(5).Ticks), new(99.95m, 100.05m));
             await Until(() => view.Chart.ShowingFootprints && status.Text?.Contains("Bid × Ask") == true);
@@ -1079,8 +1120,13 @@ public sealed partial class WorkspaceReplayTests
     private sealed class ReplacePicker : ICsvFilePicker
     {
         internal string? Text { get; set; }
-        public Task<CsvFile?> PickAsync() => Task.FromResult<CsvFile?>(Text is null ? null
-            : new("invented.csv", () => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Text)))));
+        internal int Calls { get; private set; }
+        public Task<CsvFile?> PickAsync()
+        {
+            Calls++;
+            return Task.FromResult<CsvFile?>(Text is null ? null
+                : new("invented.csv", () => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Text)))));
+        }
     }
 
     [AvaloniaTheory]
@@ -1176,7 +1222,7 @@ public sealed partial class WorkspaceReplayTests
             await document.Session.OpenAsync();
             Assert.Null(document.Dataset!.Instrument.ContractMonth);
             Assert.False(document.CanPinPrice);
-            var explanation = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ReplayRange");
+            var explanation = WorkspaceTestUi.Toolbar(view).FindControl<TextBlock>("SourceHint")!;
             Assert.True(explanation.IsVisible);
             Assert.Contains("resting liquidity require the underlying MBO", explanation.Text);
             var saved = document.Capture();

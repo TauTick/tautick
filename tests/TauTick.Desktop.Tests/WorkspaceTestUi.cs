@@ -1,12 +1,39 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 
 namespace TauTick.Desktop.Tests;
 
 internal static class WorkspaceTestUi
 {
+    // Flyout content shares the toolbar namescope but is outside the window visual tree.
+    internal static UI.ChartToolbar Toolbar(Control pane) =>
+        pane.GetVisualDescendants().OfType<UI.ChartToolbar>().Single();
+
+    internal static void Press(Window window, Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        window.KeyPress(key, modifiers, physical, null);
+        window.KeyRelease(key, modifiers, physical, null);
+        window.UpdateLayout();
+    }
+
+    internal static Button OpenFlyout(Window window, UI.ChartToolbar toolbar, string name, bool space = false)
+    {
+        var button = toolbar.FindControl<Button>(name)!;
+        Assert.True(button.IsEffectivelyVisible && button.Bounds.Width > 0, name);
+        Assert.True(button.Focus(NavigationMethod.Tab), name);
+        if (space) Press(window, Key.Space, PhysicalKey.Space);
+        else Press(window, Key.Enter, PhysicalKey.Enter);
+        var flyout = Assert.IsType<Flyout>(button.Flyout);
+        Assert.True(flyout.IsOpen, name);
+        var content = Assert.IsAssignableFrom<Control>(flyout.Content);
+        Assert.True(content.IsKeyboardFocusWithin, name);
+        return button;
+    }
+
     // Dock materializes nested content on dispatcher turns, as it does in the native application.
-    internal static async Task Ready(Window window, string control = "ContractYear")
+    internal static async Task Ready(Window window, string control = "BarChart")
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!window.GetVisualDescendants().OfType<Control>().Any(c => c.Name == control))

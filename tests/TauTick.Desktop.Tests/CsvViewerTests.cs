@@ -285,7 +285,7 @@ public sealed class CsvViewerTests
     }
 
     private static T Find<T>(MainWindow window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        WorkspaceTestUi.Toolbar(window).FindControl<T>(name)!;
 
     private static CsvFile File() => new("synthetic.csv", () => Task.FromResult<Stream>(new MemoryStream()));
     private static Reader SuccessReader() => new((_, name, _) => Task.FromResult<BarReadResult>(new BarReadResult.Success(SyntheticBars.Create(name))));

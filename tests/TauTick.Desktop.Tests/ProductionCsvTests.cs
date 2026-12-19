@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -17,6 +18,69 @@ public sealed class ProductionCsvTests
         2025-09-22T09:45:00Z,33,1,42,100,102,98,100,0,ESZ5
         """;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadOnlyCsvFlyoutsKeepKeyboardFocusAndEscapeReturnsToTheButton(bool space)
+    {
+        var window = new MainWindow(picker: new Picker(Csv));
+        window.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(window);
+            await window.Session.OpenAsync();
+            window.UpdateLayout();
+            var toolbar = WorkspaceTestUi.Toolbar(window);
+            foreach (var name in new[] { "Interval", "Target", "Feedback" })
+            {
+                var button = WorkspaceTestUi.OpenFlyout(window, toolbar, name, space);
+                WorkspaceTestUi.Press(window, Key.Escape, PhysicalKey.Escape);
+                Assert.False(button.Flyout!.IsOpen, name);
+                Assert.True(button.IsFocused, name);
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadingFlyoutStaysOpenOnlyWhenCompleteCsvCandlesLeaveAGap(bool gap)
+    {
+        // Fit enough M5 candles to stay below the zoom that adds a CSV footprint notice.
+        var start = new DateTime(2025, 9, 22, 9, 30, 0, DateTimeKind.Utc);
+        var minutes = Enumerable.Range(0, 120).Where(m => !gap || m / 5 != 1);
+        var csv = Csv.Split('\n')[0].TrimEnd() + "\n" + string.Join("\n", minutes.Select(m =>
+            $"{start.AddMinutes(m):O},33,1,42,100,105,98,103,123,ESZ5"));
+        var input = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var window = new MainWindow(picker: new Picker(csv) { Open = () => input.Task });
+        window.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(window);
+            var load = window.Session.OpenAsync();
+            window.UpdateLayout();
+            var status = WorkspaceTestUi.OpenFlyout(window, WorkspaceTestUi.Toolbar(window), "Feedback");
+            Assert.Contains("Loading", Find<TextBlock>(window, "LoadStatus").Text);
+            input.SetResult(new MemoryStream(Encoding.UTF8.GetBytes(csv)));
+            await load.WaitAsync(Timeout);
+            window.UpdateLayout();
+            Assert.Equal(gap ? 23 : 24, window.Chart.Dataset!.Bars.Count);
+            Assert.Equal(gap, window.Chart.Dataset.Coverage.HasGaps);
+            Assert.Contains("0 partial", Find<TextBlock>(window, "DatasetSummary").Text);
+            Assert.Equal(gap, Find<TextBlock>(window, "Coverage").IsVisible);
+            Assert.Equal(gap, status.IsVisible);
+            Assert.Equal(gap, status.Flyout!.IsOpen);
+            if (gap) Assert.Equal("Incomplete coverage", Find<TextBlock>(window, "Coverage").Text);
+            else Assert.True(Find<Button>(window, "Pane").IsFocused);
+        }
+        finally
+        {
+            input.TrySetCanceled();
+            window.Close();
+        }
+    }
 
     [AvaloniaFact]
     public async Task ProductionLoadPreservesValuesGapsAndRenderedPositionsThenFitsAndResizes()
@@ -134,7 +198,7 @@ public sealed class ProductionCsvTests
     }
 
     private static T Find<T>(MainWindow window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+        WorkspaceTestUi.Toolbar(window).FindControl<T>(name)!;
 
     private sealed class Picker(string csv) : ICsvFilePicker
     {

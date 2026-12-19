@@ -5,9 +5,10 @@ focus is in the chart. The modeless window belongs to that chart. Search for VWA
 choose **Add to chart** twice, and select each instance in the middle list. Set its
 price convention, loaded-bar UTC anchor, color and width, then **Apply**. Settings
 are drafts until Apply; selecting another instance or closing discards drafts.
-Add/remove, visibility and order are immediate. The chart legend offers the same
-settings, show/hide, order and removal actions. Hover a candle to inspect each
-visible ready VWAP. Reopen the manager to see the remaining instances.
+Add/remove, visibility and order are immediate. In a narrow pane open **… → Indicators…**.
+The manager lists each instance and its status. Select one to inspect messages,
+change settings or manage the study. Hover a candle to inspect each visible ready
+VWAP. Adding studies leaves the chart and its single toolbar in place.
 
 ## Meaning and numerical limits
 
@@ -22,7 +23,7 @@ During recorded replay, the candles and their VWAP values are published together
 the same completed event. A trade at the current price can change VWAP through volume
 alone. A book-only event keeps the published series. Pause holds the line and Stop
 returns it to the opening cursor. A verified anchor later in the recording waits for
-its first published trade. The legend reserves space for the status at compact widths.
+its first published trade. Check its status in **Indicators…**. [Layout checks](indicators-validation.md#compact-toolbar-and-study-status)
 Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
 
 Arithmetic uses checked .NET decimal operations, including the HLC3 sum, product
