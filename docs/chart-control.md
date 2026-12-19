@@ -35,7 +35,11 @@ outside the chart, as established by the foundation contract.
 
 The workspace’s **Fit** action and a primary-button double-click in the plot
 restore the fitted UTC range and automatic price scaling. A workspace chart fits the selected timeframe intervals spanned by
-the file. For a minute CSV this includes the earliest and latest supplied minutes
+the file or the entire [selection of daily files](workspace.md#browse-several-daily-recordings).
+When the slot width falls below one device pixel, bars centered in the same
+pixel column share one drawing with their first open, highest high, lowest low
+and last close. Empty columns stay blank. Zoom, inspection and studies still
+use the original bars. The fitted range for a minute CSV includes the earliest and latest supplied minutes
 across all contracts. Only the selected contract supplies the candles. The Inspector
 fits the entire UTC day, including empty time before and after trading. Both hosts
 can pass a wider time range with `SetDataset(dataset, range)` or display an unpriced

@@ -6,6 +6,73 @@ namespace TauTick.Adapters.Databento.Tests;
 public sealed class RecordedDayCacheTests
 {
     [Fact]
+    public async Task ChangedBytesBetweenIdentificationAndDecodeCannotPublishUnderTheOldRevision()
+    {
+        using var first = new SyntheticMboFile(singleContract: true);
+        using var second = new SyntheticMboFile(singleContract: true);
+        first.Row('T', price: 99, size: 2);
+        second.Row('T', price: 100, size: 3);
+        using var input = new ReplaceOnRewind(second.Compress());
+        input.Write(first.Compress());
+        input.Seek(0, SeekOrigin.Begin);
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new RecordedDayCache(directory.FullName);
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                cache.OpenAsync(input, "SYN", TestContext.Current.CancellationToken));
+            Assert.Contains("changed", error.Message);
+            Assert.Empty(directory.GetFiles());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    private sealed class ReplaceOnRewind(byte[] replacement) : MemoryStream
+    {
+        public override long Position
+        {
+            get => base.Position;
+            set
+            {
+                if (value == 0 && base.Position == Length)
+                {
+                    SetLength(0);
+                    Write(replacement);
+                }
+                base.Position = value;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CachedContractActivityExcludesSnapshotsAndAnotherInstrumentsGapWithoutChangingCoverage()
+    {
+        const ulong time = SyntheticMboFile.Time;
+        using var file = new SyntheticMboFile();
+        file.Row('R', flags: SyntheticMboFile.Snapshot | SyntheticMboFile.Last, eventTime: time - 500);
+        file.Row('T', price: 99, size: 2, eventTime: time - 30);
+        file.Row('N', instrument: 8, flags: SyntheticMboFile.Gap | SyntheticMboFile.Last, eventTime: time - 5);
+        file.Row('T', price: 101, size: 1, eventTime: time - 10, flags: 0);
+        file.Row('N', eventTime: time - 40);
+        using var input = new MemoryStream(file.Compress());
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cache = new RecordedDayCache(directory.FullName);
+            foreach (bool expectedHit in new[] { false, true })
+            {
+                var (recording, hit) = await cache.OpenRecordingAsync(input, "SYN", TestContext.Current.CancellationToken);
+                Assert.Equal(expectedHit, hit);
+                Assert.Equal(time - 40, recording.FirstSelectedEventNanoseconds);
+                Assert.Equal(time - 10, recording.LastSelectedEventNanoseconds);
+                Assert.Equal(time - 5, recording.Day.ExchangeWatermark);
+                Assert.Equal(time, recording.LastFileIndexNanoseconds);
+            }
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task EarlierCacheIsRetainedAndRebuiltWithTheEventThatClosesEachParent()
     {
         const ulong start = 1_699_920_000_000_000_000;

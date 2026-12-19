@@ -28,7 +28,7 @@ In the desktop workspace, choose **Open Databento file…**. Under `tests/TauTic
 
 Choose **+ → New Widget → Chart** to add a chart on the right, or **+ → New Tab** to start with two empty panes. Use **Menu → Save workspace…** and **Load workspace…** to switch between complete window arrangements. [Workspace guide](docs/workspace.md#save-and-load-workspaces)
 
-On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch, zoom into the Bid × Ask footprint, or link charts to follow the same event across timeframes. For candles alone, the workspace also accepts minute CSV data. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
+On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch, zoom into the Bid × Ask footprint, or link charts to follow the same event across timeframes. For a [multi-day candle chart](docs/workspace.md#browse-several-daily-recordings), select daily MBO files together. The workspace also accepts a single minute CSV. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
 
 ## Replay Inspector
 

@@ -16,6 +16,16 @@ internal sealed partial class ChartView : UserControl
     private readonly ChartDocument _document;
     private readonly ChartToolbar _toolbar = new();
     private const string FootprintLegend = "Bid × Ask · ? unknown · * partial · † missing";
+    private const string HistoryHint = "Historical candles only. Open one MBO recording for replay, resting liquidity and footprints.";
+    private readonly TextBlock _importStatus = new()
+    {
+        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(8, 0)
+    };
+    private readonly Border _importPanel = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new(4, 8), Padding = new(4), CornerRadius = new(5)
+    };
     private string? _coverage;
     private string? _detail;
     private WorkspaceSource? _shownSource;
@@ -70,8 +80,17 @@ internal sealed partial class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
         configurePane?.Invoke(_toolbar);
+        var cancelImport = new Button { Content = "Cancel", Classes = { "chartAction", "primary" }, Width = 62 };
+        AutomationProperties.SetAutomationId(cancelImport, "CancelImport");
+        AutomationProperties.SetAutomationId(_importStatus, "ImportProgress");
+        cancelImport.Click += (_, _) => document.Session.CancelImport();
+        DockPanel.SetDock(cancelImport, Avalonia.Controls.Dock.Right);
+        _importPanel.Child = new DockPanel { Children = { cancelImport, _importStatus } };
+        _importPanel.Bind(Border.BackgroundProperty, this.GetResourceObservable("TauChartBar"));
+        _importStatus.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("TauChartText"));
+        Grid.SetRow(_importPanel, 1);
         Grid.SetRow(Chart, 1);
-        Content = new Grid { RowDefinitions = new("Auto,*"), Children = { _toolbar, Chart } };
+        Content = new Grid { RowDefinitions = new("Auto,*"), Children = { _toolbar, Chart, _importPanel } };
         _toolbar.OpenRequested += async (_, _) => { document.Activate?.Invoke(); await document.OpenInputAsync(); };
         _toolbar.FitRequested += (_, _) => { document.Activate?.Invoke(); document.FitToData(); };
         AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel, true);
@@ -141,9 +160,10 @@ internal sealed partial class ChartView : UserControl
         Chart.HighlightRange(range is null ? null : new(range.StartUtc.Ticks, range.EndUtc.Ticks));
         var owner = _document.Replay;
         var choices = _document.Workspace?.ReplayChoices ?? [];
+        var hint = SourceHint(source);
         _toolbar.Membership.ShowGroups(choices, owner?.GroupId,
             _document.CanChangeMembership && owner?.Busy != true && source?.Day is not null,
-            source is { Day: null } ? CsvHint : null);
+            hint);
         var group = choices.FirstOrDefault(g => g.Id == owner?.GroupId);
         var target = group?.Name ?? owner?.Name ?? "Independent";
         var (prompt, shortPrompt) = picking switch
@@ -155,7 +175,7 @@ internal sealed partial class ChartView : UserControl
             _ => ((string?)null, null)
         };
         var interval = range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC · end exclusive";
-        var description = source?.Day is null ? CsvHint :
+        var description = hint ??
             $"{target} · {(_document.DisplayedReplay is null ? "Overview" : "Replay")}\n{interval} {prompt}";
         string? compact = range is null ? prompt : $"{range.StartUtc:HH:mm}–{range.EndUtc:HH:mm} UTC";
         if (range is not null && prompt is not null)
@@ -181,6 +201,13 @@ internal sealed partial class ChartView : UserControl
 
     private const string CsvHint = "M5 is fixed for minute CSV. Event replay and resting liquidity require the underlying MBO recording. CSV has no execution-by-price detail.";
 
+    private static string? SourceHint(WorkspaceSource? source) => source switch
+    {
+        { IsMultiDay: true } => HistoryHint,
+        { Day: null } => CsvHint,
+        _ => null
+    };
+
     private void RefreshDetail()
     {
         _detail = DetailStatus(_document.Source);
@@ -189,6 +216,7 @@ internal sealed partial class ChartView : UserControl
 
     private string? DetailStatus(WorkspaceSource? source)
     {
+        if (source?.IsMultiDay == true) return HistoryHint;
         if (source is null || !Chart.CloseFootprintZoom) return null;
         if (source.Day is null) return "Candles · minute CSV has no execution-by-price detail.";
         if (Chart.CrowdedFootprintRows) return "Candles · stretch the price axis to read footprint rows.";
@@ -273,6 +301,8 @@ internal sealed partial class ChartView : UserControl
             }
             if (_document.VisibleTimeRange is { } range && !Equals(Chart.VisibleTimeRange, range)) Chart.TryRestoreTimeRange(range);
             if (_document.ManualPriceRange != Chart.ManualPriceRange) Chart.TryRestorePriceRange(_document.ManualPriceRange);
+            _importPanel.IsVisible = session.CanCancel;
+            _importStatus.Text = session.CanCancel ? session.Status : "";
             _toolbar.CanOpen = _document.CanChangeMembership;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
             var observations = _document.DisplayedReplay is { } frame ? frame.Intervals : _document.Source?.Intervals;
@@ -281,12 +311,14 @@ internal sealed partial class ChartView : UserControl
                 ? DatasetSummary.Format(accepted) : "No dataset loaded.");
             _toolbar.ShowSource(_document.Source?.Instrument.Symbol ?? session.Dataset?.Instrument.Symbol, summary,
                 ChartTimeframes.Choices, _document.Source?.Timeframe ?? ChartTimeframe.M5, _document.CanChangeTimeframe,
-                _document.Source is { Day: null } ? CsvHint : null);
+                SourceHint(_document.Source));
             // CSV aggregation omits entirely missing slots. A quiet MBO interval can still be fully covered.
-            _coverage = _document.Source is { Day: null, Overview.Coverage.HasGaps: true } ||
+            _coverage = _document.Source is { Day: null, IsMultiDay: false, Overview.Coverage.HasGaps: true } ||
+                _document.Source is { IsMultiDay: true } history &&
+                    history.Extent.EndUtcTicks - history.Extent.StartUtcTicks > history.Intervals.Count * history.Timeframe.Width().Ticks ||
                 observations?.Any(i => i.Coverage != TradeCoverageStatus.Complete) == true
                 ? "Incomplete coverage" : null;
-            Chart.SetFootprints(_document.Source is not null, _document.Footprints);
+            Chart.SetFootprints(_document.Source is { IsMultiDay: false }, _document.Footprints);
             RefreshTransport();
             RefreshDetail();
         }
@@ -300,7 +332,7 @@ internal sealed partial class ChartView : UserControl
             _invalidSeek = null;
         var session = _document.Session;
         var frame = _document.Frame;
-        var status = _document.IsRestoring && !session.IsBusy ? "Waiting to verify saved input…" :
+        var status = session.CanCancel ? null : _document.IsRestoring && !session.IsBusy ? "Waiting to verify saved input…" :
             session.IsBusy || session.Error is not null ? session.Status : null;
         var error = session.Error ?? frame?.Error ?? _document.Replay?.RestoreError;
         if (_document.UnavailableRecording is { } file)

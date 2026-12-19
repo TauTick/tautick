@@ -20,21 +20,21 @@ public sealed partial class ChartDocument : IChartDocument
     private int? _unresolvedYear;
     private CsvInputReference? _unresolvedInput;
     internal string? UnavailableRecording => !IsRestoring && _unresolvedInput is { } input
-        ? Path.GetFileName(input.Path) : null;
+        ? input.Recordings is { } files ? $"{files.Length} MBO recordings" : Path.GetFileName(input.Path) : null;
     internal UnreadableChartInput? UnreadableInput { get; private set; }
     internal const string InputRecoveryNotice = "The saved input reference could not be read. Use Open Databento file to choose a replacement.";
     private ChartTimeRange? _range;
     private string _year = "";
 
     internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null,
-        Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>>? prepareFootprints = null)
+        Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>>? prepareFootprints = null,
+        RecordedDayCache? historyCache = null)
     {
         Id = id;
         this.prepareFootprints = prepareFootprints ?? ReadFootprintsAsync;
         var files = picker ?? new CurrentWindowPicker(this);
         Session = reader is null
-            ? new CsvViewerSession(files, (stream, file, expected, stop) => WorkspaceSource.LoadAsync(stream, file, expected,
-                _restoreYear, contracts => ChooseContract(contracts, stop), stop))
+            ? new CsvViewerSession(files, () => _restoreYear, ChooseContract, historyCache)
             : new CsvViewerSession(() => { _attemptYear = _restoreYear ?? ContractYear; return reader; }, files);
         Session.Changed += SessionChanged;
     }
@@ -285,6 +285,7 @@ public sealed partial class ChartDocument : IChartDocument
             Frame = IsRestoring ? PendingRestoreFrame() : null;
             Picking = RangePick.None;
             RetireFootprints();
+            if (!IsRestoring && Session.Source?.IsMultiDay == true) TimeframePreference = ChartTimeframe.M5;
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
             if (!IsRestoring) { ClearReplayReference(); PinnedPriceNanos = null; }

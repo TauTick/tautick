@@ -22,7 +22,7 @@ public sealed partial class ChartDocument
 
     internal bool CanChangeTimeframe => !IsClosed && Frame is (null or { ShowOverview: true, State: PlaybackState.Failed }) &&
         !Session.IsBusy && !IsRestoring &&
-        Source?.Day is not null && Replay?.TransportAvailable != false;
+        Source is { Day: not null } or { IsMultiDay: true } && Replay?.TransportAvailable != false;
 
     internal void SetTimeframe(ChartTimeframe timeframe)
     {

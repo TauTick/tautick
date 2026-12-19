@@ -24,6 +24,12 @@ arrow represents the local minute CSV and daily MBO inputs. The adapter uses
 DatabentoDotNet.Dbn and ZstdSharp.Port to decode the compressed order stream.
 Both input paths work offline.
 
+For [multi-day historical charts](workspace.md#browse-several-daily-recordings),
+Desktop coordinates bounded daily imports and verifies the selection as a unit.
+The Databento adapter verifies revisions and supplies cached days. MarketData
+projects each day independently. Desktop passes ordered intervals and priced
+bars to Charting without starting the replay path shown in the right panel.
+
 In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
 Purple components use Avalonia. Blue and green components build independently of Avalonia.
 Desktop and ReplayInspector share a box because both executables directly reference the

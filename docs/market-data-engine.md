@@ -77,7 +77,7 @@ The headless runner advances a market clock directly to the next input or eligib
 
 ## Bars and the month catalog
 
-The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The wider catalog below would persist series across days and answer range requests. Measurements cover one production-day cache miss and an earlier 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
+The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The wider catalog below would persist series across days and answer range requests. Measurements cover one production-day cache miss and an earlier 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
 
 Persist the ordered trade history and a one-minute overview for the selected contract. Keep the original recording as the reference for order-book replay. A later request builds just the missing series and ranges. Choose the durable encoding after measuring our .NET reader on the month workload. The engine's public contract is the bar definition, provenance and coverage.
 
@@ -111,7 +111,7 @@ For 2028-02-29 with seed 34, record 4 trades five at 100. The event closes at re
 
 ## Delivery order and acceptance
 
-Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. Rows 4–8 retain the broader proposals, including month browsing, general seeking and workspace adoption. Their order is a design suggestion.
+Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. Rows 4–8 retain the broader proposals, including catalog-backed month browsing, general seeking and workspace adoption. Their order is a design suggestion.
 
 | Order | Deliverable | Acceptance check |
 | --- | --- | --- |

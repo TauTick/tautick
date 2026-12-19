@@ -17,6 +17,9 @@ public sealed class RecordedDay
     public IReadOnlyList<long?> FiveMinuteCorrections { get; }
     public IReadOnlyList<long?> ClosingRecords { get; }
     public IReadOnlyList<long> BoundaryRecords { get; }
+    // Either an event crossed the last boundary or the final slot retains the last completed cursor.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCompletedEvents => ClosingRecords[^1].HasValue || BoundaryRecords[^1] > 0;
 
     public RecordedDay(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
         IReadOnlyList<TimeBarInterval> bars, IReadOnlyList<long> boundaryRecords,

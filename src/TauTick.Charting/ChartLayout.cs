@@ -77,21 +77,39 @@ internal sealed class ChartLayout
         var bars = dataset?.Bars ?? Array.Empty<Bar>();
         var visible = VisibleBarRange.Find(bars, viewport.StartTicks, viewport.EndTicks);
         var pixel = 1 / (double.IsFinite(scaling) && scaling > 0 ? scaling : 1);
-        var width = Math.Max(pixel, coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero) * 0.7);
-        var candles = new CandleGeometry[visible.Count];
+        double slot = coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero);
+        var width = Math.Max(pixel, slot * 0.7);
+        // Group geometry only. Inspection and studies still address the original bars.
+        var dense = slot < pixel;
+        var candles = new CandleGeometry[dense ? Math.Min(visible.Count, (int)Math.Ceiling(plot.Width / pixel) + 2) : visible.Count];
+        int count = 0;
         for (var i = visible.Start; i < visible.End; i++)
         {
             var bar = bars[i];
             var x = coordinates.CenterX(bar);
+            var high = bar.High;
+            var low = bar.Low;
+            if (dense)
+            {
+                var column = Math.Floor(x / pixel);
+                x = (column + 0.5) * pixel;
+                while (i + 1 < visible.End && Math.Floor(coordinates.CenterX(bars[i + 1]) / pixel) == column)
+                {
+                    var next = bars[++i];
+                    high = Math.Max(high, next.High);
+                    low = Math.Min(low, next.Low);
+                }
+            }
             var openY = coordinates.Y(bar.Open);
-            var closeY = coordinates.Y(bar.Close);
+            var closeY = coordinates.Y(bars[i].Close);
             var height = Math.Max(pixel, Math.Abs(openY - closeY));
             var top = (openY + closeY - height) / 2;
             // A minimum-height body must cover a complete device pixel, including a flat doji.
             if (height == pixel) top = Math.Floor(top / pixel) * pixel;
             var body = new Rect(x - width / 2, top, width, height);
-            candles[i - visible.Start] = new(x, coordinates.Y(bar.High), coordinates.Y(bar.Low), body, bar.Close.CompareTo(bar.Open));
+            candles[count++] = new(x, coordinates.Y(high), coordinates.Y(low), body, bars[i].Close.CompareTo(bar.Open));
         }
+        Array.Resize(ref candles, count);
         return new(plot, coordinates, visible, candles, prices, times, pixel);
     }
 
