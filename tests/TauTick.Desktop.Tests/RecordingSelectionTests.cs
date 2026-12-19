@@ -560,6 +560,100 @@ public sealed class RecordingSelectionTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ConcurrentRestoresLimitHeaderInspectionAndCancelQueuedReaders()
+    {
+        picker.Paths = [Write(0), Write(1)];
+        var chart = Chart();
+        ChartState saved;
+        try
+        {
+            await chart.OpenInputAsync();
+            saved = chart.Capture();
+            Assert.NotNull(saved.Input);
+        }
+        finally { chart.Close(); }
+
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var queued = CancellationTokenSource.CreateLinkedTokenSource(token);
+        int inspecting = 0;
+        var hold = new HeaderProgress(() =>
+        {
+            if (Interlocked.Increment(ref inspecting) == 4) entered.TrySetResult();
+            if (!release.Wait(timeout, token)) throw new TimeoutException("Header readers were not released.");
+        });
+        Task Restore(IProgress<string> progress, CancellationToken stop) =>
+            RecordingSelection.LoadAsync(picker.Paths, saved.Input, saved.InputContractYear,
+                _ => throw new InvalidOperationException("Unexpected contract prompt."), progress, stop, new(Cache));
+
+        // Hold four restores synchronously at the start of header inspection. The other
+        // four must be cancellable before they inspect a file or wait for a daily worker.
+        var active = Enumerable.Range(0, 4).Select(_ => Task.Run(() => Restore(hold, token), token)).ToArray();
+        try
+        {
+            await entered.Task.WaitAsync(timeout, token);
+            var observe = new HeaderProgress(() => Interlocked.Increment(ref inspecting));
+            var waiting = Enumerable.Range(0, 4).Select(_ => Restore(observe, queued.Token)).ToArray();
+            await queued.CancelAsync();
+            foreach (var task in waiting)
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(timeout, token));
+            Assert.Equal(4, inspecting);
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(active).WaitAsync(timeout, token);
+        }
+    }
+
+    private sealed class HeaderProgress(Action checking) : IProgress<string>
+    {
+        public void Report(string value)
+        {
+            if (value.StartsWith("Checking ", StringComparison.Ordinal)) checking();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task OpenContractPromptsLeaveReadersAvailableForRestore()
+    {
+        picker.Paths = [Write(0), Write(1)];
+        var chart = Chart();
+        var restored = Chart();
+        var prompts = new Picker { Paths = [Write(2, multiple: true), Write(3, multiple: true)] };
+        var answer = new TaskCompletionSource<RecordedContract?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int count = 0;
+        var sessions = Enumerable.Range(0, 4).Select(_ => new CsvViewerSession(prompts, () => null, (_, _) =>
+        {
+            if (++count == 4) entered.SetResult();
+            return answer.Task;
+        }, new(Cache))).ToArray();
+        var timeout = TimeSpan.FromSeconds(15);
+        var token = TestContext.Current.CancellationToken;
+        Task[] opening = [];
+        try
+        {
+            await chart.OpenInputAsync();
+            opening = sessions.Select(session => session.OpenAsync()).ToArray();
+            await entered.Task.WaitAsync(timeout, token);
+            await restored.RestoreAsync(chart.Capture()).WaitAsync(timeout, token);
+            Assert.NotNull(restored.Source);
+            Assert.Null(restored.Session.Error);
+        }
+        finally
+        {
+            answer.TrySetResult(null);
+            await Task.WhenAll(opening).WaitAsync(timeout, token);
+            foreach (var session in sessions) session.Close();
+            chart.Close();
+            restored.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ChooseOnceAndIdentifyTheFileMissingThatExactMapping()
     {
         var a = Write(0, multiple: true);

@@ -62,8 +62,14 @@ recording began and a 0.50 amendment at the next UTC midnight prevented
 restore. The status popup reported conflicting tick sizes, the chart showed
 no bars and all 21 paths remained saved. After correcting the amendment to
 0.25, the next restart restored ESZ3 at H4 with the two-day gap. All 21
-daily cache timestamps were unchanged. Wayland and physical mixed-DPI
-checks remain open.
+daily cache timestamps were unchanged.
+
+A separate Release host on the same Linux setup started eight simultaneous
+chart restores from the saved 21-file H4 selection. Each chart waited for
+its first header on a distinct named pipe. The process had four open header
+readers. The other four charts canceled before any pipe supplied data and
+kept all 21 saved paths each. Releasing the four readers restored 126 H4
+candles per chart. Wayland and physical mixed-DPI checks remain open.
 
 # Compact chart toolbar
 

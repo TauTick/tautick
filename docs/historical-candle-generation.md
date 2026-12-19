@@ -6,7 +6,7 @@ The workspace and Replay Inspector share a cache of 15-second intervals for one 
 
 The [desktop picker](workspace.md#browse-several-daily-recordings) accepts a set of daily recordings. It checks metadata before preparing the days, orders them by UTC start and rejects two inputs for the same UTC day. Each must map the same outright symbol and instrument ID unambiguously and contain completed events for it. Maturities and known tick sizes must agree. If any day lacks a verified tick size, the chart leaves it unknown for the whole selection.
 
-An abbreviated symbol can open with its full year unknown when the year is the only missing information and the selection does not cross a possible maturity. If conflicting or incomplete definitions leave the maturity ambiguous, the workspace identifies the affected recordings and rejects the selection, even on a cache hit. The workspace does not assign a contract year from a filename or stitch expiries.
+An abbreviated symbol can open with its full year unknown when the year is the only missing information and the selection does not cross a possible maturity. For this check a day with no selected exchange activity contributes its header start. Adding a snapshot-only day after a possible expiry can therefore prevent an earlier range from opening with an unresolved year. If conflicting or incomplete definitions leave the maturity ambiguous, the workspace identifies the affected recordings and rejects the selection, even on a cache hit. The workspace does not assign a contract year from a filename or stitch expiries.
 
 On each open or restore, the adapter reads matching instrument definitions once from each selected folder. Every day uses that shared history up to its own exclusive receive-time cutoff. Later amendments supersede earlier terms at their receipt times. Definitions received together must all permit the selected activity, even when stored in different folders.
 
@@ -16,7 +16,9 @@ For a resolved month the adapter checks the selected instrument’s exchange act
 
 If one header cannot be read or contains a blank mapped symbol, the importer still checks the other recordings that map the chosen contract. It reports header, mapping and decoding failures together with any identity conflicts it can establish. The current chart stays open until the whole selection passes.
 
-Up to four workers share the import slots across multi-file charts. Each hashes the compressed file and checks the daily cache. A miss streams completed events in source order and hashes the bytes again during decoding. A revision mismatch prevents cache publication. A completed cache entry survives cancellation. Reopening verifies all inputs and reuses matching days. Explicitly opening a changed selection rebuilds only missing revisions.
+All multi-file charts share a limit of four readers across header inspection, definition lookups and daily imports, including during simultaneous workspace restores. Waiting for a reader is cancellable. The contract prompt holds no reader.
+
+Each daily import hashes the compressed file and checks the cache. A miss streams completed events in source order and hashes the bytes again during decoding. A revision mismatch prevents cache publication. A completed cache entry survives cancellation. Reopening verifies all inputs and reuses matching days. Explicitly opening a changed selection rebuilds only missing revisions.
 
 Each worker projects its cached 15-second grid to all five workspace timeframes. The workspace keeps those projections, releases the day and publishes one chart after all files succeed. The [time-bar rules](time-bars.md#recorded-day-and-replay-footprints) and [native measurements](workspace-validation.md#multi-day-historical-candles) describe the result.
 

@@ -11,7 +11,7 @@ namespace TauTick.Desktop.Workspace;
 internal static class RecordingSelection
 {
     private const int Workers = 4;
-    private static readonly SemaphoreSlim Slots = new(Workers);
+    private static readonly SemaphoreSlim Slots = new(Workers, Workers);
     private sealed record Header(string Path, string Label, CsvInputReference? Expected, RecordedContract[] Contracts,
         ulong Start, ulong? End)
     {
@@ -33,8 +33,14 @@ internal static class RecordingSelection
             throw new InvalidDataException("Invalid multi-file selection. Select the daily recordings again.");
 
         var errors = new List<string>();
-        var headers = ReadHeaders(paths, expected, progress, stop, errors);
+        // Workspace restore starts charts concurrently. Share the file budget from
+        // the first header, but never hold a slot while waiting for a user choice.
+        List<Header> headers;
+        await Slots.WaitAsync(stop);
+        try { headers = ReadHeaders(paths, expected, progress, stop, errors); }
+        finally { Slots.Release(); }
         if (headers.Count == 0) throw new InvalidDataException(string.Join("\n", errors));
+        stop.ThrowIfCancellationRequested();
         var selected = await SelectContractAsync(headers, expected, choose, errors);
         if (selected is null) return (null, null);
         stop.ThrowIfCancellationRequested();
