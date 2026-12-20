@@ -16,6 +16,8 @@ The [architecture reference](architecture.md) inventories shipped code. The [rep
 
 ## Practices from NautilusTrader and ATAS
 
+TauTick will keep its C# engine for now. The [evaluation of NautilusTrader’s Rust backtester](nautilustrader-evaluation.md) compares four adoption options and reports a one-day C# and Rust benchmark for minute candles. The next proposed check is to reproduce each VWAP signal at the same completed event in a scan and in replay, then test whether a local trade index speeds up searches without changing the signals.
+
 NautilusTrader’s release 1.231.0 documents how its headless engine handles sessions and historical data. ATAS’s public product and SDK guides describe what a trader can inspect and which inputs each view requires. The right column specifies TauTick’s proposed behavior and the fixtures that will verify it.
 
 | Observed platform behavior | TauTick decision and acceptance check |
