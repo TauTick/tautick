@@ -83,7 +83,7 @@ The workspace and Inspector already share a streaming import that caches one UTC
 
 The [local market data library](local-market-data.md) would resolve each requested series independently. A month of M1 bars and ordered trades is one useful test case. A trader with only M15 bars could open those directly. Build missing ranges on request and reuse compatible results. Keep the original recording as the reference for order-book replay.
 
-The engine's public contract is the bar definition, provenance and coverage. Retain the actual source for each interval, whether [selected by the trader or chosen automatically](adr/0007-load-history-and-choose-its-source.md). Choose the durable encoding after measuring the .NET reader on the month workload.
+The engine's public contract is the bar definition, provenance and coverage. Retain the actual source for each interval, whether [selected by the trader or chosen automatically](adr/0007-load-history-and-choose-its-source.md). The [storage decision](local-market-data.md#storage-decision) assigns file locations, revisions, coverage and cache metadata to SQLite. C# readers and writers use indexed binary files for bars and individual executions. The [headless comparison](local-storage-evaluation.md) measured the storage options separately.
 
 | Request | Suggested first implementation |
 | --- | --- |
@@ -146,7 +146,7 @@ Record **achieved replay speed** as covered market duration divided by elapsed p
 
 ### Decisions to settle with fixtures
 
-Before publishing catalog-wide reusable series, confirm the ES session calendar and how the [implemented time-bar correction rules](time-bars.md) carry across days. Choose the month catalog encoding and checkpoint spacing from measured read, write, seek and storage costs. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
+Before publishing catalog-wide reusable series, confirm the ES session calendar and how the [implemented time-bar correction rules](time-bars.md) carry across days. Test the SQLite schema and versioned binary layout together on the [first range lookup](local-storage-evaluation.md#smallest-implementation-step). Choose checkpoint spacing from measured read, write, seek and storage costs. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
 
 ### Recorded workspace replay groups
 

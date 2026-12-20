@@ -2,7 +2,9 @@
 
 **Design proposal.** [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md). The same C# library would serve interactive research and long strategy runs.
 
-Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), rechecks each source on open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
+The [first implementation](#storage-decision) will use indexed binary files for candles and trade ticks and SQLite for the catalog. It will [reuse the revision verified at import](#when-to-verify-a-recording) across restarts.
+
+Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), hashes each original on every open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
 ## From a year of candles to one minute of trades
 
@@ -44,6 +46,33 @@ A future quality comparison could align two M1 series, report missing bars, pric
 
 For example, consider a synthetic trade at 10:14:59.999 UTC received at 10:15:00.001 UTC. [Databento OHLCV](sample-data/README.md#verified-sample-inventory) uses trade receive time, so the trade contributes to the 10:15 bar. [TauTick's MBO bars](time-bars.md#publication-and-clocks) use exchange time, placing it in the 10:14 bar. Both sources can be complete. Check this distinction before attaching a footprint from one source to a candle from the other.
 
+## Storage decision
+
+Keep the original Databento recordings untouched. The first implementation will combine a SQLite catalog with indexed binary files. [TAU-41](local-storage-evaluation.md#what-to-build-first) measured reads from each storage format separately.
+
+| Component | Responsibility |
+| --- | --- |
+| Indexed binary files | Store fixed-width bars separately by source segment and timeframe. Store individual executions in source order by daily recording and contract. Index blocks by their minimum and maximum exchange timestamps so a lookup can find late prints. |
+| C# and .NET file I/O | Write and read the binary files. Load only the requested detail into memory for browsing and stream bounded batches for longer scans. |
+| SQLite catalog | Track original and cache file locations, verified source revisions, contract and series definitions, coverage, gaps and which ranges are cached. |
+
+For a one-minute lookup, use SQLite to locate the matching day's file. The C# reader seeks to overlapping blocks and filters executions by exchange time and completed-event cursor. Clearing that file removes its cached range from SQLite and preserves the original recording's revision.
+
+Apache Parquet with Parquet.Net remains an option for compressed history or data exchange. Defer DuckDB for analytical queries and Apache Arrow for columnar processing until a specific workload justifies them.
+
+## When to verify a recording
+
+**Verify at import. Reuse the catalog on ordinary opens and workspace restores.** For the [26-day study](local-storage-evaluation.md#verification-and-preparation), restoring cached candles would check 26 files' metadata without rereading 8.10 GB of recordings. If one file's metadata changes, rehash just that file.
+
+| Action | What the library does |
+| --- | --- |
+| Import a recording | Compute SHA-256 over the original bytes. Record the digest and verification time in the catalog alongside the file location, size, last modification time and file identity where available. Tie derived data to that content revision. |
+| Open or restore | Compare inexpensive file metadata with the catalog. If it matches, read compatible cached ranges for the recorded revision without hashing the original again. Continue to check contract, series definition, cache version and coverage. |
+| Metadata changed or cannot be compared | Rehash the affected file before treating cached results as current. If the digest matches, refresh the metadata and reuse the cache. If it differs, register a new revision and invalidate [dependent results](market-data-engine.md#bars-and-the-month-catalog) for that source. Report a missing or unreadable original explicitly. |
+| Check integrity or require a freshly verified rerun | Hash the requested originals even if metadata matches. Compare against the expected revisions and report any mismatch. Never silently substitute a new revision for a [saved experiment](recorded-session-research.md#what-a-saved-experiment-must-retain). |
+
+This assumes archival files normally stay unchanged. A same-size edit with a preserved modification time can escape the metadata check. Show when the contents were last verified and offer **Check integrity** on demand. When building new cache entries from an original, check the bytes consumed during decoding against the accepted revision before publishing. A change during import must leave the previous entry intact.
+
 ## What a load reads and retains
 
 Plan for a trader to browse a year of candles, load up to a month of trade ticks and inspect minutes to a day of MBO at a time. These are representative workloads. A scan can span much longer periods by releasing completed batches as it advances.
@@ -54,7 +83,7 @@ Plan for a trader to browse a year of candles, load up to a month of trade ticks
 | Configurable disk cache, possibly on a separate SSD | Reuse derived bars, trades, indexes, event chunks and book checkpoints. A 100 GB allowance is an example. |
 | Bounded RAM | Hold active detail, display data, working state and limited read buffers. Account for concurrent charts, replay and scans. |
 
-**Unload** releases memory. **Clear cache** removes rebuildable data for a selection or the whole cache. Protect active ranges from automatic eviction and defer removal of files still in use. Enforce both the configured cap and a free-space reserve. If there is no safe space to reclaim, skip optional cache writes. Preserve original recordings and saved research. When an input changes, invalidate its [dependent results](market-data-engine.md#bars-and-the-month-catalog) before reuse.
+**Unload** releases memory. **Clear cache** removes rebuildable data for a selection or the whole cache. Protect active ranges from automatic eviction and defer removal of files still in use. Enforce both the configured cap and a free-space reserve. If there is no safe space to reclaim, skip optional cache writes. Preserve original recordings, catalog revisions and saved research.
 
 One minute on screen can require a much larger read. The [daily files inspected so far](replay-workflow.md#es-replay-acceptance-scenarios) each contain one Zstandard frame. An offset alone cannot restart decompression inside it. A first visit may read from the beginning of the file. A full revision check can also read the entire file.
 
@@ -70,14 +99,8 @@ For a rule that first requires a closed M1 signal and only then examines trades,
 
 ## First experiment and open choices
 
-[TAU-41](https://linear.app/mitjasiska/issue/TAU-41/evaluate-local-storage-for-a-year-of-candles-and-a-month-of-trade) evaluates local storage for candles and individual executions. Compare indexed SQLite, compact indexed binary files and Parquet. For Parquet, compare reading from C# with Parquet.Net against querying with DuckDB.NET and streaming Arrow batches. Recommend a layout and reader for each workload.
+When the original is a single compressed daily file, preparing one minute can still require decoding the day to find late prints. Prefer retaining the day's executions on disk when the budget allows. Read only the requested detail into memory. For a long scan, consume bounded batches.
 
-The [TAU-40 probe](nautilustrader-evaluation.md#what-one-recorded-day-showed) produced a 9 MB trade file on one ESZ6 day and a 29 ms median warm five-minute query. It excluded rendering, strategy evaluation and book reconstruction. The cost of building the trade file alone is still unknown.
-
-1. **Candles.** Open a year of M15 and M1 independently, including M15 with no M1 source. Then read one day of M1 and a few hours of 15-second bars.
-2. **Trade ticks.** Request one and fifteen minutes early, midway and late in the day. Compare loading a month into memory with streaming it in bounded batches. Repeat a small lookup during a scan.
-3. **Costs and correctness.** Verify values, coverage, ordering and publication positions against direct reads. Separate preparation and source verification from cold and warm reads. Measure time to usable data, peak and retained memory, disk use and space recovered after eviction. Compare SATA and SSD where available and record OS cache conditions.
-
-Use the results to decide how much to prepare per request, including whether to retain a full day of trades. SQLite is also a candidate for the catalog. Source ranking, rollover rules and eviction policy remain open.
+The [first implementation step](local-storage-evaluation.md#smallest-implementation-step) is a headless trade lookup that reuses the SQLite catalog after restart. Measure the complete path from catalog lookup to the first usable batch. Windows and physical drive comparisons remain open, along with source ranking, rollover rules and eviction policy.
 
 Later, measure how long it takes to restore depth within one day from the original recording. Compare book state with uninterrupted replay and test checkpoints with seekable chunks if rereading dominates. Separately, exercise source overrides and invalidation with two synthetic sources and a deliberate gap. Verify the [VWAP scan and replay trace](nautilustrader-evaluation.md#proposed-follow-up-work-and-acceptance-checks) before relying on an accelerated scan.

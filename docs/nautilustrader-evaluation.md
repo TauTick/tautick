@@ -55,7 +55,7 @@ The input matched the published SHA-256 for the [October 28 ESZ6 reference day][
 | All updates in Parquet | 309.24 MB | Book reconstruction from initialization and trade queries |
 | Trades in Parquet | 9.00 MB | Which prints were visible by a given record |
 
-Both Parquet sizes are **additional**. Staging the entire day in memory and writing both files once took 40.3 s with 1.85 GiB peak RSS. The cost of building just the trade file remains open. At 250 equally sized days the trade files alone would add about 2.25 GB. That projection excludes indexes and checkpoints.
+Both Parquet sizes are **additional**. Staging the entire day in memory and writing both files once took 40.3 s with 1.85 GiB peak RSS. This probe did not isolate the cost of building just the trade file. The [later storage comparison](local-storage-evaluation.md) measures trade-only preparation with a different schema and writer. At 250 equally sized days the 9 MB trade files alone would add about 2.25 GB. That projection excludes indexes and checkpoints.
 
 C# matched all 14,955,606 normalized updates field by field against the original reader. It also checked the publication positions of all 520,118 trades. Both query engines returned the same ordered trades for the day and for 12:00–12:05 UTC. The first trade at 9,416 was hidden through 9,421 and appeared at 9,422.
 
