@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+    <PackageReference Include="Parquet.Net" Version="6.1.0" />
+    <PackageReference Include="DuckDB.NET.Data.Full" Version="2.0.1" />
+  </ItemGroup>
+</Project>

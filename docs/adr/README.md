@@ -4,6 +4,10 @@
 
 The trader chooses the history period and candle timeframe independently, saves bookmarks in the database, and can set a usual replay lead-in with individual overrides. Any historical chart can supply an interval for inspecting liquidity. The trader can update an existing historical chart or open a new one to compare intervals. A trader can keep several detail charts visible and can load or unload detail for part of the history. Candle-only replay remains usable when an MBO view reports missing coverage. [Bookmarks](0002-bookmark-areas-of-interest.md) · [Chart browsing and replay](0005-browse-candles-as-soon-as-ready.md)
 
+The trader explicitly requests new history. Scrolling and zooming only change the view. TauTick chooses a compatible source automatically, and the trader can inspect or override that choice without managing individual files. [Loading and source selection](0007-load-history-and-choose-its-source.md)
+
+The [local market data library](../local-market-data.md#storage-decision) will use indexed binary files for candles and individual executions. SQLite will catalog files, revisions and coverage. [Storage measurements](../local-storage-evaluation.md)
+
 Explicitly opening a bookmark in replay starts paused. Charts that replay together can span windows and keep their own settings. The historical overview stays available. Workspace restoration already recovers saved replay positions paused. Current workspace event replay requires MBO input. The agreed candle-only replay and planned heatmap extend that behavior. [Current workspace playback](../workspace.md#replay-groups) · [Current inputs](../workspace.md#replay-a-recorded-range) · [Restoration](../workspace.md#automatic-persistence-restoration-and-migration)
 
 The beta also includes custom indicators, setup rules, strategies, and simulated manual and strategy orders. Dataset scans and replay use the same strategy evaluation, with the same triggers given the same inputs and starting state. A scan can span contract rollovers and each result leads back to the underlying contract. [Beta workflow](0001-first-backtesting-milestone.md) · [Rollovers](0003-run-across-contract-rollovers.md) · [Strategy evaluation](0006-share-strategy-evaluation-between-scans-and-replay.md)
@@ -21,7 +25,7 @@ Continue the discussion one question at a time. A selection can open in a new hi
 | Custom code and simulated trading | Choose a first worked example that runs as both a scan and a replay. Specify required inputs and behavior across gaps. Decide whether manual and strategy orders use identical fill rules, what evidence permits a fill, and how to represent ambiguous bar-only outcomes and slippage. [Framework](0004-build-an-extensible-research-framework.md) · [Strategy evaluation](0006-share-strategy-evaluation-between-scans-and-replay.md) |
 | Beta acceptance | Agree on the representative instrument, recording, machine and acceptable waits for first usable candles, timeframe changes, opening detail and seeking across bookmarks. Include repeat visits, fast playback and peak memory with several intervals open. Limiting simultaneous replays was suggested and remains undecided. [Platform status](../platform-status.md) · [Memory measurements](../replay-workflow.md#one-dataset-for-browsing-and-replay) |
 
-Settle range-bar construction and price-row grouping when specifying those charts. Four ticks per NQ footprint row was an example. The owner deferred rollover mechanics and how much data to prepare in advance until development. Cache format and checkpoint spacing can follow measurements. The later detector experiment has its own questions about inputs, warmup and saved results. [Month catalog](../market-data-engine.md#bars-and-the-month-catalog) · [Recorded-session experiment](../recorded-session-research.md#decisions-still-open)
+Settle range-bar construction and price-row grouping when specifying those charts. Four ticks per NQ footprint row was an example. Rollover mechanics remain open. Measure the [combined catalog and file lookup](../local-storage-evaluation.md#smallest-implementation-step) and decide how much history to prepare per request. Replay checkpoint spacing remains open. The later detector experiment has its own questions about inputs, warmup and saved results. [Recorded-session experiment](../recorded-session-research.md#decisions-still-open)
 
 ## Decisions so far
 
@@ -31,3 +35,4 @@ Settle range-bar construction and price-row grouping when specifying those chart
 - [0004 — Build an extensible research framework for advanced traders](0004-build-an-extensible-research-framework.md)
 - [0005 — Browse candles immediately and manage detail by interval](0005-browse-candles-as-soon-as-ready.md)
 - [0006 — Share strategy evaluation between scans and replay](0006-share-strategy-evaluation-between-scans-and-replay.md)
+- [0007 — Load history on demand and choose its source](0007-load-history-and-choose-its-source.md)
