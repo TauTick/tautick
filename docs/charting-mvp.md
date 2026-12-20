@@ -14,6 +14,8 @@ ATAS documents automatic candle/footprint transitions and separately configurabl
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.
 
+For the [proposed library](local-market-data.md#from-a-year-of-candles-to-one-minute-of-trades), zoom may reveal a loaded footprint. If more history is needed, offer **Load data** for the selected interval. This [explicit loading decision](adr/0007-load-history-and-choose-its-source.md) changes the current overview behavior where zoom can trigger preparation of the day's price levels.
+
 ## Component responsibilities
 
 This table records the original design boundaries. The current [project graph](architecture.md#current-ownership) shows where those responsibilities landed.

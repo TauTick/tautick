@@ -106,7 +106,7 @@ Compare signals by event/time, decision reason and bid/ask-derived signal price.
 The [glossary](../GLOSSARY.md) distinguishes an interval, an experiment, a configuration, a run and an armed attempt. Proposed persistence requirements are:
 
 - Interval/session identity, description, exact boundaries and playback start.
-- Immutable input references with content hashes, contract identity, coverage, schema and normalization versions. A local path is a locator, not sufficient data identity.
+- Immutable input references with content hashes, contract identity, coverage, schema and normalization versions. Save the [actual source for each interval](local-market-data.md#inspect-change-and-compare-sources) even under **Automatic**. A local path alone cannot identify the input.
 - Session/calendar/VWAP conventions and the declared clock, ordering and initialization policies.
 - The ordered manual action timeline, with exact boundaries and action revisions.
 - Named configurations with complete effective settings and detector/core identity.
