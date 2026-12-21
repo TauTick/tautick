@@ -6,7 +6,14 @@ using TauTick.MarketData;
 
 namespace TauTick.Adapters.Databento;
 
-public sealed record RecordingHeader(string Path, RecordedContract[] Contracts, ulong DeclaredStart, ulong? DeclaredEnd);
+public sealed record RecordingHeader(string Path, RecordedContract[] Contracts, ulong DeclaredStart, ulong? DeclaredEnd)
+{
+    internal uint? UniqueInstrument(string symbol)
+    {
+        var match = Array.Find(Contracts, c => c.Symbol == symbol);
+        return match != null && Contracts.Count(c => c.Symbol == symbol || c.Id == match.Id) == 1 ? match.Id : null;
+    }
+}
 internal sealed record SourceStamp(long Length, long ModifiedTicks)
 {
     public static SourceStamp Read(string path)
@@ -18,10 +25,15 @@ internal sealed record SourceStamp(long Length, long ModifiedTicks)
     }
 }
 internal sealed record Verification(SourceStamp? Stamp, string Revision, DateTimeOffset VerifiedUtc);
-internal sealed record Recording(RecordingHeader Header, Verification? Verification);
-internal sealed record Entry(byte[] Digest, TradeCoverageRange[] Coverage, bool Damaged = false);
+internal sealed record Recording(RecordingHeader Header, Verification? Verification, SourceStamp? RegisteredStamp = null);
+// Stored with the clock and covered by the catalog checksum. The first publication
+// in each exchange minute routes narrow queries without opening execution files.
+internal sealed record RecordingFacts(IReadOnlyList<TradeCoverageRange> Coverage, Dictionary<ulong, long> FirstPrint,
+    HistoryBoundary Boundary, ulong? FirstIndex, ulong? LastIndex, bool AllIndexed, ulong? FirstActivity, ulong? LastActivity);
 
-internal sealed class HistoryCatalog : IDisposable
+internal sealed record Entry(byte[] Digest, RecordingFacts? Facts, bool Damaged = false);
+
+internal sealed partial class HistoryCatalog : IDisposable
 {
     private readonly SqliteConnection connection;
 
@@ -42,6 +54,10 @@ internal sealed class HistoryCatalog : IDisposable
                     path TEXT PRIMARY KEY, day INTEGER NOT NULL, header TEXT NOT NULL,
                     registered_stamp TEXT NOT NULL, verification TEXT);
                 CREATE INDEX IF NOT EXISTS by_day ON recordings(day);
+                CREATE TABLE IF NOT EXISTS definition_evidence (
+                    directory TEXT NOT NULL, symbol TEXT NOT NULL, instrument INTEGER NOT NULL,
+                    evidence BLOB NOT NULL, digest BLOB NOT NULL,
+                    PRIMARY KEY(directory, symbol, instrument));
                 CREATE TABLE IF NOT EXISTS entries (
                     name TEXT PRIMARY KEY, revision TEXT NOT NULL, symbol TEXT NOT NULL,
                     instrument INTEGER NOT NULL, series TEXT NOT NULL, digest BLOB NOT NULL,
@@ -75,38 +91,179 @@ internal sealed class HistoryCatalog : IDisposable
         command.ExecuteNonQuery();
     }
 
-    public void RequireReverification(string path, string revision)
+    public void RequireReverification(string path, string? revision = null)
     {
         // Keep the last verified revision for offline reads. Only a successful hash and
         // header check can restore the metadata shortcut, even across a process restart.
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE recordings SET verification=json_set(verification, '$.Stamp', NULL)
-            WHERE path=$path AND json_extract(verification, '$.Revision')=$revision
+            UPDATE recordings SET registered_stamp='null', verification=json_set(verification, '$.Stamp', NULL)
+            WHERE path=$path AND ($revision IS NULL OR json_extract(verification, '$.Revision')=$revision)
             """;
         command.Parameters.AddWithValue("$path", path);
-        command.Parameters.AddWithValue("$revision", revision);
+        command.Parameters.AddWithValue("$revision", (object?)revision ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
-    public Recording Select(HistoryRequest request)
+    public long HeaderBytesRead { get; private set; }
+
+    public Recording[] Select(HistoryRequest request, ulong from, ulong to, Action<string> unavailable,
+        CancellationToken cancellation)
     {
+        long first = (long)(from / HistoryProjection.Day);
+        long last = (long)((to - 1) / HistoryProjection.Day);
+        string? selected = request.SourcePath is null ? null : Path.GetFullPath(request.SourcePath);
+        if (request.AsOf is { } cursor)
+        {
+            if (cursor.ExplicitSource)
+                selected = Path.GetFullPath(cursor.Origin.Path);
+            using var lookup = connection.CreateCommand();
+            lookup.CommandText = "SELECT day FROM recordings WHERE path=$path";
+            lookup.Parameters.AddWithValue("$path", Path.GetFullPath(cursor.Origin.Path));
+            last = (long?)lookup.ExecuteScalar()
+                ?? throw new FileNotFoundException($"Unregistered cursor recording: {cursor.Origin.Path}");
+            if (cursor.FirstDay is { } start)
+            {
+                long selectedStart = start.DayNumber - DateOnly.FromDateTime(DateTime.UnixEpoch).DayNumber;
+                if (selectedStart > last)
+                    throw new ArgumentException("The selected start day is after the cursor recording.");
+                first = Math.Min(first, selectedStart);
+            }
+            first = Math.Min(first, last);
+        }
+        else if (request.ThroughDay is { } through)
+            last = through.DayNumber - DateOnly.FromDateTime(DateTime.UnixEpoch).DayNumber;
+        else if (selected == null && request.AsOfRecord == null
+            && (to - 1) % HistoryProjection.Day >= HistoryProjection.Day - HistoryProjection.Minute)
+            last++; // The final UTC minute can receive prints in the next daily extract.
+
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT header,verification FROM recordings WHERE day=$day";
-        command.Parameters.AddWithValue("$day", (long)(HistoryProjection.Nanos(request.StartUtc) / HistoryProjection.Day));
+        command.CommandText = """
+            SELECT header,verification,registered_stamp FROM recordings
+            WHERE day BETWEEN $first AND $last ORDER BY day,path
+            """;
+        command.Parameters.AddWithValue("$first", first);
+        command.Parameters.AddWithValue("$last", last);
         using var rows = command.ExecuteReader();
-        Recording? selected = null;
+        var candidates = new List<Recording>();
         while (rows.Read())
         {
+            cancellation.ThrowIfCancellationRequested();
             var header = JsonSerializer.Deserialize<RecordingHeader>(rows.GetString(0))!;
-            if (!header.Contracts.Any(c => c.Symbol == request.Symbol)
-                || request.SourcePath != null && Path.GetFullPath(request.SourcePath) != header.Path)
+            if (selected != null && selected != header.Path)
                 continue;
-            if (selected != null)
-                throw new InvalidDataException("Multiple recordings for this symbol and UTC day. Select a source path.");
-            selected = new(header, rows.IsDBNull(1) ? null : JsonSerializer.Deserialize<Verification>(rows.GetString(1)));
+            candidates.Add(new(header, rows.IsDBNull(1) ? null : JsonSerializer.Deserialize<Verification>(rows.GetString(1)),
+                JsonSerializer.Deserialize<SourceStamp>(rows.GetString(2))));
         }
-        return selected ?? throw new FileNotFoundException($"No registered recording for {request.Symbol} on {request.StartUtc:yyyy-MM-dd}.");
+        rows.Close();
+
+        bool MapsSymbol(RecordingHeader header) => header.Contracts.Any(c => c.Symbol == request.Symbol);
+        var recordings = new List<Recording>();
+        foreach (var candidate in candidates)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (MapsSymbol(candidate.Header))
+                recordings.Add(candidate);
+            else if (RefreshCandidate(candidate, request.CheckIntegrity, unavailable) is { } current)
+            {
+                // A former non-match may now contribute or introduce an overlap.
+                Register(current);
+                if (MapsSymbol(current))
+                    recordings.Add(new(current, null));
+            }
+        }
+
+        // A stale header can also cause a false conflict. Recheck only the candidates
+        // involved, keeping the full revision check in HistoryLoad for selected files.
+        var overlaps = recordings.GroupBy(Day).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        bool incompatible = !CompatibleMappings(recordings, request.Symbol);
+        for (int i = recordings.Count - 1; i >= 0; i--)
+        {
+            var recording = recordings[i];
+            bool overlap = overlaps.Contains(Day(recording));
+            if (!overlap && !incompatible)
+                continue;
+            cancellation.ThrowIfCancellationRequested();
+            if (RefreshCandidate(recording, request.CheckIntegrity, unavailable) is not { } current)
+                continue;
+            if (overlap && !MapsSymbol(current))
+            {
+                Register(current);
+                recordings.RemoveAt(i);
+            }
+            else if (!current.Contracts.SequenceEqual(recording.Header.Contracts))
+            {
+                // Never pair a refreshed mapping with an earlier revision. If the
+                // symbol disappeared entirely, fail the mapping check instead of
+                // silently dropping that day from the selection.
+                recordings[i] = new(current, null);
+            }
+        }
+        if (recordings.Count == 0)
+            throw new FileNotFoundException($"No registered recording for {request.Symbol} in the selected range.");
+        var duplicates = recordings.GroupBy(Day).Where(g => g.Count() > 1).SelectMany(g => g).ToArray();
+        if (duplicates.Length > 0)
+            throw new InvalidDataException($"Overlapping daily recordings for {request.Symbol}: {Names(duplicates)}.");
+        if (request.AsOf != null && recordings[^1].Header.Path != Path.GetFullPath(request.AsOf.Origin.Path))
+            throw new InvalidDataException($"Cursor recording does not map {request.Symbol}: {request.AsOf.Origin.Path}");
+        if (!CompatibleMappings(recordings, request.Symbol))
+            throw new InvalidDataException($"Incompatible mappings for {request.Symbol}: {Names(recordings)}.");
+        return recordings.ToArray();
+
+        static ulong Day(Recording recording) => recording.Header.DeclaredStart / HistoryProjection.Day;
+        static string Names(IEnumerable<Recording> inputs) => string.Join(", ", inputs.Select(r => r.Header.Path));
+    }
+
+    private static bool CompatibleMappings(IEnumerable<Recording> recordings, string symbol)
+    {
+        uint? instrument = null;
+        foreach (var recording in recordings)
+        {
+            if (recording.Header.UniqueInstrument(symbol) is not { } id || instrument != null && instrument != id)
+                return false;
+            instrument = id;
+        }
+        return true;
+    }
+
+    private RecordingHeader? RefreshCandidate(Recording candidate, bool check, Action<string> unavailable)
+    {
+        var header = candidate.Header;
+        SourceStamp current;
+        try
+        {
+            current = SourceStamp.Read(header.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Even a previously unrelated symbol can now overlap the selection.
+            if (check)
+                throw new IOException($"Cannot verify candidate recording: {header.Path}", ex);
+            unavailable(header.Path);
+            return null;
+        }
+        if (!check && current == candidate.RegisteredStamp)
+            return null;
+        RecordingHeader actual;
+        try
+        {
+            using var file = File.OpenRead(header.Path);
+            actual = LocalMarketData.ReadHeader(header.Path, file);
+            HeaderBytesRead += file.Position;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or DatabentoDotNet.Dbn.DbnException or ZstdSharp.ZstdException)
+        {
+            RequireReverification(header.Path);
+            throw new InvalidDataException($"Cannot read candidate header {header.Path}: {ex.Message}", ex);
+        }
+        if (actual.DeclaredStart / HistoryProjection.Day != header.DeclaredStart / HistoryProjection.Day
+            || SourceStamp.Read(header.Path) != current)
+        {
+            RequireReverification(header.Path);
+            throw new InvalidDataException($"Recording {header.Path} changed UTC day or changed during inspection. Register again.");
+        }
+        return actual;
     }
 
     public Entry? Find(FileKey key)
@@ -119,8 +276,9 @@ internal sealed class HistoryCatalog : IDisposable
             return null;
         string coverage = row.GetString(1);
         if (row.GetBoolean(3) || !SHA256.HashData(Encoding.UTF8.GetBytes(coverage)).SequenceEqual((byte[])row[2]))
-            return new((byte[])row[0], [], Damaged: true);
-        return new((byte[])row[0], JsonSerializer.Deserialize<TradeCoverageRange[]>(coverage)!);
+            return new((byte[])row[0], null, Damaged: true);
+        var facts = JsonSerializer.Deserialize<RecordingFacts>(coverage);
+        return new((byte[])row[0], facts, Damaged: key.Series == "clock" && facts?.Boundary == null);
     }
 
     public void Quarantine(FileKey key)
@@ -132,9 +290,9 @@ internal sealed class HistoryCatalog : IDisposable
     }
 
     public void Publish(string root, List<(HistoryWriter Writer, byte[] Digest)> files,
-        IReadOnlyList<TradeCoverageRange> coverage, CancellationToken cancellation)
+        RecordingFacts facts, CancellationToken cancellation)
     {
-        string ranges = JsonSerializer.Serialize(coverage);
+        string metadata = JsonSerializer.Serialize(facts);
         using var transaction = connection.BeginTransaction();
         foreach (var (writer, digest) in files)
         {
@@ -150,6 +308,7 @@ internal sealed class HistoryCatalog : IDisposable
             command.Parameters.AddWithValue("$id", key.Instrument);
             command.Parameters.AddWithValue("$series", key.Series);
             command.Parameters.AddWithValue("$digest", digest);
+            var ranges = key.Series == "clock" ? metadata : "null";
             command.Parameters.AddWithValue("$coverage", ranges);
             command.Parameters.AddWithValue("$hash", SHA256.HashData(Encoding.UTF8.GetBytes(ranges)));
             command.ExecuteNonQuery();

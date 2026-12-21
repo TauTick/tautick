@@ -7,88 +7,120 @@ namespace TauTick.Adapters.Databento;
 
 public sealed record HistoryProgress(string Stage, string Path, long Count, string? Message = null);
 
-/// <summary>One request holds one revision and clock across all batches, including a repair.</summary>
-internal sealed class HistoryLoad(string root, HistoryRequest request, Action<HistoryProgress>? progress,
-    CancellationToken cancellation)
+/// <summary>One recording in a request. Pin the verified revision and completed clock before streaming.</summary>
+internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCatalog catalog,
+    Action<HistoryProgress>? progress, CancellationToken cancellation)
 {
     private long bytes;
+    private int blocksRead;
     private bool offline;
-    private bool repaired;
+    private bool prepared;
+    private bool checkedData;
+    private bool needsData;
+    private readonly HashSet<FileKey> repairs = [];
     private string? warning;
     private string path = "";
     private Verification verified = null!;
     private FileKey clockKey = null!;
     private FileKey dataKey = null!;
+    public RecordingHeader Header { get; private set; } = null!;
+    public RecordingFacts Facts { get; private set; } = null!;
+    public HistoryOrigin Origin { get; private set; } = null!;
+    public HistoryClock Clock { get; private set; }
+    public bool Offline => offline;
+    public bool HasEvents { get; private set; }
+    public uint Instrument => clockKey.Instrument;
+    public IReadOnlyList<TradeCoverageRange> Coverage { get; private set; } = [];
+    public HistorySegment Segment => new(Origin, Header.DeclaredStart, Header.DeclaredEnd, verified.VerifiedUtc,
+        Clock.Position.Record == 0 ? null : Clock.Position, Coverage, !prepared, bytes, warning, blocksRead);
 
-    public IEnumerable<HistoryBatch<T>> Read<T>(TimeSpan? interval, int size,
-        Func<IndexedHistoryFile, HistoryClock, HistorySource, ulong, ulong, IEnumerable<T>> project)
+    public void Select(Recording recording, string series, bool cursorFile)
     {
-        if (size is < 1 or > 65_536)
-            throw new ArgumentOutOfRangeException(nameof(size));
-        var (from, to) = HistoryProjection.Range(request, interval);
-        using var catalog = new HistoryCatalog(root);
-        var recording = catalog.Select(request);
         path = recording.Header.Path;
-        var header = Resolve(catalog, recording);
-        var contracts = header.Contracts.Where(c => c.Symbol == request.Symbol).ToArray();
-        if (contracts.Length != 1 || header.DeclaredStart / HistoryProjection.Day != from / HistoryProjection.Day)
-            throw new InvalidDataException($"Recording {path} no longer uniquely maps this contract and UTC day. Register again.");
-        clockKey = new(verified.Revision, request.Symbol, contracts[0].Id, "clock");
-        dataKey = clockKey with { Series = interval == null ? "trades" : "m1" };
-        bool needClock = catalog.Find(clockKey) == null, needData = catalog.Find(dataKey) == null;
-        if (needClock || needData)
-            Prepare(catalog, needClock, needData);
+        Header = Resolve(recording);
+        // A registered mapping may describe an intervening replacement. Key the
+        // series by the mapping verified with these bytes (or the offline revision).
+        if (Header.DeclaredStart / HistoryProjection.Day != recording.Header.DeclaredStart / HistoryProjection.Day
+            || Header.UniqueInstrument(request.Symbol) is not { } instrument)
+            throw new InvalidDataException($"Recording {path} no longer uniquely maps {request.Symbol} on this UTC day. Register again.");
+        if (verified != recording.Verification)
+            catalog.Register(Header, verified);
+        Origin = new(path, verified.Revision);
+        if (cursorFile && request.AsOf is { } cursor && cursor.Origin.Revision != verified.Revision)
+            throw new InvalidDataException($"Cursor revision {cursor.Origin.Revision} no longer matches {path} ({verified.Revision}).");
 
-        FileKey reading = clockKey;
-        IEnumerable<HistoryBatch<T>> Batches(int alreadyDelivered)
+        clockKey = new(verified.Revision, request.Symbol, instrument, "clock");
+        dataKey = clockKey with { Series = series };
+    }
+
+    public void Initialize(ulong from, ulong to, long? limit)
+    {
+        ulong day = Header.DeclaredStart / HistoryProjection.Day * HistoryProjection.Day;
+        bool inRange = day < to && day + HistoryProjection.Day > from;
+        var entry = catalog.Find(clockKey);
+        if (entry == null)
+            Prepare(clock: true, data: inRange && limit != 0 && catalog.Find(dataKey) == null);
+
+        while (true)
         {
-            reading = clockKey;
-            var clockEntry = catalog.Find(clockKey)!;
-            HistoryClock clock;
-            using (var file = Open(clockKey, clockEntry))
-                clock = file.At(request.AsOfRecord);
-            var coverage = HistoryProjection.VisibleCoverage(clockEntry.Coverage, clock, from, to);
-            reading = dataKey;
-            using var data = Open(dataKey, catalog.Find(dataKey)!);
-            var source = new HistorySource(path, request.Symbol, dataKey.Instrument, verified.Revision,
-                verified.VerifiedUtc, clock.Position.Record == 0 ? null : clock.Position, coverage,
-                !needData && !needClock && !repaired, bytes, warning);
-            bool any = false;
-            foreach (var batch in project(data, clock, source, from, to).Chunk(size).Skip(alreadyDelivered))
+            try
             {
-                cancellation.ThrowIfCancellationRequested();
-                any = true;
-                yield return new(source, Array.AsReadOnly(batch));
+                entry ??= catalog.Find(clockKey)!;
+                using var file = Open(clockKey, entry);
+                HasEvents = file.HasRows;
+                Clock = file.At(limit);
+                Facts = entry.Facts!;
+                break;
             }
-            // A repaired overlapping block may have no further matching rows.
-            // Deliver the final diagnostics even when all rows preceded the repair.
-            if (!any)
-                yield return new(source, Array.Empty<T>());
+            catch (HistoryCacheException ex)
+            {
+                Repair(clockKey, ex);
+                entry = null;
+            }
+        }
+        Coverage = HistoryProjection.VisibleCoverage(Facts.Coverage, Clock, from, to);
+        needsData = HasPrints(from, to) || request.CheckIntegrity && inRange;
+        if (needsData && catalog.Find(dataKey) == null)
+            Prepare(clock: false, data: true);
+    }
+
+    private bool HasPrints(ulong from, ulong to) =>
+        HistoryProjection.HasVisiblePrints(Facts.FirstPrint, Clock, from, to);
+
+    public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode)
+    {
+        if (!needsData || (!request.CheckIntegrity || checkedData) && !HasPrints(from, to))
+            yield break;
+        var entry = catalog.Find(dataKey)
+            ?? throw new InvalidDataException($"Missing catalog entry for {dataKey.Series}: {path}");
+        IEnumerable<T> Read(Entry current)
+        {
+            using var file = Open(dataKey, current);
+            foreach (var row in file.Rows(from, to, decode, Block, cancellation))
+                yield return row;
         }
 
-        // A later block can fail after earlier batches have already been delivered.
-        // Restart only on the identical revision, suppressing the delivered prefix.
+        // A later block can fail after earlier batches have been delivered. Retry only
+        // on this revision and discard exactly the prefix already passed to the projection.
         int delivered = 0;
         while (true)
         {
-            using var iterator = Batches(delivered).GetEnumerator();
+            using var rows = Read(entry).Skip(delivered).GetEnumerator();
             while (true)
             {
-                cancellation.ThrowIfCancellationRequested();
-                bool more;
                 try
                 {
-                    more = iterator.MoveNext();
+                    if (!rows.MoveNext())
+                        yield break;
                 }
                 catch (HistoryCacheException ex)
                 {
-                    Repair(catalog, reading, ex);
+                    Repair(dataKey, ex);
+                    entry = catalog.Find(dataKey)!;
                     break;
                 }
-                if (!more)
-                    yield break;
                 delivered++;
-                yield return iterator.Current;
+                yield return rows.Current;
             }
         }
     }
@@ -101,8 +133,12 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
         var file = new IndexedHistoryFile(Path.Combine(root, key.Name), key, entry.Digest);
         try
         {
-            if (request.CheckIntegrity)
+            if (request.CheckIntegrity && (key == clockKey || !checkedData))
+            {
                 file.Validate(cancellation, n => Report($"check-{key.Series}", n));
+                if (key == dataKey)
+                    checkedData = true;
+            }
             return file;
         }
         catch
@@ -112,25 +148,25 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
         }
     }
 
-    public void Block(int count)
+    private void Block(int count)
     {
+        blocksRead++;
         if (count == 1 || count % 128 == 0)
             Report($"read-{dataKey.Series}", count);
     }
 
-    private void Repair(HistoryCatalog catalog, FileKey key, HistoryCacheException error)
+    private void Repair(FileKey key, HistoryCacheException error)
     {
         if (!error.Missing)
             catalog.Quarantine(key);
         string condition = error.Missing ? "Missing" : "Damaged";
-        string reason = $"{condition} {key.Series} cache for {key.Symbol} on {request.StartUtc:yyyy-MM-dd} ({path}): {error.Message}";
-        if (repaired)
+        string reason = $"{condition} {key.Series} cache for {key.Symbol} ({path}): {error.Message}";
+        if (!repairs.Add(key))
             throw new InvalidDataException($"{reason} Already attempted repair.", error);
-        repaired = true;
         Report("repair", 0, reason);
         try
         {
-            Prepare(catalog, key == clockKey, key == dataKey);
+            Prepare(key == clockKey, key == dataKey);
             Warn($"{reason} Repaired from revision {verified.Revision}.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -139,7 +175,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
         }
     }
 
-    private RecordingHeader Resolve(HistoryCatalog catalog, Recording recording)
+    private RecordingHeader Resolve(Recording recording)
     {
         var old = recording.Verification;
         SourceStamp stamp;
@@ -178,22 +214,21 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
             return recording.Header;
         }
         verified = new(stamp, digest, DateTimeOffset.UtcNow);
-        catalog.Register(header, verified);
         return header;
     }
 
-    private void Prepare(HistoryCatalog catalog, bool clock, bool data)
+    private void Prepare(bool clock, bool data)
     {
         if (offline)
             throw new IOException($"Original recording required for {dataKey.Series}: {path}");
         Report("prepare", 0);
         using var events = clock ? new HistoryWriter(root, clockKey) : null;
         using var series = data ? new HistoryWriter(root, dataKey) : null;
-        IReadOnlyList<TradeCoverageRange> coverage;
+        RecordingFacts facts;
         long records;
         try
         {
-            (coverage, records) = Decode(events, series);
+            (facts, records) = Decode(events, series);
         }
         catch (Exception ex) when (ex is InvalidDataException or DbnException or ZstdException or EndOfStreamException)
         {
@@ -210,11 +245,12 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
             staged.Validate(cancellation, n => Report($"validate-{writer.Key.Series}", n));
             files.Add((writer, checksum));
         }
-        catalog.Publish(root, files, coverage, cancellation);
+        catalog.Publish(root, files, facts, cancellation);
+        prepared = true;
         Report("prepared", records);
     }
 
-    private (IReadOnlyList<TradeCoverageRange> Coverage, long Records) Decode(HistoryWriter? events, HistoryWriter? series)
+    private (RecordingFacts Facts, long Records) Decode(HistoryWriter? events, HistoryWriter? series)
     {
         using var source = File.OpenRead(path);
         using var digest = SHA256.Create();
@@ -222,13 +258,16 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
         using var hashed = new CryptoStream(observed, digest, CryptoStreamMode.Read);
         using var reader = new DatabentoMboReader(hashed, request.Symbol, cancellation: cancellation,
             instrumentId: dataKey.Instrument);
-        var coverage = HistoryProjection.Build(reader, HistoryProjection.Nanos(reader.DayStartUtc),
-            events == null ? null : events.Clock,
+        var firstPrint = new Dictionary<ulong, long>();
+        var (coverage, boundary) = HistoryProjection.Build(reader, events == null ? null : events.Clock,
             series != null && dataKey.Series == "trades" ? series.Trade : null,
-            series != null && dataKey.Series == "m1" ? series.Minute : null, cancellation);
+            series != null && dataKey.Series == "m1" ? series.Minute : null, cancellation,
+            events != null ? firstPrint : null);
         if (hashed.ReadByte() != -1 || Convert.ToHexString(digest.Hash!) != verified.Revision || SourceStamp.Read(path) != verified.Stamp)
             throw new InvalidDataException($"Original changed during preparation of {path}. Expected {verified.Revision}.");
-        return (coverage, reader.RecordsRead);
+        return (new(coverage, firstPrint, boundary, reader.FirstFileIndexNanoseconds, reader.LastFileIndexNanoseconds,
+            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds),
+            reader.RecordsRead);
     }
 
     private void Observe(string stage, int count)
@@ -241,7 +280,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, Action<Hi
             Report(stage, bytes);
     }
 
-    private void Warn(string message)
+    public void Warn(string message)
     {
         warning = warning == null ? message : $"{warning} {message}";
         Report("warning", 0, message);

@@ -2,7 +2,7 @@
 
 The headless .NET market data session publishes trades, bars and resting depth at completed source positions. The [Replay Inspector](replay-inspector.md) consumes these outputs for recorded replay and a simulated live feed. The [time-bar contract](time-bars.md) defines clock, coverage and correction behavior.
 
-The workspace and Inspector share a recorded-day cache. The [headless history reader](local-history.md) serves single-recording bars and trades. The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
+The workspace and Inspector share a recorded-day cache. The [headless history reader](local-history.md) serves bars and trades across daily recordings of one contract. The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
 
 ## Starting point
 
@@ -78,7 +78,7 @@ The headless runner advances a market clock directly to the next input or eligib
 
 ## Reading history in browsing and replay
 
-Use [one interface](adr/0008-share-history-reads-between-browsing-and-replay.md) for a chart, study or strategy requesting the same range. The existing [in-memory session queries](time-bars.md#headless-queries) provide the reference behavior for completed events. The [single-day catalog](local-history.md) lets a caller read history after restart without first running a replay.
+Use [one interface](adr/0008-share-history-reads-between-browsing-and-replay.md) for a chart, study or strategy requesting the same range. The existing [in-memory session queries](time-bars.md#headless-queries) provide the reference behavior for completed events. The [multi-day catalog](local-history.md) lets a caller read history after restart without first running a replay.
 
 Expose dedicated asynchronous methods by data type. The caller chooses how to receive the range. For example, consider ESZ6 trades on 28 October 2026 from 12:00 to 12:01 UTC.
 
@@ -89,7 +89,7 @@ Expose dedicated asynchronous methods by data type. The caller chooses how to re
 
 Both range methods capture the visibility limit when the request starts. A slow reader keeps that limit across batches even if replay advances. Changing the batch size must leave the combined trades, source positions and coverage identical to the snapshot, including for a quiet minute or a gap.
 
-The [first headless implementation](local-history.md#range-and-cursor-contract) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and an aligned UTC range. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
+The [headless implementation](local-history.md#range-and-cursor-contract) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and an aligned UTC range. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
 
 | Part of the lookup | Contract |
 | --- | --- |
@@ -136,16 +136,16 @@ Keep trade and depth coverage separate. If the heatmap lacks [valid depth](local
 
 ## Ordering, clocks and recovery
 
-- **Cursor and publication.** Preserve the concrete instrument, source identity, ordered position, exchange and receive nanoseconds, and quality flags. The daily CLI's one-based record number stays meaningful within its file. A multi-file cursor also needs a recording and segment identity. A live adapter supplies a position within a connection or capture generation. Equal timestamps, no-action event closures and events spanning input buffers are normal. Emit only complete events for that instrument. An event can complete several bars and the consumer receives them in order.
+- **Cursor and publication.** Preserve the concrete instrument, source identity, ordered position, exchange and receive nanoseconds, and quality flags. The daily CLI's one-based record number stays meaningful within its file. The [multi-file reader](local-history.md#range-and-cursor-contract) qualifies it with a recording path and revision. A live adapter supplies a position within a connection or capture generation. Equal timestamps, no-action event closures and events spanning input buffers are normal. Emit only complete events for that instrument. An event can complete several bars and the consumer receives them in order.
 - **Market time and playback speed.** Use source order for applying updates. Specify the timestamp basis for each series. The implemented time bars use exchange time with UTC half-open intervals `[start, end)`. A trade exactly at the right edge opens the next bar. A boundary or end of coverage must be established before publishing a bar as final. A buffer ending or the UI pausing establishes neither. If a late print would revise a finalized interval, mark the affected series for correction and retain the input. Make the revision visible to readers. Test this policy before persisting a format.
 - **Availability.** A completed initialization makes depth readable. A valid level can contain zero. Missing initialization, a reported gap or a truncated event carries an explicit unavailable state. Losing depth and losing trade coverage are separate conditions. A reconnect starts a new source generation. Resume valid depth after verified continuity or a fresh initialization and ordered catch-up. Prevent delivery of frames from a superseded session after a seek, switch or close.
 - **Resource ownership.** An exact observer may inspect an in-process book synchronously at the completed cursor. A renderer gets an immutable frame or owned bounded slice. Bound queues and release each caller's requests on close. Cancel shared reads only when no consumer needs them. In live mode, if input loss is unavoidable, report the discontinuity and recover according to the affected input. A slow UI can coalesce frames. A resting-liquidity heatmap needs all relevant depth changes over time, including a level that appears and disappears between two paints. Calculate those changes before display updates are coalesced.
 
 ## Bars and the month catalog
 
-The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The wider catalog below would persist series across days and answer range requests. Measurements cover one production-day cache miss and an earlier 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
+The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The separate [headless catalog](local-history.md) persists M1 and trades by recording and combines visible contributions across UTC days. Its [Linux measurements](local-history.md#linux-validation-and-timings) cover range requests. Earlier measurements cover one production-day cache miss and a 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
 
-In the planned library, [registering a folder](local-market-data.md#registering-a-folder) reads file metadata and provider headers only. Keep the declared ranges, verified content revisions and observed market coverage distinct. An explicit load or strategy run triggers [verification and preparation](local-market-data.md#when-to-verify-a-recording) for the required recordings.
+In the headless reader, [registering a folder](local-market-data.md#registering-a-folder) reads file metadata and provider headers only. Keep the declared ranges, verified content revisions and observed market coverage distinct. An explicit load or strategy run triggers [verification and preparation](local-market-data.md#when-to-verify-a-recording) for the required recordings.
 
 The [local market data library](local-market-data.md#how-tautick-chooses-the-data) will check each series against its own requirements and consider the replay group's active requests together. Return the selected source and reason to the host so the trader can see and override the choice. Use suitable bars directly for a candle-only request. Share a recording when another view already needs it and the inputs match. Keep the original recording as the reference for order-book replay.
 
@@ -241,7 +241,7 @@ For 2028-02-29 with seed 34, record 4 trades five at 100. The event closes at re
 
 ## Delivery order and acceptance
 
-Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. Rows 4–8 retain the broader proposals, including catalog-backed month browsing, general seeking and workspace adoption. Their order is a design suggestion.
+Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. The [headless reader](local-history.md) delivers the month catalog and trade lookup in row 4. Inspector integration, general seeking and workspace adoption remain proposed. Their order is a design suggestion.
 
 | Order | Deliverable | Acceptance check |
 | --- | --- | --- |
@@ -268,11 +268,11 @@ For example, use these invented trades at three successive completed cursors. Ea
 
 A replay stopped at B must show the state in row B even if a cached candle already includes C. Split the recording between B and C, deliver them together from simulated live, and repeat with both delivered before a single UI paint.
 
-Record **achieved replay speed** as covered market duration divided by elapsed processing time, alongside records/events per second, peak process memory, I/O and strategy workload. State the clock coverage used in that ratio so a weekend cannot inflate the result. Benchmark bar-only and event/depth strategies separately. For the month chart, time import, range loading, first usable frame and interaction independently. Record machine, build, input coverage and cold/warm cache state. The TAU-15 measurements establish sequential book throughput on one day. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) measures specific day opens and interval preparations. The 100× strategy run and month catalog still need their own measurements.
+Record **achieved replay speed** as covered market duration divided by elapsed processing time, alongside records/events per second, peak process memory, I/O and strategy workload. State the clock coverage used in that ratio so a weekend cannot inflate the result. Benchmark bar-only and event/depth strategies separately. For the month chart, time import, range loading, first usable frame and interaction independently. Record machine, build, input coverage and cold/warm cache state. The TAU-15 measurements establish sequential book throughput on one day. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) measures specific day opens and interval preparations. The [month catalog timings](local-history.md#linux-validation-and-timings) cover headless reads. The 100× strategy run and catalog-backed UI still need their own measurements.
 
 ### Decisions to settle with fixtures
 
-Before publishing catalog-wide reusable series, confirm the ES session calendar and how the [implemented time-bar correction rules](time-bars.md) carry across days. Test the SQLite schema and versioned binary layout together on the [first range lookup](local-storage-evaluation.md#smallest-implementation-step). Measure [what makes a seek slow](#automatic-replay-checkpoints) before choosing an optimization. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
+The [multi-day history reader](local-history.md#finding-a-late-print) exercises the SQLite catalog and versioned files together, including cross-day time-bar corrections. Confirm the ES session calendar before implementing session-anchored series. Measure [what makes a seek slow](#automatic-replay-checkpoints) before choosing an optimization. Choose a live provider when its timestamps, trade granularity, initialization and recovery can be checked against the same fixtures. Strategy signal evaluation comes first. Order matching, simulated fills and brokerage need their own execution design.
 
 ### Recorded workspace replay groups
 

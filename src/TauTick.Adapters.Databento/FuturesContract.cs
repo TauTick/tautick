@@ -53,11 +53,15 @@ public static class FuturesContract
     }
 
     public static Interval RecordingWindow(ulong start, ulong? end, CachedRecording? recording)
+        => RecordingWindow(start, end, recording?.FirstFileIndexNanoseconds, recording?.LastFileIndexNanoseconds,
+            recording?.AllRecordsIndexed == true);
+
+    internal static Interval RecordingWindow(ulong start, ulong? end, ulong? firstIndex, ulong? lastIndex, bool allIndexed)
     {
-        var from = DbnTime.ToInstant(Math.Min(start, recording?.FirstFileIndexNanoseconds ?? start));
-        var last = DbnTime.ToInstant(Math.Max(start, recording?.LastFileIndexNanoseconds ?? start)) + Duration.Epsilon;
+        var from = DbnTime.ToInstant(Math.Min(start, firstIndex ?? start));
+        var last = DbnTime.ToInstant(Math.Max(start, lastIndex ?? start)) + Duration.Epsilon;
         if (end is { } declared) return new(from, Instant.Max(DbnTime.ToInstant(declared), last));
-        if (recording is { AllRecordsIndexed: true, LastFileIndexNanoseconds: not null }) return new(from, last);
+        if (allIndexed && lastIndex.HasValue) return new(from, last);
         // A missing receive index can follow every observed index in this daily extract.
         return new(from, from.InUtc().Date.PlusDays(1).AtMidnight().InUtc().ToInstant());
     }
@@ -102,11 +106,19 @@ public static class FuturesContract
         private readonly InstrumentIdentity product;
         public RecordedContract Contract { get; }
 
-        public HistoryDefinitions(RecordedContract contract, IEnumerable<string> recordingPaths, CancellationToken stop)
+        private HistoryDefinitions(RecordedContract contract)
         {
             Contract = contract;
             if (!TryResolve(contract.Symbol, null, out product))
                 throw new InvalidDataException($"Expected an outright futures contract for {contract}.");
+        }
+
+        internal HistoryDefinitions(RecordedContract contract, IEnumerable<Definition> evidence) : this(contract)
+            => matches.AddRange(evidence);
+
+        public HistoryDefinitions(RecordedContract contract, IEnumerable<string> recordingPaths, CancellationToken stop)
+            : this(contract)
+        {
             var directories = recordingPaths.Select(p => Path.GetDirectoryName(Path.GetFullPath(p))!).Distinct();
             foreach (var directory in directories)
             {
@@ -126,10 +138,14 @@ public static class FuturesContract
         /// has no certified tick covering the whole recording.</summary>
         public (InstrumentIdentity Instrument, decimal? ApplicableTick) Resolve(
             ulong start, ulong? end, CachedRecording recording, CancellationToken stop)
+            => Resolve(RecordingWindow(start, end, recording), recording.FirstSelectedEventNanoseconds,
+                recording.LastSelectedEventNanoseconds, stop);
+
+        internal (InstrumentIdentity Instrument, decimal? ApplicableTick) Resolve(
+            Interval window, ulong? firstActivity, ulong? lastActivity, CancellationToken stop)
         {
             // A definition beside any selected file is evidence for this contract. Apply
             // the same receipt cutoff as a single-file lookup, even on a daily cache hit.
-            var window = RecordingWindow(start, end, recording);
             var definitions = matches.Where(d => d.Received is null || d.Received < window.End).ToArray();
             var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop);
             if (ticks.Conflicting)
@@ -139,7 +155,7 @@ public static class FuturesContract
                 if (!missingYearOnly)
                     throw new InvalidDataException($"Cannot verify one maturity for {Contract}. Check the local instrument definitions.");
             }
-            else if (recording.FirstSelectedEventNanoseconds is { } first && recording.LastSelectedEventNanoseconds is { } last &&
+            else if (firstActivity is { } first && lastActivity is { } last &&
                 !WithinLifetime(Contract.Symbol, month, definitions, DbnTime.ToInstant(first), DbnTime.ToInstant(last)))
                 throw new InvalidDataException($"Selected activity falls outside the maturity lifetime for {Contract}.");
             return (identity, ticks.Increment ?? identity.TickSize);
@@ -153,8 +169,7 @@ public static class FuturesContract
         foreach (var path in Directory.EnumerateFiles(directory))
         {
             stop.ThrowIfCancellationRequested();
-            if (!path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase) &&
-                !path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsDefinition(path)) continue;
             int firstMatch = definitions.Count;
             try
             {
@@ -216,7 +231,7 @@ public static class FuturesContract
             false, evidence);
     }
 
-    private sealed record Definition(Instant? Received, DateOnly? Month, Instant? Activation, Instant? End,
+    internal sealed record Definition(Instant? Received, DateOnly? Month, Instant? Activation, Instant? End,
         bool InvalidLifetime, bool Deleted, decimal? Tick)
     {
         public bool IncompleteFile { get; init; }
@@ -294,7 +309,11 @@ public static class FuturesContract
         return (possible, identifiesMonth, certified ? evidence.Increment : null, evidence);
     }
 
-    private static void ReadDefinitions(string path, RecordedContract contract, DateOnly? knownMonth,
+    internal static bool IsDefinition(string path) =>
+        path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase);
+
+    internal static void ReadDefinitions(string path, RecordedContract contract, DateOnly? knownMonth,
         Interval? recording, List<Definition> matches, CancellationToken stop)
     {
         using var input = File.OpenRead(path);

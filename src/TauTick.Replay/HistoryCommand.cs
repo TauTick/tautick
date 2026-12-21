@@ -16,10 +16,15 @@ internal static class HistoryCommand
         TauTick.Replay history register CACHE FOLDER
         TauTick.Replay history bars CACHE SYMBOL START_UTC END_UTC [--minutes N] [options]
         TauTick.Replay history trades CACHE SYMBOL START_UTC END_UTC [options]
-        Options: --at RECORD --batch COUNT --source PATH --check --summary
+        Options: --cursor JSON | --at RECORD [--recording PATH SHA256 [--first-day YYYY-MM-DD]] | --through YYYY-MM-DD
+                 --batch COUNT --source PATH --check --summary --repeat COUNT
         Use ISO 8601 UTC times ending in Z. Minute widths: 1 (default), 5, 15, 30, 60, 240.
         """;
-    private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error)
     {
@@ -55,7 +60,10 @@ internal static class HistoryCommand
             }
             if (args is not ["bars" or "trades", _, var symbol, var start, var end, ..])
                 throw new ArgumentException(Usage);
-            int minutes = 1, size = 1024;
+            int minutes = 1, size = 1024, repeat = 1;
+            HistoryOrigin? origin = null;
+            HistoryCursor? saved = null;
+            DateOnly? firstDay = null, through = null;
             long? at = null;
             string? path = null;
             bool check = false, summary = false;
@@ -67,17 +75,37 @@ internal static class HistoryCommand
                     case "--minutes" when args[0] == "bars": minutes = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--at": at = long.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--batch": size = int.Parse(Value(), CultureInfo.InvariantCulture); break;
+                    case "--recording": origin = new(Value(), Value()); break;
+                    case "--cursor":
+                        saved = JsonSerializer.Deserialize<HistoryCursor>(Value(), Json);
+                        if (saved?.Origin == null || string.IsNullOrEmpty(saved.SelectionRevision)
+                            || saved.FirstDay == null || string.IsNullOrWhiteSpace(saved.Origin.Path))
+                            throw new ArgumentException("Expected a complete source.Cursor object.");
+                        break;
+                    case "--first-day": firstDay = DateOnly.ParseExact(Value(), "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
+                    case "--through": through = DateOnly.ParseExact(Value(), "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
+                    case "--repeat": repeat = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--source": path = Value(); break;
                     case "--check": check = true; break;
                     case "--summary": summary = true; break;
                     default: throw new ArgumentException(Usage);
                 }
             }
-            var request = new HistoryRequest(symbol, Utc(start), Utc(end), at, check, path);
-            if (args[0] == "bars")
-                await Write(library.StreamBarsAsync(request, TimeSpan.FromMinutes(minutes), size, stop.Token));
-            else
-                await Write(library.StreamTradesAsync(request, size, stop.Token));
+            if (repeat < 1 || origin != null && at == null || firstDay != null && origin == null
+                || saved != null && at != null)
+                throw new ArgumentException(Usage);
+            var request = new HistoryRequest(symbol, Utc(start), Utc(end), origin == null ? at : null, check, path,
+                origin == null ? saved : new(origin, at!.Value, firstDay), through);
+            for (int run = 0; run < repeat; run++)
+            {
+                if (run > 0)
+                    timer.Restart();
+                preparedMs = null;
+                if (args[0] == "bars")
+                    await Write(library.StreamBarsAsync(request, TimeSpan.FromMinutes(minutes), size, stop.Token));
+                else
+                    await Write(library.StreamTradesAsync(request, size, stop.Token));
+            }
             return 0;
 
             async Task Write<T>(IAsyncEnumerable<HistoryBatch<T>> batches)
@@ -95,7 +123,8 @@ internal static class HistoryCommand
                 }
                 output.WriteLine(JsonSerializer.Serialize(new
                 {
-                    source, count, preparedMs, firstMs, fullMs = timer.Elapsed.TotalMilliseconds
+                    source, count, preparedMs, firstMs, fullMs = timer.Elapsed.TotalMilliseconds,
+                    peakBytes = Process.GetCurrentProcess().PeakWorkingSet64
                 }, Json));
             }
         }
@@ -105,7 +134,7 @@ internal static class HistoryCommand
             return 130;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-            or ArgumentException or FormatException or OverflowException or DbnException or ZstdException or SqliteException)
+            or ArgumentException or FormatException or OverflowException or JsonException or DbnException or ZstdException or SqliteException)
         {
             error.WriteLine(ex.Message);
             return 1;

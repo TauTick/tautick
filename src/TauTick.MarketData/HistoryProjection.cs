@@ -6,9 +6,15 @@ public readonly record struct HistoryClock(ReplayPosition Position, ulong Waterm
 
 /// <summary>OHLCV after a trade publication. The previous watermark tests closure at any parent width.</summary>
 public readonly record struct MinuteVersion(ulong Start, long Record, ulong PreviousWatermark,
-    long Open, long High, long Low, long Close, long Volume);
+    long Open, long High, long Low, long Close, long Volume, ulong FirstTime, ulong LastTime);
 
-/// <summary>Single UTC day projection for sources that publish coverage in exchange-time order.</summary>
+/// <summary>A trailing channel notice only advances exchange time at the next completed event.</summary>
+public sealed record HistoryBoundary(long FirstCompletion, ulong TrailingNoticeTime);
+
+public sealed record MinuteSegment(HistoryOrigin? Origin, HistoryClock Clock, HistoryBoundary Boundary,
+    IEnumerable<MinuteVersion> Versions);
+
+/// <summary>Completed-event projection for sources that publish coverage in exchange-time order.</summary>
 public static class HistoryProjection
 {
     public const ulong Minute = 60_000_000_000;
@@ -19,8 +25,13 @@ public static class HistoryProjection
     {
         if (request.StartUtc.Offset != TimeSpan.Zero || request.EndUtc.Offset != TimeSpan.Zero
             || request.StartUtc < DateTimeOffset.UnixEpoch || request.EndUtc <= request.StartUtc
-            || request.EndUtc.AddTicks(-1).Date != request.StartUtc.Date || request.AsOfRecord < 0)
-            throw new ArgumentException("Expected a nonempty UTC range within one day and a nonnegative cursor.");
+            || request.AsOfRecord < 0 || request.AsOf?.Record < 0
+            || request.AsOf != null && request.ThroughDay != null
+            || request.ThroughDay < DateOnly.FromDateTime(request.EndUtc.AddTicks(-1).Date)
+            || (request.AsOfRecord != null || request.SourcePath != null)
+                && (request.EndUtc.AddTicks(-1).Date != request.StartUtc.Date
+                    || request.AsOf != null || request.ThroughDay != null))
+            throw new ArgumentException("Expected a nonempty UTC range and one compatible source or cursor selection.");
         ulong from = Nanos(request.StartUtc), to = Nanos(request.EndUtc);
         if (interval is not { } width)
             return (from, to);
@@ -31,14 +42,21 @@ public static class HistoryProjection
         return (from - from % step, checked(to + (step - to % step) % step));
     }
 
-    public static IReadOnlyList<TradeCoverageRange> Build(IOrderBookSource source, ulong dayStart,
+    /// <summary>First completed publication per exchange minute. A later recording can
+    /// contribute a print even when its coverage starts after the requested range.</summary>
+    public static bool HasVisiblePrints(IReadOnlyDictionary<ulong, long> firstPrint, HistoryClock clock,
+        ulong from, ulong to) => firstPrint.Any(pair => pair.Key < to && pair.Key + Minute > from
+            && pair.Value <= clock.Position.Record);
+
+    public static (IReadOnlyList<TradeCoverageRange> Coverage, HistoryBoundary Boundary) Build(IOrderBookSource source,
         Action<HistoryClock>? clock, Action<PublishedTrade>? trade, Action<MinuteVersion>? minute,
-        CancellationToken cancellation)
+        CancellationToken cancellation, Dictionary<ulong, long>? firstPrint = null)
     {
         var cursor = new SourceEventCursor(source.InstrumentId);
         var pending = new List<TradePrint>();
         var minutes = new Dictionary<ulong, Candle>();
         var coverage = new List<TradeCoverageRange>();
+        long firstCompletion = 0;
         ulong watermark = 0, pendingTime = 0, confirmed = 0;
         while (source.TryRead(out var update))
         {
@@ -58,6 +76,8 @@ public static class HistoryProjection
                 continue;
             }
 
+            if (firstCompletion == 0)
+                firstCompletion = update.Position.Record;
             ulong previous = watermark;
             if (update.TradeCoverage is { } range)
             {
@@ -80,18 +100,24 @@ public static class HistoryProjection
             {
                 trade?.Invoke(new(item, update.Position));
                 ulong time = item.Position.EventNanoseconds;
-                if (minute == null || time < dayStart || time - dayStart >= Day)
-                    continue;
                 ulong start = time - time % Minute;
+                if (firstPrint != null && firstPrint.TryAdd(start, update.Position.Record) && firstPrint.Count > 65_536)
+                    throw new InvalidDataException("Too many distinct exchange minutes in one recording.");
+                if (minute == null)
+                    continue;
                 if (!minutes.TryGetValue(start, out var candle))
+                {
+                    if (minutes.Count == 65_536)
+                        throw new InvalidDataException("Too many distinct exchange minutes in one recording.");
                     minutes.Add(start, candle = new Candle());
+                }
                 minute(candle.Apply(start, item, update.Position.Record, previous));
             }
             pending.Clear();
         }
         if (cursor.InsideEvent)
             throw new InvalidDataException("Recording ends inside an unfinished event.");
-        return coverage.AsReadOnly();
+        return (coverage.AsReadOnly(), new(firstCompletion, pendingTime));
     }
 
     private sealed class Candle
@@ -111,7 +137,7 @@ public static class HistoryProjection
             high = Math.Max(high, price);
             low = Math.Min(low, price);
             volume = checked(volume + print.Quantity);
-            return new(start, record, previous, open, high, low, close, volume);
+            return new(start, record, previous, open, high, low, close, volume, first, last);
         }
     }
 
@@ -126,36 +152,81 @@ public static class HistoryProjection
         ulong from, ulong to) => rows.Where(row => row.VisibleAt.Record <= clock.Position.Record
             && row.Print.Position.EventNanoseconds >= from && row.Print.Position.EventNanoseconds < to);
 
-    public static IEnumerable<TimeBarInterval> Bars(IEnumerable<MinuteVersion> rows, HistoryClock clock,
+    public static IReadOnlyList<TradeCoverageRange> MergeCoverage(IEnumerable<TradeCoverageRange> ranges)
+        => Array.AsReadOnly(SessionTradeHistory.MergeCoverage(ranges));
+
+    // The accumulator holds one exchange day. Each recording supplies cumulative versions
+    // of its own contribution only, so a change of revision never requires rewriting a neighbor.
+    public static IEnumerable<TimeBarInterval> Bars(IReadOnlyList<MinuteSegment> segments,
         IReadOnlyList<TradeCoverageRange> coverage, ulong from, ulong to, TimeSpan interval)
     {
-        var latest = new Dictionary<ulong, MinuteVersion>();
-        foreach (var row in rows)
-            if (row.Record <= clock.Position.Record && row.Start >= from && row.Start < to)
-                latest[row.Start] = row;
-
         ulong width = (ulong)interval.Ticks * 100;
-        var ranges = coverage.ToArray();
+        ulong watermark = 0, pendingTime = 0;
+        var minutes = new Dictionary<ulong, MinuteVersion>();
+        var corrections = new Dictionary<ulong, (int Segment, long Record)>();
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var segment = segments[i];
+            // The first event publishes the preceding recording's trailing notice.
+            // Only later events can correct a candle closed by that publication.
+            ulong afterFirst = Math.Max(watermark, pendingTime);
+            var latest = new Dictionary<ulong, MinuteVersion>();
+            foreach (var row in segment.Versions)
+                if (row.Record <= segment.Clock.Position.Record && row.Start >= from && row.Start < to)
+                    latest[row.Start] = row;
+
+            foreach (var (minute, row) in latest)
+            {
+                ulong parent = minute - minute % width;
+                // The latest print has the greatest pre-publication watermark. A newer
+                // recording always wins over a higher record number in an older one.
+                ulong preceding = row.Record == segment.Boundary.FirstCompletion ? watermark : afterFirst;
+                if (Math.Max(preceding, row.PreviousWatermark) >= parent + width
+                    && (!corrections.TryGetValue(parent, out var previous) || previous.Segment < i
+                        || previous.Record < row.Record))
+                    corrections[parent] = (i, row.Record);
+
+                minutes[minute] = minutes.TryGetValue(minute, out var earlier) ? Merge(earlier, row) : row;
+            }
+            if (segment.Clock.Position.Record != 0)
+            {
+                watermark = Math.Max(afterFirst, segment.Clock.Watermark);
+                pendingTime = segment.Boundary.TrailingNoticeTime;
+            }
+        }
+
+        var ranges = coverage.Where(r => r.EndNanoseconds > from && r.StartNanoseconds < to).ToArray();
         for (ulong start = from; start < to; start += width)
         {
             var utc = DateTimeOffset.UnixEpoch.AddTicks((long)(start / 100));
             Bar? values = null;
-            long? correction = null;
             for (ulong m = start; m < start + width; m += Minute)
             {
-                if (!latest.TryGetValue(m, out var row))
+                if (!minutes.TryGetValue(m, out var row))
                     continue;
                 const decimal scale = 1_000_000_000m;
                 values = new Bar(utc, interval, values?.Open ?? row.Open / scale,
                     Math.Max(values?.High ?? decimal.MinValue, row.High / scale),
                     Math.Min(values?.Low ?? decimal.MaxValue, row.Low / scale), row.Close / scale,
                     checked((values?.Volume ?? 0) + row.Volume));
-                // Watermarks are monotone. If any print corrected this parent, the latest one did too.
-                if (row.PreviousWatermark >= start + width)
-                    correction = Math.Max(correction ?? 0, row.Record);
             }
+            bool corrected = corrections.TryGetValue(start, out var correction);
             yield return new(utc, interval, values, SessionTradeHistory.Coverage(ranges, start, start + width),
-                clock.Watermark >= start + width, correction);
+                watermark >= start + width, corrected ? correction.Record : null)
+            {
+                CorrectionOrigin = corrected ? segments[correction.Segment].Origin : null
+            };
         }
     }
+
+    private static MinuteVersion Merge(MinuteVersion earlier, MinuteVersion later) => later with
+    {
+        Open = earlier.FirstTime <= later.FirstTime ? earlier.Open : later.Open,
+        Close = earlier.LastTime > later.LastTime ? earlier.Close : later.Close,
+        FirstTime = Math.Min(earlier.FirstTime, later.FirstTime),
+        LastTime = Math.Max(earlier.LastTime, later.LastTime),
+        High = Math.Max(earlier.High, later.High),
+        Low = Math.Min(earlier.Low, later.Low),
+        Volume = checked(earlier.Volume + later.Volume)
+    };
 }
