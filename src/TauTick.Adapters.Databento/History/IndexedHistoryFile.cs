@@ -8,7 +8,19 @@ namespace TauTick.Adapters.Databento;
 
 // The catalog holds the SHA-256 of the fixed header and complete index. Each index
 // entry includes the hash of one compressed block. No untrusted allocation sizes.
-internal sealed record Block(long Offset, int Bytes, int Count, ulong Min, ulong Max, byte[] Hash);
+internal readonly record struct Block(long Offset, int Bytes, int Count, ulong Min, ulong Max, ReadOnlyMemory<byte> Hash)
+{
+    internal const int Size = 64;
+
+    public static Block At(ReadOnlyMemory<byte> index, int position)
+    {
+        var entry = index.Slice(Size * position, Size);
+        var bytes = entry.Span;
+        return new(BinaryPrimitives.ReadInt64LittleEndian(bytes), BinaryPrimitives.ReadInt32LittleEndian(bytes[8..]),
+            BinaryPrimitives.ReadInt32LittleEndian(bytes[12..]), BinaryPrimitives.ReadUInt64LittleEndian(bytes[16..]),
+            BinaryPrimitives.ReadUInt64LittleEndian(bytes[24..]), entry[32..]);
+    }
+}
 
 internal sealed record FileKey(string Revision, string Symbol, uint Instrument, string Series)
 {
@@ -60,7 +72,20 @@ internal sealed class HistoryWriter : IDisposable
         Added(trade.Print.Position.EventNanoseconds, 512);
     }
 
+    // Keep only the newest version of each minute pending (bounded by Build).
+    // Within a minute all versions still appear in publication order, including
+    // ties. A completed recording needs only the blocks containing the tail.
+    private readonly Dictionary<ulong, CandleVersion> latest = [];
+    public MinuteIndex? Minutes { get; private set; }
+
     public void Minute(CandleVersion version)
+    {
+        if (latest.TryGetValue(version.Start, out var previous))
+            WriteMinute(previous);
+        latest[version.Start] = version;
+    }
+
+    private void WriteMinute(CandleVersion version)
     {
         rows.Write(version.Start);
         rows.Write(version.Record);
@@ -110,6 +135,12 @@ internal sealed class HistoryWriter : IDisposable
 
     public byte[] Finish()
     {
+        if (latest.Count != 0)
+        {
+            Minutes = new(blocks.Count);
+            foreach (var version in latest.Values)
+                WriteMinute(version);
+        }
         FlushBlock();
         using var index = new MemoryStream();
         using var writer = new BinaryWriter(index);
@@ -121,7 +152,7 @@ internal sealed class HistoryWriter : IDisposable
             writer.Write(b.Count);
             writer.Write(b.Min);
             writer.Write(b.Max);
-            writer.Write(b.Hash);
+            writer.Write(b.Hash.Span);
         }
         writer.Write(blocks.Count);
         var data = index.GetBuffer().AsSpan(0, (int)index.Length);
@@ -150,10 +181,15 @@ internal sealed class HistoryCacheException(string message, Exception? inner = n
 internal sealed class IndexedHistoryFile : IDisposable
 {
     private readonly FileStream file;
-    private readonly Block[] blocks;
+    // Retain the checked index itself. Opening a clock usually touches only its
+    // last block, even when there are thousands of entries.
+    private readonly ReadOnlyMemory<byte> index;
+    private int BlockCount => index.Length / Block.Size;
     private readonly Decompressor decoder;
     private readonly int rowSize;
-    private Block? clockBlock;
+    private int clockBlock = -1;
+    private byte[] compressed = [];
+    private byte[] decoded = [];
     private BinaryReader? clockRows;
 
     public IndexedHistoryFile(string path, FileKey key, byte[] expected)
@@ -170,7 +206,7 @@ internal sealed class IndexedHistoryFile : IDisposable
         }
         try
         {
-            blocks = ReadIndex(key.Header, expected);
+            index = ReadIndex(key.Header, expected);
             decoder = new Decompressor();
         }
         catch
@@ -192,7 +228,7 @@ internal sealed class IndexedHistoryFile : IDisposable
         }
     }
 
-    private Block[] ReadIndex(byte[] header, byte[] expected)
+    private ReadOnlyMemory<byte> ReadIndex(byte[] header, byte[] expected)
     {
         Span<byte> footer = stackalloc byte[4];
         if (file.Length < header.Length + 4)
@@ -200,41 +236,37 @@ internal sealed class IndexedHistoryFile : IDisposable
         file.Position = file.Length - 4;
         ReadExactly(footer);
         int count = BinaryPrimitives.ReadInt32LittleEndian(footer);
-        if (count is < 0 or > HistoryWriter.MaximumBlocks || file.Length < header.Length + 64 * count + 4)
+        if (count is < 0 or > HistoryWriter.MaximumBlocks || file.Length < header.Length + Block.Size * count + 4)
             throw new HistoryCacheException("Invalid block count.");
-        long indexStart = file.Length - 64 * count - 4;
-        byte[] index = new byte[header.Length + 64 * count + 4];
+        long indexStart = file.Length - Block.Size * count - 4;
+        byte[] index = new byte[header.Length + Block.Size * count + 4];
         file.Position = 0;
         ReadExactly(index.AsSpan(0, header.Length));
         file.Position = indexStart;
         ReadExactly(index.AsSpan(header.Length));
         if (!index.AsSpan(0, header.Length).SequenceEqual(header) || !SHA256.HashData(index).SequenceEqual(expected))
             throw new HistoryCacheException("Header or index checksum mismatch.");
-        using var reader = new BinaryReader(new MemoryStream(index));
-        reader.BaseStream.Position = header.Length;
-        var result = new Block[count];
+        var entries = index.AsMemory(header.Length, Block.Size * count);
         long next = header.Length;
         for (int i = 0; i < count; i++)
         {
-            var b = new Block(reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(),
-                reader.ReadUInt64(), reader.ReadUInt64(), reader.ReadBytes(32));
+            var b = Block.At(entries, i);
             if (b.Offset != next || b.Bytes is <= 0 or > HistoryWriter.MaximumBytes
                 || b.Count is <= 0 or > 4096 || b.Max < b.Min)
                 throw new HistoryCacheException("Invalid block bounds.");
             next += b.Bytes;
-            result[i] = b;
         }
         if (next != indexStart)
             throw new HistoryCacheException("Invalid cache file length.");
-        return result;
+        return entries;
     }
 
     public void Validate(CancellationToken cancellation, Action<int> progress)
     {
-        for (int i = 0; i < blocks.Length; i++)
+        for (int i = 0; i < BlockCount; i++)
         {
             cancellation.ThrowIfCancellationRequested();
-            using var block = Read(blocks[i]);
+            using var block = Read(Block.At(index, i));
             if (i % 128 == 0)
                 progress(i + 1);
         }
@@ -243,11 +275,18 @@ internal sealed class IndexedHistoryFile : IDisposable
     private BinaryReader Read(Block block)
     {
         file.Position = block.Offset;
-        var bytes = new byte[block.Bytes];
+        // A file has a single sequential consumer. Rows own their values before
+        // the next read, so only one compressed and one decoded block are live.
+        if (compressed.Length < block.Bytes)
+            compressed = new byte[block.Bytes];
+        var bytes = compressed.AsSpan(0, block.Bytes);
         ReadExactly(bytes);
-        if (!SHA256.HashData(bytes).SequenceEqual(block.Hash))
+        if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(block.Hash.Span))
             throw new HistoryCacheException($"Block checksum mismatch at offset {block.Offset}.");
-        byte[] raw = new byte[block.Count * rowSize];
+        int length = block.Count * rowSize;
+        if (decoded.Length < length)
+            decoded = new byte[length];
+        var raw = decoded.AsSpan(0, length);
         try
         {
             if (decoder.Unwrap(bytes, raw) != raw.Length)
@@ -257,26 +296,36 @@ internal sealed class IndexedHistoryFile : IDisposable
         {
             throw new HistoryCacheException($"Invalid compressed block at offset {block.Offset}.", ex);
         }
-        return new BinaryReader(new MemoryStream(raw));
+        return new BinaryReader(new MemoryStream(decoded, 0, length, writable: false));
     }
 
-    public bool HasRows => blocks.Length != 0;
+    public bool HasRows => BlockCount != 0;
+    public long LastRecord => HasRows ? (long)Block.At(index, BlockCount - 1).Max : 0;
 
     public HistoryClock At(long? requested)
     {
         long limit = requested ?? long.MaxValue;
-        var block = blocks.LastOrDefault(b => b.Min <= (ulong)limit);
-        if (requested > (long)(blocks.LastOrDefault()?.Max ?? 0))
+        if (requested > LastRecord)
             throw new ArgumentOutOfRangeException(nameof(requested), "Cannot query beyond the published cursor.");
-        if (block == null)
+        int low = 0, high = BlockCount;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (Block.At(index, middle).Min <= (ulong)limit)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        if (low == 0)
             return default;
+        var block = Block.At(index, low - 1);
         // Adjacent candles often need the same clock block. Keep just that block
         // and find the last completed record at or before each publication limit.
-        if (block != clockBlock)
+        if (low - 1 != clockBlock)
         {
             clockRows?.Dispose();
             clockRows = Read(block);
-            clockBlock = block;
+            clockBlock = low - 1;
         }
         var input = clockRows!;
         int first = 0, end = block.Count;
@@ -294,11 +343,15 @@ internal sealed class IndexedHistoryFile : IDisposable
     }
 
     public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode,
-        Action<int> progress, CancellationToken cancellation)
+        Action<int> progress, CancellationToken cancellation, MinuteIndex? minutes = null)
     {
         int read = 0;
-        foreach (var block in blocks)
+        int first = minutes?.FirstFinalBlock ?? 0;
+        if (minutes != null && (uint)first >= BlockCount)
+            throw new HistoryCacheException("Invalid final minute index.");
+        for (int iBlock = first; iBlock < BlockCount; iBlock++)
         {
+            var block = Block.At(index, iBlock);
             cancellation.ThrowIfCancellationRequested();
             if (block.Max < from || block.Min >= to)
                 continue;
@@ -313,11 +366,20 @@ internal sealed class IndexedHistoryFile : IDisposable
         input.ReadUInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(),
         input.ReadUInt64(), input.ReadUInt64());
 
+    private static (ReplayPosition Position, ReplayPosition Visible, long Price, uint Quantity, OrderSide Side)
+        Execution(BinaryReader input) =>
+        (Position(input), Position(input), input.ReadInt64(), input.ReadUInt32(), (OrderSide)input.ReadByte());
+
     public static PublishedTrade Trade(BinaryReader input, uint instrument)
     {
-        var position = Position(input);
-        var visible = Position(input);
-        return new(new(instrument, position, input.ReadInt64(), input.ReadUInt32(), (OrderSide)input.ReadByte()), visible);
+        var row = Execution(input);
+        return new(new(instrument, row.Position, row.Price, row.Quantity, row.Side), row.Visible);
+    }
+
+    public static CandlePrint Print(BinaryReader input)
+    {
+        var row = Execution(input);
+        return new(row.Position.EventNanoseconds, row.Visible.Record, row.Price, row.Quantity);
     }
 
     private static ReplayPosition Position(BinaryReader input) => new(input.ReadInt64(), input.ReadUInt64(),

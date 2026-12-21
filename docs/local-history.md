@@ -66,9 +66,15 @@ The [time-bar rules](time-bars.md#publication-and-clocks) apply across files. Th
 
 The clock metadata also records the first completed event and any exchange timestamp still pending from channel notices at EOF. That pending time stays invisible at record zero in the next recording. Its first completed event can close a candle using the notice. Only a later publication can correct a candle closed by that event.
 
-For 15-second candles the reader uses the same indexed files as `history trades`. It aggregates visible executions in source order, preserving exchange nanoseconds. For each priced interval in a recording, it looks up the completed clock just before the last visible publication. A print in the event that first crosses the interval end is on time. A later publication can correct that interval while M1 is still open. No separate 15-second series is stored. If detail is missing and the original is offline, the error names the recording. Cached M1 and higher timeframes remain available without opening execution files.
+For 15-second candles the reader uses the same indexed files as `history trades`. It aggregates visible executions in source order, preserving exchange nanoseconds. The clock metadata records the first publication that corrected each locally closed 15-second interval. A print in the event that first crosses the interval end is on time. A later publication can correct that interval while M1 is still open. Since the watermark never moves backwards, the last visible publication is a local correction exactly when it reaches or passes that first correction record. The reader also checks preceding recordings and pending notices across midnight. With older metadata it looks up the completed clock just before the last visible publication instead. No separate 15-second series is stored. If detail is missing and the original is offline, the error names the recording. Cached M1 and higher timeframes remain available without opening execution files.
 
-Every priced minute stores successive OHLCV contributions with its publication record, pre-event watermark and first and last exchange nanoseconds. At every width the latest visible contribution per recording enters the candle once. Earlier source order wins a tie for open and later order wins for close. The reader combines the preceding recordings’ watermark with the local pre-event watermark to decide whether the publication corrected each timeframe. An M1 correction need not correct an open M5.
+Every priced minute stores successive OHLCV contributions with its publication record, pre-event watermark and first and last exchange nanoseconds. At every width the latest visible contribution per recording enters the candle once. Earlier source order wins a tie for open and later order wins for close. For M1 and higher timeframes the reader combines the preceding recordings’ watermark with the local pre-event watermark to decide whether the publication corrected that timeframe. An M1 correction need not correct an open M5.
+
+### Reading the final version of a minute
+
+During preparation the writer keeps the newest version of each priced minute pending. When a new contribution arrives, it writes the superseded version. At the end it writes the pending versions and saves the first block containing them in the checksummed M1 catalog metadata. The first such block can also contain earlier versions. Each minute retains its original publication order, including ties.
+
+At the final completed event of a recording the reader can skip all earlier blocks. An earlier cursor still reads overlapping version blocks and selects the last visible contribution per minute. In a multi-day selection only the cursor recording can need this earlier history. Integrity checks still inspect every block. Repair can repack an older file, so a failed M1 read restarts the daily calculation for that recording. The projection replaces each contribution by minute before emitting any bars for that day.
 
 ## Verification and recovery
 
@@ -82,11 +88,156 @@ A same-size edit with a restored timestamp can evade the metadata check. Use `--
 
 SQLite retains timestamped instrument definition updates for each contract and folder, including conflicting evidence. Unchanged definitions need only metadata checks. When the reader cannot list a folder, it warns and applies the same receipt cutoffs to the saved evidence. It checks any reachable files in the saved inventory and stops if they have changed. An explicit `--check` requires access to the directory listing. Disconnecting a folder cannot clear a known conflict. A broken link to a previously inventoried definition uses the saved evidence with a warning if the remaining files are unchanged. An unknown broken link stops the request. Offline reads also fail when some definitions are missing and others have changed. If a folder is offline and has no intact inventory for the contract, restore the folder and run a multi-file load. Separate single-file reads do not verify cross-day identity.
 
-The multi-day reader uses format and calculation version 2. Earlier history entries remain separate and need preparation on first use. Files are keyed by format and calculation versions, revision, mapped symbol, instrument ID and series. Each has a fixed identity header and a checksummed index of Zstandard blocks. Execution blocks hold up to 512 prints with minimum and maximum exchange times, including out-of-order prints. A normal read validates the header and index, then reads and verifies overlapping blocks only. The reader quarantines an entry that fails an integrity check. It tries one rebuild of a missing or damaged file against the selected revision. A failed repair ends the request. Retry after restoring the original. A lock or permission error on a cache file stops the current read and leaves the entry available for retry once access returns. Back up the recordings separately. The catalog is local working state.
+The multi-day reader uses format and calculation version 2. Older v2 caches still work offline for prepared series. Missing correction or final-block indexes select the original lookup paths. To measure both optimizations on an existing library, register the recordings in a new empty cache and prepare it with this build. A normal reopen leaves valid older entries alone. Pre-v2 entries remain separate and need preparation on first use. Files are keyed by format and calculation versions, revision, mapped symbol, instrument ID and series. Each has a fixed identity header and a checksummed index of Zstandard blocks. Execution blocks hold up to 512 prints with minimum and maximum exchange times, including out-of-order prints. A normal read validates the header and index, then reads and verifies overlapping blocks only. The reader quarantines an entry that fails an integrity check. It tries one rebuild of a missing or damaged file against the selected revision. A failed repair ends the request. Retry after restoring the original. A lock or permission error on a cache file stops the current read and leaves the entry available for retry once access returns. Back up the recordings separately. The catalog is local working state.
 
-Projection combines one UTC day of bars at a time. Preparation holds at most 65,536 distinct exchange minutes per recording with up to four 15-second index entries each, the current event (limit 1,048,576 prints), up to 65,536 coverage ranges and bounded blocks and indexes (262,144 blocks per file, 4,096 clocks or 512 series rows per block). Exceeding a limit stops preparation. Rollover, sharing concurrent builds, eviction, pinning and UI integration remain [design work](local-market-data.md).
+Projection combines one UTC day of bars at a time. The stream retains the selected recordings’ coverage and publication indexes, daily contributions and output batch. Each open file uses its checked binary index and reuses a compressed and a decoded block buffer. The caller owns returned rows. A snapshot additionally collects every row in the range. Preparation holds at most 65,536 distinct exchange minutes per recording with a pending M1 version and up to four first-publication and four first-correction entries each, the current event (limit 1,048,576 prints), up to 65,536 coverage ranges and bounded blocks and indexes (262,144 blocks per file, 4,096 clocks or 512 series rows per block). Exceeding a limit stops preparation. Rollover, sharing concurrent builds, eviction, pinning and UI integration remain [design work](local-market-data.md).
 
 ## Linux validation and timings
+
+### Cached query performance
+
+TAU-45 compared the merged reader at `b3d89ef1f25c5001cef40e7c7432c3fa10a869f6` with the uncommitted changes based on it, on 21 December 2026. Both used the [same 26 ESZ6 recordings](#multi-day-history), including the ordered revision digest there, and ended at record 4,494,423 of 26 November. Ubuntu 24.04.5 x64, six Intel Broadwell virtual CPUs, 11.7 GiB RAM, .NET SDK 10.0.116, runtime 10.0.16, Release. Originals and temporary caches were on the same ext4 QEMU virtual disk. No OS page-cache flush. A restart means a new process with an existing cache. Windows, physical drives and cold-disk behavior remain unverified.
+
+#### Reproduce the comparison
+
+Use Bash, Git, jq and the private recording directory from the [sample guide](sample-data/README.md#verify-a-local-daily-mbo-recording). Run from the repository root. The [study client](../scripts/history-study/Program.cs) uses the public reader from each build. It checks row counts, cursor equality, cache hits, zero original content bytes and the absence of execution opens for M1. Use a fresh cache for each build. Keep outputs private because summaries include local paths.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+mkdir -p "$out/base/scripts/history-study"
+git archive b3d89ef1f25c5001cef40e7c7432c3fa10a869f6 | tar -x -C "$out/base"
+cp scripts/history-study/{HistoryStudy.csproj,Program.cs,packages.lock.json} "$out/base/scripts/history-study/"
+dotnet build src/TauTick.Replay -c Release
+cli=src/TauTick.Replay/bin/Release/net10.0/TauTick.Replay.dll
+for build in base changed; do
+  root="$out/base"
+  if [[ $build == changed ]]; then root=$PWD; fi
+  dotnet restore "$root/scripts/history-study" --locked-mode
+  dotnet build "$root/scripts/history-study" -c Release --no-restore
+  study="$root/scripts/history-study/bin/Release/net10.0/HistoryStudy.dll"
+  dir="$out/$build-results"
+  mkdir "$dir"
+  cache="$dir/cache"
+  dotnet "$cli" history register "$cache" "$TAUTICK_DATABENTO_DIR" > "$dir/register.json"
+  dotnet "$study" "$cache" - prepare-minutes 0 > "$dir/m1.json"
+  dotnet "$study" "$cache" "$dir/m1.json" prepare-detail 0 > "$dir/detail.json"
+  jq -r '.source.Segments[].Origin.Revision' "$dir/m1.json" | sha256sum
+  for kind in clock m1 trades; do
+    stat -c %s "$cache"/*."$kind".bin | awk -v kind="$kind" '{n+=$1} END{print kind,n}'
+  done
+  stat -c %s "$cache/history.sqlite"
+  dotnet "$cli" history bars "$cache" ESZ6 2026-10-28T00:00Z 2026-10-29T00:00Z \
+    --through 2026-10-28 --summary > "$dir/single.json"
+  dotnet "$study" "$cache" "$dir/m1.json" verify 0
+  for test in short hour shift switch day minutes month; do
+    n=11
+    case "$test" in day|minutes|month) n=5;; esac
+    DOTNET_TieredCompilation=0 dotnet "$study" "$cache" "$dir/m1.json" "$test" "$n" > "$dir/$test.jsonl"
+  done
+  DOTNET_TieredCompilation=0 dotnet "$study" "$cache" "$dir/single.json" short 11 > "$dir/single.jsonl"
+done
+dotnet "$study" "$cache" "$dir/m1.json" retained 0
+```
+
+Preparation uses runtime defaults. Cached timings disable tiered compilation on both builds to limit code changes during short runs. Each scenario starts a fresh process. Each timed request creates a new stream and opens its own catalog. The consumer counts and discards batches, retaining only the latest source diagnostics. Times begin before the reader call, after loading the saved cursor. They include initialization inside the reader, source checks, projection and enumeration, excluding process launch and summary serialization. Allocations are process-wide managed byte deltas. Peak is the highest process working set sampled after a request, including runtime overhead. There are no timing thresholds in tests.
+
+#### Why change the reads
+
+On 28 October alone, the original 15-second reader read 114 MB of clock data alongside 11.5 MB of executions for a UTC day. The reader looked up the clock before the last visible publication of each priced interval, often decompressing an entire block for one record. On M1 the reader decoded 520,118 cumulative versions to emit 1,440 intervals. The final state of each minute was interleaved with earlier versions for replay.
+
+Separate managed stack samples used dotnet-trace 10.0.750501 and the `dotnet-sampled-thread-time` profile, exporting Speedscope files. The following totals in milliseconds include startup and repeated requests. They estimate time on the sampled call paths, including waits. They do not sum to elapsed time. Count a nested block decode under `At` as clock time, and attribute parsing and aggregation outside the file reader to projection.
+
+| Single-day baseline, CLI | Catalog selection | Catalog entry lookup and JSON | Index read | Clock lookup | Series block read and decode | Series row iteration | Candle projection |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 s, 3 reads | 225 | 208 | 11 | 7,183 | 1,194 | 314 | 307 |
+| M1, 12 reads | 221 | 237 | 23 | 30 | 2,170 | 699 | 739 |
+
+Trace a cached day in a separate run. Use the CLI from the build being profiled and its corresponding cache. For the M1 profile replace `--seconds 15 --repeat 3` with `--minutes 1 --repeat 12`. To inspect read system calls on Linux, run the second command with the study client. Count successful opens and reads by file suffix. Each derived file has three reads for the footer, header and index. Compare the remaining offsets and sizes with the 64-byte index entries. Each starts with the little-endian offset (8 bytes), compressed length and row count (4 each) and minimum and maximum keys (8 each).
+
+```bash
+dotnet-trace collect -o "$dir/day.nettrace" --format Speedscope --profile dotnet-sampled-thread-time -- \
+  dotnet "$cli" history bars "$cache" ESZ6 2026-10-28T00:00Z 2026-10-29T00:00Z \
+    --through 2026-10-28 --summary --seconds 15 --repeat 3
+strace -ff -qq -yy -s 0 -e trace=openat,pread64,read -o "$dir/short.trace" \
+  dotnet "$study" "$cache" "$dir/m1.json" short 0
+```
+
+The [sparse correction index](#finding-a-late-print) removes the per-candle clock lookups. The [grouped M1 versions](#reading-the-final-version-of-a-minute) avoid decoding superseded history when the cursor includes a whole file. Both keep exact replay positions and avoid a persisted 15-second price series. The clock still dominates disk use. Compacting it would require separate evidence on preparation and random access.
+
+#### Cached I/O
+
+Each open reads one complete derived index. Counts below are per request on a fresh process, with identical recording revisions. The switch rows split one alternating pair. Every selected original was opened once for metadata and contributed zero content bytes. M1 opened no executions. Execution offsets and compressed lengths matched the blocks whose bounds overlapped the requested range. For example, the short query read 79,586 compressed bytes from seven of the daily execution file’s 1,016 blocks.
+
+| Window | Clock opens before / after | Clock blocks before / after | Series opens | Series blocks before / after |
+| --- | ---: | ---: | --- | ---: |
+| 15 s, 15 minutes, single-day cursor | 2 / 1 | 16 / 1 | 1 execution file | 7 / 7 |
+| 15 s, 15 minutes, month cursor or switch | 27 / 26 | 41 / 26 | 1 execution file | 7 / 7 |
+| 15 s, hour | 27 / 26 | 77 / 26 | 1 execution file | 21 / 21 |
+| 15 s, UTC day | 27 / 26 | 2,074 / 26 | 1 execution file | 1,016 / 1,016 |
+| M1, 15-minute switch | 26 / 26 | 26 / 26 | 1 M1 file | 7 / 2 |
+| M1, month | 26 / 26 | 26 / 26 | 26 M1 files | 31,437 / 80 |
+| 15 s, month | 52 / 26 | 60,872 / 26 | 26 execution files | 31,437 / 31,437 |
+
+Shifted windows used six or seven execution blocks on both builds. For the 15-second month, compressed clock block reads dropped from 3,427,960,349 to 735,823 bytes. Execution block reads stayed at 361,858,660 bytes. SHA-256 comparisons of CLI row batches (1,024 rows, summary excluded) matched across builds for the M1 month and the first UTC day of 15-second candles. Both passed the noon check at the month cursor, including when opening the other build’s cache. All 60 complete intervals grouped into the same 15 complete M1 candles with 8,096 contracts.
+
+#### Preparation and disk usage
+
+One initial read per series per build, with separate empty caches. Registration took 516 ms before and 552 ms after. M1 prepared all clocks and minutes together. A fresh process then prepared executions for all 26 recordings at the saved cursor. The preparation column ends at publication of the last series. First and full times include preparation. The two builds prepared their own caches concurrently. The timing runs used independently prepared caches. For each build all 78 catalog index and metadata checksums and derived file lengths agreed between the timing and preparation caches. Other study activity shared the VM, including profiling, independent preparation and tests. Time through execution preparation rose by 14.5 seconds. That stage still decodes every original and validates every output block. One concurrent run cannot distinguish a preparation regression from machine load. The faster subsequent projection more than recovered the difference.
+
+| Request | Build | Preparation (ms) | First batch (ms) | Full (ms) | MBO bytes | Allocated MiB | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 month | Before | 679,014 | 679,661 | 685,907 | 16,195,317,546 | 77,572 | 112.5 |
+| M1 month | After | 670,540 | 670,831 | 671,335 | 16,195,317,546 | 49,367 | 111.8 |
+| 15 s month | Before | 243,750 | 247,361 | 332,778 | 8,095,954,798 | 49,924 | 129.7 |
+| 15 s month | After | 258,235 | 259,040 | 268,381 | 8,095,954,798 | 30,567 | 112.7 |
+
+For M1 each build opened and validated 26 staged clocks (108,481 blocks) and 26 staged M1 files (31,437 blocks). Preparing detail added 26 staged execution files (31,437 blocks). These validation reads are additional to the query I/O above. Buffer reuse reduces cumulative allocation during validation. Allocation measures bytes produced over the whole run, including short-lived objects. It can greatly exceed the live heap.
+
+| Cache component, file lengths in bytes | Before | After |
+| --- | ---: | ---: |
+| Clocks | 6,046,286,582 | 6,046,286,582 |
+| M1 | 222,519,517 | 223,408,172 |
+| Executions | 363,871,564 | 363,871,564 |
+| SQLite | 4,632,576 | 4,632,576 |
+| Total | 6,637,310,239 | 6,638,198,894 |
+
+The new order changes M1 compression, adding 888,655 bytes across the month (0.013% of the cache). Row counts are unchanged. The new metadata fit within the same SQLite page count.
+
+#### Restart and warm reads
+
+All ranges start on 28 October. Use noon UTC for the short window and hour, midnight for the day and 30-day month. Shift advances the 15-minute window by one minute per run. Switch alternates M1 then 15 seconds at noon. Its first 15-second read follows M1 in the restarted process. Each later leg measures a single switch. Only the single-day row uses the 28 October cursor. All others use the saved month cursor.
+
+Times are milliseconds. Run zero gives first batch / full result on restart. The two warm columns give median / nearest-rank p95 for first batch and full enumeration respectively. With these sample sizes p95 is the slowest warm run. Short, shifted, hour and switch requests used 16-row batches and 11 warm runs per case and width. Day and month requests used 1,024 rows and five warm runs. Allocation is the warm median in MiB. Peak is the maximum across the process in MiB.
+
+| Request | Build | Restart first / full | Warm first median / p95 | Warm full median / p95 | Allocated | Peak |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 15 s, 15 min, single day | Before | 642.1 / 657.1 | 38.2 / 45.2 | 38.4 / 45.5 | 8.8 | 72.6 |
+| 15 s, 15 min, single day | After | 612.3 / 624.1 | 9.6 / 12.8 | 9.8 / 13.0 | 1.6 | 70.2 |
+| 15 s, 15 min, month cursor | Before | 1,097 / 1,114 | 203.7 / 278.1 | 203.9 / 278.3 | 65.5 | 101.2 |
+| 15 s, 15 min, month cursor | After | 1,046 / 1,059 | 216.0 / 242.0 | 216.2 / 242.2 | 35.4 | 86.6 |
+| 15 s, shifted | Before | 1,242 / 1,255 | 219.3 / 278.4 | 219.6 / 279.0 | 66.1 | 107.8 |
+| 15 s, shifted | After | 1,154 / 1,165 | 171.7 / 195.4 | 171.9 / 195.6 | 35.4 | 87.3 |
+| 15 s, hour | Before | 1,326 / 1,336 | 242.8 / 332.6 | 243.4 / 333.5 | 75.9 | 106.9 |
+| 15 s, hour | After | 1,016 / 1,027 | 156.2 / 190.8 | 156.6 / 191.2 | 35.7 | 87.3 |
+| 15 s, UTC day | Before | 3,607 / 3,624 | 2,717 / 2,860 | 2,720 / 2,864 | 661.3 | 101.2 |
+| 15 s, UTC day | After | 1,370 / 1,401 | 432.0 / 453.1 | 437.0 / 455.8 | 41.6 | 107.0 |
+| 15 s, month | Before | 4,142 / 102,413 | 2,834 / 3,103 | 90,743 / 93,128 | 18,052.4 | 118.2 |
+| 15 s, month | After | 1,389 / 11,575 | 432.5 / 542.9 | 10,499 / 11,059 | 169.8 | 105.5 |
+| M1, month | Before | 1,313 / 8,138 | 464.6 / 600.8 | 6,873 / 7,444 | 1,534.0 | 105.0 |
+| M1, month | After | 1,056 / 1,248 | 150.2 / 192.6 | 241.8 / 302.7 | 62.1 | 91.9 |
+| Switch to M1 | Before | 1,077 / 1,088 | 175.2 / 267.4 | 175.3 / 267.6 | 59.4 | 112.0 |
+| Switch to M1 | After | 1,227 / 1,242 | 152.9 / 214.1 | 153.1 / 214.3 | 35.3 | 89.8 |
+| Switch to 15 s | Before | 370.6 / 370.9 | 223.9 / 262.6 | 224.2 / 262.8 | 65.6 | 112.0 |
+| Switch to 15 s | After | 248.2 / 248.5 | 152.8 / 222.8 | 153.0 / 223.1 | 35.4 | 90.4 |
+
+Warm medians met the provisional targets for one hour (under 200 ms), one day (under 500 ms), the M1 month (under 1 s) and each switch (under 200 ms). Restart timings include JIT and initialization. The first switch to M1 took longer on restart even with fewer blocks. The UTC day’s process peak also rose by 5.8 MiB despite the fall in allocations. These single-process high-water marks include runtime and GC behavior. They do not measure bytes retained by the chart or reader alone.
+
+The fixed 15-minute window missed the 100 ms target. Its first comparison even showed a slower median despite fewer clock reads. To check variation, repeat the `short` command three more times per build, alternating which build runs first. Across all four processes per build (44 warm requests each), median / p95 went from 208.5 / 278.3 to 162.4 / 232.5 ms. This includes the first comparison. The same seven execution blocks at a single-day cursor took 9.8 ms after the change. Every month request still checks all 26 revisions, reads and verifies the clock indexes and decodes the publication maps. A separate sampled trace of 24 revised short requests attributed about 3.5 s to catalog entry lookups including JSON, 1.1 s to reading and checking indexes, 0.45 s to clock lookups and 0.19 s to catalog selection. These fixed costs outweigh decoding seven execution blocks. A stored 15-second price series would leave those checks in place.
+
+The larger improvements exceeded run-to-run variation here. The slowest revised warm month read took 11.1 s for 15-second candles and 303 ms for M1, versus 82.5 s and 6.27 s respectively for the fastest warm baseline runs.
+
+The separate `retained` run forced a full collection while the revised stream was suspended after 1,024, 87,040 and 172,800 intervals. The live managed heap was 9.3, 10.5 and 9.2 MiB. Holding the full snapshot through collection gave 31.0 MiB. These process-wide samples include the reader and runtime. They support the daily projection bound and exclude native allocations. The [month stream test](../tests/TauTick.Adapters.Databento.Tests/MultiDayHistoryTests.cs) cancels after the first batch before a later execution file opens, then retries at the same cursor.
 
 ### Fifteen-second candles
 

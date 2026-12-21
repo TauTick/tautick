@@ -898,6 +898,42 @@ public sealed class MultiDayHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task MonthStreamCanStopBeforeOpeningLaterExecutionFilesAndRetryAtTheSameCursor()
+    {
+        var reader = Register();
+        using var later = new SyntheticMboFile(Edge + 28 * Day, symbol: Symbol);
+        later.Row('T', price: 113, size: 5, eventTime: Edge + 28 * Day, receiveTime: Edge + 28 * Day);
+        var path = Path.Combine(root, "later.dbn.zst");
+        File.WriteAllBytes(path, later.Compress());
+        reader.RegisterFolder(root, Token);
+        var month = new HistoryRequest(Symbol, Midnight.AddDays(-1), Midnight.AddDays(29));
+        var cursor = (await reader.GetBarsAsync(month, M1, Token)).Source.Cursor;
+        var query = month with { AsOf = cursor };
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        log.Clear();
+        await using (var stream = reader.StreamBarsAsync(query, S15, 64, stop.Token).GetAsyncEnumerator(Token))
+        {
+            Assert.True(await stream.MoveNextAsync());
+            Assert.Equal(64, stream.Current.Rows.Count);
+            Assert.DoesNotContain(log, p => p.Stage == "open-trades" && p.Path == path);
+            stop.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stream.MoveNextAsync().AsTask());
+        }
+
+        log.Clear();
+        int count = 0;
+        await foreach (var batch in new LocalMarketData(Cache, log.Add).StreamBarsAsync(query, S15, 1024, Token))
+        {
+            Assert.Equal(cursor, batch.Source.Cursor);
+            Assert.Equal(0, batch.Source.OriginalBytesRead);
+            count += batch.Rows.Count;
+        }
+        Assert.Equal(30 * 5760, count);
+        Assert.Single(log, p => p.Stage == "open-trades" && p.Path == path);
+        Assert.Equal(3, log.Count(p => p.Stage == "open-clock"));
+    }
+
+    [Fact]
     public async Task FreshProcessesReuseClocksAndOnlyOpenOverlappingExecutionBlocks()
     {
         Register();
