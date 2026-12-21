@@ -4,6 +4,7 @@
     <AvaloniaVersion>12.1.5</AvaloniaVersion>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.11" />
     <PackageVersion Include="DatabentoDotNet.Dbn" Version="0.10.0" />
     <PackageVersion Include="ZstdSharp.Port" Version="0.8.8" />
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />

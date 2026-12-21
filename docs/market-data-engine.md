@@ -2,7 +2,7 @@
 
 The headless .NET market data session publishes trades, bars and resting depth at completed source positions. The [Replay Inspector](replay-inspector.md) consumes these outputs for recorded replay and a simulated live feed. The [time-bar contract](time-bars.md) defines clock, coverage and correction behavior.
 
-The workspace and Inspector share a recorded-day cache. The [range reader](#reading-history-in-browsing-and-replay), [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
+The workspace and Inspector share a recorded-day cache. The [headless history reader](local-history.md) serves single-recording bars and trades. The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
 
 ## Starting point
 
@@ -78,7 +78,7 @@ The headless runner advances a market clock directly to the next input or eligib
 
 ## Reading history in browsing and replay
 
-Use [one interface](adr/0008-share-history-reads-between-browsing-and-replay.md) for a chart, study or strategy requesting the same range. The existing [in-memory session queries](time-bars.md#headless-queries) provide the reference behavior for completed events. The catalog will let a caller read history after restart without first running a replay.
+Use [one interface](adr/0008-share-history-reads-between-browsing-and-replay.md) for a chart, study or strategy requesting the same range. The existing [in-memory session queries](time-bars.md#headless-queries) provide the reference behavior for completed events. The [single-day catalog](local-history.md) lets a caller read history after restart without first running a replay.
 
 Expose dedicated asynchronous methods by data type. The caller chooses how to receive the range. For example, consider ESZ6 trades on 28 October 2026 from 12:00 to 12:01 UTC.
 
@@ -89,7 +89,7 @@ Expose dedicated asynchronous methods by data type. The caller chooses how to re
 
 Both range methods capture the visibility limit when the request starts. A slow reader keeps that limit across batches even if replay advances. Changing the batch size must leave the combined trades, source positions and coverage identical to the snapshot, including for a quiet minute or a gap.
 
-The [first headless implementation](local-market-data.md#first-experiment-and-open-choices) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and an aligned UTC range. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
+The [first headless implementation](local-history.md#range-and-cursor-contract) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and an aligned UTC range. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
 
 | Part of the lookup | Contract |
 | --- | --- |

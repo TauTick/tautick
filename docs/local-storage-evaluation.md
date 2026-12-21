@@ -205,6 +205,8 @@ Cache only the selected interval for isolated requests under pressure, or for so
 
 ## Smallest implementation step
 
+The subsequent [single-recording implementation and timings](local-history.md#linux-validation-and-timings) cover the combined SQLite and indexed lookup on Linux. The original recommendation follows.
+
 Import one UTC recording, write its executions to an indexed binary file and register the file, verified source revision and coverage in SQLite. In a fresh headless process, locate the file through SQLite and read the reference minute in C#. Measure time to the first usable batch and the full result including the catalog lookup. On an unchanged cache hit, assert that the adapter reads zero bytes of the original recording's contents.
 
 Use a disposable fixture to test changes. Update only the modification time and confirm that rehashing preserves the cache. Replace the contents and confirm that the old entry cannot serve the new revision. Repeat with a same-size edit and restored timestamp to show that **Check integrity** detects a change the metadata check can miss.

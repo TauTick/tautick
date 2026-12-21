@@ -69,6 +69,8 @@ and [MBO side semantics](https://databento.com/docs/schemas/mbo).
 
 ## Headless queries
 
+For persistent M1 and higher timeframes, see the [local history reader](local-history.md#range-and-cursor-contract). It uses the same publication and coverage rules. The session examples below query in-memory history.
+
 ```csharp
 using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));
 session.Step();

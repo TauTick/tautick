@@ -141,7 +141,7 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
         return events.TakeWhile(e => e.Position.Record <= requested).ToList();
     }
 
-    private static TradeCoverageStatus Coverage(TradeCoverageRange[] ranges, ulong from, ulong to)
+    internal static TradeCoverageStatus Coverage(TradeCoverageRange[] ranges, ulong from, ulong to)
     {
         ulong coveredThrough = from;
         bool any = false, hole = false;
