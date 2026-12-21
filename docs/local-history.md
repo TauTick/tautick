@@ -96,6 +96,8 @@ Projection combines one UTC day of bars at a time. The stream retains the select
 
 ### Cached query performance
 
+The [Parquet and DuckDB comparison](history-research-evaluation.md#opening-history-and-seeking) measures the subsequent merged reader against an isolated alternative, including short requests during background searches.
+
 TAU-45 compared the merged reader at `b3d89ef1f25c5001cef40e7c7432c3fa10a869f6` with the uncommitted changes based on it, on 21 December 2026. Both used the [same 26 ESZ6 recordings](#multi-day-history), including the ordered revision digest there, and ended at record 4,494,423 of 26 November. Ubuntu 24.04.5 x64, six Intel Broadwell virtual CPUs, 11.7 GiB RAM, .NET SDK 10.0.116, runtime 10.0.16, Release. Originals and temporary caches were on the same ext4 QEMU virtual disk. No OS page-cache flush. A restart means a new process with an existing cache. Windows, physical drives and cold-disk behavior remain unverified.
 
 #### Reproduce the comparison

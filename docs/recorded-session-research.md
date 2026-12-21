@@ -115,7 +115,7 @@ The [glossary](../GLOSSARY.md) distinguishes an interval, an experiment, a confi
 - Named configurations with complete effective settings and detector/core identity.
 - Associated run outcomes, meaningful decision traces, coverage/readiness status and reproducibility metadata.
 
-Persist changes without destroying the prior configuration or run. Reopening resolves and verifies inputs; unavailable or changed data needs a clear explanation rather than substitution. Storage format, relocation of local datasets and distribution of the shared core remain open. Viewing stored results can remain possible even when data needed for a fresh rerun is unavailable.
+Persist changes without destroying the prior configuration or run. Reopening resolves and verifies inputs. Unavailable or changed data needs a clear explanation rather than substitution. The [portable identity proposal and fixture](history-research-evaluation.md#portable-experiment-identity) test relocation and viewing saved outcomes with offline inputs. The production storage format, relocation workflow and distribution of the shared core remain open.
 
 ## Proposed development sequence and acceptance
 
