@@ -10,7 +10,7 @@ For [multi-day historical charts](../../docs/historical-candle-generation.md#mul
 
 ## Local history
 
-[LocalMarketData](History/LocalMarketData.cs) registers headers and serves bar and execution requests through a separate SQLite catalog and indexed files. The [command guide](../../docs/local-history.md) describes the range contract, source checks, recovery and Linux measurements. This path does not use or change the v8 replay files.
+[LocalMarketData](History/LocalMarketData.cs) registers daily headers and serves bar and execution requests across recordings through a separate SQLite catalog and indexed files. Each recording’s clock indexes exchange minutes containing trades so a narrow query can find late publications without opening every execution file. The history catalog also stores matching definition updates to check the selected contract when a recording folder goes offline. The [command guide](../../docs/local-history.md) describes the range contract, source checks, recovery and Linux measurements. This path does not use or change the v8 replay files.
 
 ## Minute CSV
 

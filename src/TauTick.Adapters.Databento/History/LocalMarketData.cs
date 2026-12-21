@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using DatabentoDotNet.Dbn;
 using TauTick.MarketData;
 
 namespace TauTick.Adapters.Databento;
 
-/// <summary>Explicit, single-recording history loads. Each request owns its connection and file readers.</summary>
+/// <summary>Explicit, ordered history loads. Each request owns its connection and file readers.</summary>
 public sealed class LocalMarketData(string directory, Action<HistoryProgress>? progress = null) : IHistoryReader
 {
     private readonly string root = Path.GetFullPath(directory);
@@ -15,6 +18,8 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
         foreach (var path in Directory.EnumerateFiles(Path.GetFullPath(folder), "*.dbn.zst"))
         {
             cancellation.ThrowIfCancellationRequested();
+            if (FuturesContract.IsDefinition(path))
+                continue;
             using var file = File.OpenRead(path);
             var header = ReadHeader(path, file);
             catalog.Register(header);
@@ -36,34 +41,154 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
     public Task<HistoryBatch<TimeBarInterval>> GetBarsAsync(HistoryRequest request, TimeSpan interval,
         CancellationToken cancellation = default) => Collect(StreamBarsAsync(request, interval, cancellation: cancellation));
 
-    public async IAsyncEnumerable<HistoryBatch<PublishedTrade>> StreamTradesAsync(HistoryRequest request,
-        int batchSize = 1024, [EnumeratorCancellation] CancellationToken cancellation = default)
+    public IAsyncEnumerable<HistoryBatch<PublishedTrade>> StreamTradesAsync(HistoryRequest request,
+        int batchSize = 1024, CancellationToken cancellation = default) =>
+        Stream(request, null, batchSize, Trades, cancellation);
+
+    public IAsyncEnumerable<HistoryBatch<TimeBarInterval>> StreamBarsAsync(HistoryRequest request,
+        TimeSpan interval, int batchSize = 1024, CancellationToken cancellation = default) =>
+        Stream(request, interval, batchSize, (loads, coverage, from, to) => Bars(loads, coverage, from, to, interval),
+            cancellation);
+
+    private static IEnumerable<PublishedTrade> Trades(HistoryLoad[] loads, IReadOnlyList<TradeCoverageRange> coverage,
+        ulong from, ulong to)
     {
-        var load = new HistoryLoad(root, request, progress, cancellation);
-        var batches = load.Read<PublishedTrade>(null, batchSize, (file, clock, source, from, to) =>
-            HistoryProjection.Trades(file.Rows(from, to, r => IndexedHistoryFile.Trade(r, source.InstrumentId),
-                load.Block, cancellation), clock, from, to));
-        await foreach (var batch in Stream(batches, cancellation).ConfigureAwait(false))
-            yield return batch;
+        foreach (var load in loads)
+        {
+            var rows = load.Rows(from, to, r => IndexedHistoryFile.Trade(r, load.Instrument));
+            foreach (var trade in HistoryProjection.Trades(rows, load.Clock, from, to))
+                yield return loads.Length == 1 ? trade : trade with { Origin = load.Origin };
+        }
     }
 
-    public async IAsyncEnumerable<HistoryBatch<TimeBarInterval>> StreamBarsAsync(HistoryRequest request,
-        TimeSpan interval, int batchSize = 1024, [EnumeratorCancellation] CancellationToken cancellation = default)
+    private static IEnumerable<TimeBarInterval> Bars(HistoryLoad[] loads, IReadOnlyList<TradeCoverageRange> coverage,
+        ulong from, ulong to, TimeSpan interval)
     {
-        var load = new HistoryLoad(root, request, progress, cancellation);
-        var batches = load.Read<TimeBarInterval>(interval, batchSize, (file, clock, source, from, to) =>
-            HistoryProjection.Bars(file.Rows(from, to, IndexedHistoryFile.Minute, load.Block, cancellation),
-                clock, source.Coverage, from, to, interval));
-        await foreach (var batch in Stream(batches, cancellation).ConfigureAwait(false))
-            yield return batch;
+        while (from < to)
+        {
+            ulong end = Math.Min(to, from - from % HistoryProjection.Day + HistoryProjection.Day);
+            var segments = loads.Select(load => new MinuteSegment(loads.Length == 1 ? null : load.Origin,
+                load.Clock, load.Facts.Boundary, load.Rows(from, end, IndexedHistoryFile.Minute))).ToArray();
+            foreach (var bar in HistoryProjection.Bars(segments, coverage, from, end, interval))
+                yield return bar;
+            from = end;
+        }
     }
 
-    private static async IAsyncEnumerable<HistoryBatch<T>> Stream<T>(IEnumerable<HistoryBatch<T>> batches,
+    private async IAsyncEnumerable<HistoryBatch<T>> Stream<T>(HistoryRequest request, TimeSpan? interval, int size,
+        Func<HistoryLoad[], IReadOnlyList<TradeCoverageRange>, ulong, ulong, IEnumerable<T>> project,
         [EnumeratorCancellation] CancellationToken cancellation)
     {
-        using var iterator = batches.GetEnumerator();
+        if (size is < 1 or > 65_536)
+            throw new ArgumentOutOfRangeException(nameof(size));
+        var (from, to) = HistoryProjection.Range(request, interval);
+        using var catalog = new HistoryCatalog(root);
+        // A candidate excluded by its saved mapping has no contributing segment.
+        // Keep its warning on the request, separate from the selected files.
+        var selectionWarnings = new List<string>();
+        void Unavailable(string path)
+        {
+            string message = $"Candidate recording unavailable. Using the registered mapping for {path}.";
+            selectionWarnings.Add(message);
+            progress?.Invoke(new("warning", path, 0, message));
+        }
+
+        var (loads, captured) = await Task.Run(() =>
+        {
+            var recordings = catalog.Select(request, from, to, Unavailable, cancellation);
+            var result = new HistoryLoad[recordings.Length];
+            long? limit = request.AsOf?.Record ?? request.AsOfRecord;
+            string? expected = request.AsOf?.SelectionRevision;
+            for (int i = 0; i < result.Length; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                result[i] = new HistoryLoad(root, request, catalog, progress, cancellation);
+                result[i].Select(recordings[i], interval == null ? "trades" : "m1", i == result.Length - 1);
+            }
+
+            // Validate the verified mappings and selection before preparing any missing
+            // series. Even an earlier input can change independently of the cursor file.
+            if (result.Any(l => l.Instrument != result[0].Instrument))
+                throw new InvalidDataException($"Incompatible mappings for {request.Symbol}: {string.Join(", ", result.Select(l => l.Origin.Path))}.");
+            string revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { request.Symbol, result[0].Instrument, Origins = result.Select(l => l.Origin) })));
+            if (expected != null && expected != revision)
+                throw new InvalidDataException("Cursor selection changed. Reload history to capture the current recording revisions.");
+            for (int i = 0; i < result.Length; i++)
+                result[i].Initialize(from, to, i == result.Length - 1 ? limit : null);
+            if (result.Length > 1)
+                ValidateContract(catalog, request, result, cancellation);
+            var firstDay = DateOnly.FromDateTime(DateTime.UnixEpoch.AddDays(result[0].Header.DeclaredStart / HistoryProjection.Day));
+            bool explicitSource = request.SourcePath != null || request.AsOf?.ExplicitSource == true;
+            return (result, new HistoryCursor(result[^1].Origin, result[^1].Clock.Position.Record, firstDay, revision,
+                explicitSource));
+        }, cancellation).ConfigureAwait(false);
+
+        var coverage = HistoryProjection.MergeCoverage(loads.SelectMany(l => l.Coverage));
+        HistorySource Source()
+        {
+            var segments = loads.Select(l => l.Segment).ToArray();
+            var cursor = segments[^1];
+            var warnings = selectionWarnings.Concat(segments.Select(s => s.Warning).OfType<string>()).ToArray();
+            return new(cursor.Origin.Path, request.Symbol, loads[^1].Instrument, cursor.Origin.Revision,
+                cursor.VerifiedUtc, cursor.AsOf, coverage, segments.All(s => s.CacheHit),
+                catalog.HeaderBytesRead + segments.Sum(s => s.OriginalBytesRead),
+                warnings.Length == 0 ? null : string.Join(" ", warnings))
+                { Segments = Array.AsReadOnly(segments), Cursor = captured };
+        }
+
+        HistorySource? last = null;
+        using var iterator = project(loads, coverage, from, to).Chunk(size).GetEnumerator();
         while (await Task.Run(iterator.MoveNext, cancellation).ConfigureAwait(false))
-            yield return iterator.Current;
+        {
+            cancellation.ThrowIfCancellationRequested();
+            last = Source();
+            yield return new(last, Array.AsReadOnly(iterator.Current));
+        }
+        // A trailing overlapping block can have no matching rows, even after repair.
+        var final = Source();
+        if (last == null || !last.Segments.SequenceEqual(final.Segments))
+            yield return new(final, Array.Empty<T>());
+    }
+
+    private static void ValidateContract(HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads,
+        CancellationToken cancellation)
+    {
+        string symbol = request.Symbol;
+        string[] paths = loads.Select(l => l.Origin.Path).ToArray();
+        foreach (var load in loads)
+            if (!load.HasEvents)
+                throw new InvalidDataException($"No completed events for {symbol} in {load.Origin.Path}.");
+        try
+        {
+            var contract = new RecordedContract(symbol, loads[0].Instrument);
+            var evidence = loads.GroupBy(l => Path.GetDirectoryName(l.Origin.Path)!).SelectMany(group =>
+                catalog.Definitions(group.Key, contract, group.Any(l => l.Offline), request.CheckIntegrity,
+                    group.First().Warn, cancellation));
+            var definitions = new FuturesContract.HistoryDefinitions(contract, evidence);
+            var identities = loads.Select(load =>
+            {
+                var facts = load.Facts;
+                var window = FuturesContract.RecordingWindow(load.Header.DeclaredStart, load.Header.DeclaredEnd,
+                    facts.FirstIndex, facts.LastIndex, facts.AllIndexed);
+                return definitions.Resolve(window, facts.FirstActivity, facts.LastActivity, cancellation);
+            }).ToArray();
+
+            // Coverage can start before the first event, and a late print can
+            // predate the header. Both count when ruling out a possible expiry.
+            ulong earliest = loads.Min(l => Math.Min(l.Header.DeclaredStart, l.Facts.FirstActivity ?? l.Header.DeclaredStart));
+            ulong latest = loads.Max(l => l.Facts.LastActivity ?? l.Header.DeclaredStart);
+            if (identities.Select(d => d.Instrument.ContractMonth).Distinct().Count() > 1
+                || identities[0].Instrument.ContractMonth == null && FuturesContract.CrossesPossibleMaturity(symbol,
+                    DbnTime.ToInstant(earliest), DbnTime.ToInstant(latest)))
+                throw new InvalidDataException($"Cannot verify one maturity for {symbol}.");
+            if (identities.Where(d => d.ApplicableTick.HasValue).Select(d => d.ApplicableTick).Distinct().Count() > 1)
+                throw new InvalidDataException($"Conflicting tick sizes for {symbol}.");
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException($"{ex.Message} Recordings: {string.Join(", ", paths)}", ex);
+        }
     }
 
     private static async Task<HistoryBatch<T>> Collect<T>(IAsyncEnumerable<HistoryBatch<T>> stream)

@@ -158,7 +158,7 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
             : any ? TradeCoverageStatus.Partial : TradeCoverageStatus.Missing;
     }
 
-    private static TradeCoverageRange[] MergeCoverage(IEnumerable<TradeCoverageRange> ranges)
+    internal static TradeCoverageRange[] MergeCoverage(IEnumerable<TradeCoverageRange> ranges)
     {
         var merged = new List<TradeCoverageRange>();
         foreach (var range in ranges.OrderBy(r => r.StartNanoseconds))

@@ -13,7 +13,7 @@ internal sealed record Block(long Offset, int Bytes, int Count, ulong Min, ulong
 internal sealed record FileKey(string Revision, string Symbol, uint Instrument, string Series)
 {
     public byte[] Header => SHA256.HashData(Encoding.UTF8.GetBytes(
-        FormattableString.Invariant($"TauTick/format1/calculation1/{Series}/{Revision}/{Instrument}/{Symbol}")));
+        FormattableString.Invariant($"TauTick/format2/calculation2/{Series}/{Revision}/{Instrument}/{Symbol}")));
     public string Name => $"{Convert.ToHexString(Header)}.{Series}.bin";
 }
 
@@ -70,6 +70,8 @@ internal sealed class HistoryWriter : IDisposable
         rows.Write(version.Low);
         rows.Write(version.Close);
         rows.Write(version.Volume);
+        rows.Write(version.FirstTime);
+        rows.Write(version.LastTime);
         Added(version.Start, 512);
     }
 
@@ -154,7 +156,7 @@ internal sealed class IndexedHistoryFile : IDisposable
 
     public IndexedHistoryFile(string path, FileKey key, byte[] expected)
     {
-        rowSize = key.Series switch { "clock" => 46, "trades" => 73, "m1" => 64, _ => throw new ArgumentException() };
+        rowSize = key.Series switch { "clock" => 46, "trades" => 73, "m1" => 80, _ => throw new ArgumentException() };
         // Disable read-ahead so a seek cannot pull in a neighboring execution block.
         try
         {
@@ -256,6 +258,8 @@ internal sealed class IndexedHistoryFile : IDisposable
         return new BinaryReader(new MemoryStream(raw));
     }
 
+    public bool HasRows => blocks.Length != 0;
+
     public HistoryClock At(long? requested)
     {
         long limit = requested ?? long.MaxValue;
@@ -293,7 +297,8 @@ internal sealed class IndexedHistoryFile : IDisposable
     }
 
     public static MinuteVersion Minute(BinaryReader input) => new(input.ReadUInt64(), input.ReadInt64(),
-        input.ReadUInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64());
+        input.ReadUInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(),
+        input.ReadUInt64(), input.ReadUInt64());
 
     public static PublishedTrade Trade(BinaryReader input, uint instrument)
     {

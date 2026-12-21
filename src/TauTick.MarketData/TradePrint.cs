@@ -22,4 +22,9 @@ public sealed record TradeCoverageRange
 }
 
 /// <summary>An owned print with its visibility boundary, which may follow its execution record.</summary>
-public sealed record PublishedTrade(TradePrint Print, ReplayPosition VisibleAt);
+public sealed record PublishedTrade(TradePrint Print, ReplayPosition VisibleAt)
+{
+    /// <summary>Qualifies both records when reading multiple recordings.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HistoryOrigin? Origin { get; init; }
+}

@@ -25,6 +25,9 @@ coverage end. The watermark closes preceding intervals. Receive time, read-buffe
 boundaries, wall time, pausing and EOF do not advance it. Thus the final candle at
 EOF normally remains unfinished. A closed interval is complete only if coverage
 also spans the whole interval. Snapshot timestamps do not close trade bars.
+A channel gap notice between events contributes its exchange timestamp at the
+next completed event, even when that event comes from the next recording.
+The notice itself neither closes a candle nor confirms coverage.
 
 A later print can correct a closed interval. `CorrectionRecord` is the most recent
 completed cursor containing such a print for that interval. Earlier as-of queries
@@ -69,7 +72,7 @@ and [MBO side semantics](https://databento.com/docs/schemas/mbo).
 
 ## Headless queries
 
-For persistent M1 and higher timeframes, see the [local history reader](local-history.md#range-and-cursor-contract). It uses the same publication and coverage rules. The session examples below query in-memory history.
+For persistent M1 and higher timeframes, see the [local history reader](local-history.md#range-and-cursor-contract). It uses the same publication and coverage rules across files. The [multi-day merge](local-history.md#finding-a-late-print) uses recording order before the file-local record to break exchange-time ties and identifies the recording and revision of a correction. The session examples below query in-memory history.
 
 ```csharp
 using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));

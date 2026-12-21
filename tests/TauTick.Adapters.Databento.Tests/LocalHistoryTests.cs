@@ -457,14 +457,16 @@ public sealed class LocalHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AmbiguousRecordingsRequireSelectionAndCrossDayRangesAreRejected()
+    public async Task AmbiguousRecordingsRequireSelectionAndNameBothFiles()
     {
         var token = TestContext.Current.CancellationToken;
         File.WriteAllBytes(Path.Combine(root, "other.dbn.zst"), Recording(110));
         var library = Register();
         await Assert.ThrowsAsync<InvalidDataException>(() => library.GetTradesAsync(Request, token));
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        var overlap = await Assert.ThrowsAsync<InvalidDataException>(() =>
             library.GetTradesAsync(Request with { EndUtc = Start.AddDays(1).AddTicks(1) }, token));
+        Assert.Contains(Original, overlap.Message);
+        Assert.Contains("other.dbn.zst", overlap.Message);
         var trades = await library.GetTradesAsync(Request with { SourcePath = Original }, token);
         Assert.Equal(100_000_000_000, trades.Rows[0].Print.PriceNanos);
         Assert.All(progress.Where(p => p.Stage != "register"), p => Assert.Equal(Original, p.Path));
@@ -527,6 +529,25 @@ public sealed class LocalHistoryTests : IDisposable
 
     private async Task<(string Rows, JsonElement Report, string Log)> Run(params string[] args)
     {
+        var result = await HistoryCli.Run(args);
+        firstRows.TryAdd(args[0], result.Rows);
+        return result;
+    }
+}
+
+internal static class HistoryCli
+{
+    internal static async Task<(string Rows, JsonElement Report, string Log)> Run(params string[] args)
+    {
+        var (code, output, log) = await Execute(args);
+        Assert.True(code == 0, log);
+        var lines = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        string rows = string.Join('\n', lines[..^1]);
+        return (rows, JsonSerializer.Deserialize<JsonElement>(lines[^1]), log);
+    }
+
+    internal static async Task<(int Code, string Output, string Log)> Execute(params string[] args)
+    {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(typeof(ReplayCommand).Assembly.Location);
         start.ArgumentList.Add("history");
@@ -537,11 +558,6 @@ public sealed class LocalHistoryTests : IDisposable
         var stdout = process.StandardOutput.ReadToEndAsync(token);
         var stderr = process.StandardError.ReadToEndAsync(token);
         await process.WaitForExitAsync(token);
-        var log = await stderr;
-        Assert.True(process.ExitCode == 0, log);
-        var lines = (await stdout).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        string rows = string.Join('\n', lines[..^1]);
-        firstRows.TryAdd(args[0], rows);
-        return (rows, JsonSerializer.Deserialize<JsonElement>(lines[^1]), log);
+        return (process.ExitCode, await stdout, await stderr);
     }
 }
