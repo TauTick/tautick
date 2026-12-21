@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using TauTick.MarketData;
 using TauTick.Replay;
 using static TauTick.Adapters.Databento.Tests.SyntheticMboFile;
@@ -437,6 +440,83 @@ public sealed class LocalHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CompletedMinutesReadOnlyTheTailAndAnEarlierCursorStillSeesPriorVersions()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var file = new SyntheticMboFile(Origin);
+        for (int i = 0; i < 1536; i++)
+            file.Row('T', price: 100 + i, size: 1, eventTime: Origin + (ulong)(i % 2) * Minute);
+        file.Row('N', eventTime: Origin + 2 * Minute);
+        file.Row('T', price: 99, size: 2, eventTime: Origin + 1);
+        var library = Register(file.Compress());
+        var full = await library.GetBarsAsync(Request, M1, token);
+        var saved = Request with { AsOf = full.Source.Cursor };
+        var cached = await new LocalMarketData(Cache).GetBarsAsync(saved, M1, token);
+        Assert.Equal(full.Rows, cached.Rows);
+        Assert.Equal(0, cached.Source.OriginalBytesRead);
+        // 1,535 superseded versions, then two final versions straddling a block edge.
+        Assert.Equal(2, Assert.Single(cached.Source.Segments).BlocksRead);
+        Assert.Equal(1538, full.Rows[0].CorrectionRecord);
+        Assert.Equal(770, full.Rows[0].Volume);
+        Assert.DoesNotContain(progress, p => p.Stage == "open-trades");
+
+        using var input = File.OpenRead(Original);
+        using var session = new MarketDataSession(new DatabentoMboReader(input, "SYN"));
+        session.RunToEnd();
+        foreach (var record in new[] { 511, 512, 513, 1536, 1537, 1538 })
+        {
+            var query = Request with { AsOfRecord = record };
+            foreach (var width in new[] { M1, 5 * M1 })
+            {
+                var snapshot = await library.GetBarsAsync(query, width, token);
+                Assert.Equal(session.ReadTimeBars(width, Start, Request.EndUtc, record).Bars, snapshot.Rows);
+                await Compare(snapshot, library.StreamBarsAsync(query, width, 3, token), 3);
+            }
+        }
+
+        // Integrity checks still cover historical versions skipped at the final cursor.
+        Damage("m1", 32);
+        Assert.Equal(full.Rows, (await library.GetBarsAsync(saved, M1, token)).Rows);
+        Assert.DoesNotContain(progress, p => p.Stage == "repair");
+        // Old v2 entries have no tail pointer. They may fail after some
+        // versions have reached the accumulator, then repair into a new layout.
+        UseLegacyMetadata("m1");
+        var repaired = await library.GetBarsAsync(saved, M1, token);
+        Assert.Equal(full.Rows, repaired.Rows);
+        Assert.Single(progress, p => p.Stage == "repair");
+
+        UseLegacyMetadata("m1");
+        var legacy = await library.GetBarsAsync(saved, M1, token);
+        Assert.Equal(full.Rows, legacy.Rows);
+        Assert.Equal(4, Assert.Single(legacy.Source.Segments).BlocksRead);
+        Assert.Equal(0, legacy.Source.OriginalBytesRead);
+        Damage("m1", -(4 + 4 * 64 + 1));
+        var repacked = await library.GetBarsAsync(saved, M1, token);
+        Assert.Equal(full.Rows, repacked.Rows);
+        Assert.Equal(5, Assert.Single(repacked.Source.Segments).BlocksRead);
+
+        Damage("m1", 32);
+        var checkedRead = await library.GetBarsAsync(saved with { CheckIntegrity = true }, M1, token);
+        Assert.Equal(full.Rows, checkedRead.Rows);
+        Assert.Contains("Repaired", checkedRead.Source.Warning);
+    }
+
+    private void UseLegacyMetadata(string series)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(Cache, "history.sqlite"), Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT json_remove(coverage, '$.FirstCorrection15') FROM entries WHERE series='clock'";
+        string metadata = series == "m1" ? "null" : (string)command.ExecuteScalar()!;
+        command.CommandText = "UPDATE entries SET coverage=$data, coverage_hash=$digest WHERE series=$series";
+        command.Parameters.AddWithValue("$series", series);
+        command.Parameters.AddWithValue("$data", metadata);
+        command.Parameters.AddWithValue("$digest", SHA256.HashData(Encoding.UTF8.GetBytes(metadata)));
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
+
+    [Fact]
     public async Task EarlierClockBlockRequiredForCorrectionUsesTheSameRevisionRepair()
     {
         var token = TestContext.Current.CancellationToken;
@@ -449,6 +529,14 @@ public sealed class LocalHistoryTests : IDisposable
         var expected = await reader.GetBarsAsync(Request, S15, token);
         Assert.Equal(2, expected.Rows[0].CorrectionRecord);
         Damage("clock", 32);
+        progress.Clear();
+        var indexed = await new LocalMarketData(Cache, progress.Add).GetBarsAsync(Request, S15, token);
+        Assert.Equal(expected.Rows, indexed.Rows);
+        Assert.Single(progress, p => p.Stage == "open-clock");
+        Assert.DoesNotContain(progress, p => p.Stage == "repair");
+
+        // A v2 clock without the sparse correction index still needs the old block.
+        UseLegacyMetadata("clock");
         var actual = await new LocalMarketData(Cache, progress.Add).GetBarsAsync(Request, S15, token);
         Assert.Equal(expected.Rows, actual.Rows);
         Assert.Equal(expected.Source.Cursor, actual.Source.Cursor);

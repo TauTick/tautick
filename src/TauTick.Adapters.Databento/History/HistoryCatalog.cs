@@ -31,9 +31,10 @@ internal sealed record Recording(RecordingHeader Header, Verification? Verificat
 // Older v2 clocks have only the minute index.
 internal sealed record RecordingFacts(IReadOnlyList<TradeCoverageRange> Coverage, Dictionary<ulong, long> FirstPrint,
     HistoryBoundary Boundary, ulong? FirstIndex, ulong? LastIndex, bool AllIndexed, ulong? FirstActivity, ulong? LastActivity,
-    Dictionary<ulong, long>? FirstPrint15 = null);
+    Dictionary<ulong, long>? FirstPrint15 = null, Dictionary<ulong, long>? FirstCorrection15 = null);
 
-internal sealed record Entry(byte[] Digest, RecordingFacts? Facts, bool Damaged = false);
+internal sealed record MinuteIndex(int FirstFinalBlock);
+internal sealed record Entry(byte[] Digest, RecordingFacts? Facts, bool Damaged = false, MinuteIndex? Minutes = null);
 
 internal sealed partial class HistoryCatalog : IDisposable
 {
@@ -271,14 +272,16 @@ internal sealed partial class HistoryCatalog : IDisposable
     public Entry? Find(FileKey key)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT digest,coverage,coverage_hash,damaged FROM entries WHERE name=$name";
+        command.CommandText = "SELECT digest,CAST(coverage AS BLOB),coverage_hash,damaged FROM entries WHERE name=$name";
         command.Parameters.AddWithValue("$name", key.Name);
         using var row = command.ExecuteReader();
         if (!row.Read())
             return null;
-        string coverage = row.GetString(1);
-        if (row.GetBoolean(3) || !SHA256.HashData(Encoding.UTF8.GetBytes(coverage)).SequenceEqual((byte[])row[2]))
+        var coverage = (byte[])row[1];
+        if (row.GetBoolean(3) || !SHA256.HashData(coverage).SequenceEqual((byte[])row[2]))
             return new((byte[])row[0], null, Damaged: true);
+        if (key.Series == "m1")
+            return new((byte[])row[0], null, Minutes: JsonSerializer.Deserialize<MinuteIndex>(coverage));
         var facts = JsonSerializer.Deserialize<RecordingFacts>(coverage);
         return new((byte[])row[0], facts, Damaged: key.Series == "clock" && facts?.Boundary == null);
     }
@@ -310,7 +313,7 @@ internal sealed partial class HistoryCatalog : IDisposable
             command.Parameters.AddWithValue("$id", key.Instrument);
             command.Parameters.AddWithValue("$series", key.Series);
             command.Parameters.AddWithValue("$digest", digest);
-            var ranges = key.Series == "clock" ? metadata : "null";
+            var ranges = key.Series == "clock" ? metadata : JsonSerializer.Serialize(writer.Minutes);
             command.Parameters.AddWithValue("$coverage", ranges);
             command.Parameters.AddWithValue("$hash", SHA256.HashData(Encoding.UTF8.GetBytes(ranges)));
             command.ExecuteNonQuery();

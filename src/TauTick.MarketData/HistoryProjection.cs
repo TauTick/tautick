@@ -4,6 +4,9 @@ namespace TauTick.MarketData;
 /// ConfirmedThrough clips the day's merged monotone coverage independently of the watermark.</summary>
 public readonly record struct HistoryClock(ReplayPosition Position, ulong Watermark, ulong ConfirmedThrough);
 
+/// <summary>Execution fields needed for candle projection, in publication order.</summary>
+public readonly record struct CandlePrint(ulong EventNanoseconds, long Record, long PriceNanos, uint Quantity);
+
 /// <summary>OHLCV after a trade publication. The previous watermark tests closure at any parent width.</summary>
 public readonly record struct CandleVersion(ulong Start, long Record, ulong PreviousWatermark,
     long Open, long High, long Low, long Close, long Volume, ulong FirstTime, ulong LastTime);
@@ -52,7 +55,7 @@ public static class HistoryProjection
     public static (IReadOnlyList<TradeCoverageRange> Coverage, HistoryBoundary Boundary) Build(IOrderBookSource source,
         Action<HistoryClock>? clock, Action<PublishedTrade>? trade, Action<CandleVersion>? minute,
         CancellationToken cancellation, Dictionary<ulong, long>? firstPrint = null,
-        Dictionary<ulong, long>? firstPrint15 = null)
+        Dictionary<ulong, long>? firstPrint15 = null, Dictionary<ulong, long>? firstCorrection15 = null)
     {
         var cursor = new SourceEventCursor(source.InstrumentId);
         var pending = new List<TradePrint>();
@@ -105,7 +108,12 @@ public static class HistoryProjection
                 ulong start = time - time % Minute;
                 if (firstPrint != null && firstPrint.TryAdd(start, update.Position.Record) && firstPrint.Count > 65_536)
                     throw new InvalidDataException("Too many distinct exchange minutes in one recording.");
-                firstPrint15?.TryAdd(time - time % FifteenSeconds, update.Position.Record);
+                ulong quarter = time - time % FifteenSeconds;
+                firstPrint15?.TryAdd(quarter, update.Position.Record);
+                // Once closed locally, every later publication for this interval
+                // is a correction. The crossing event itself is still on time.
+                if (previous >= quarter + FifteenSeconds)
+                    firstCorrection15?.TryAdd(quarter, update.Position.Record);
                 if (minute == null)
                     continue;
                 if (!minutes.TryGetValue(start, out var candle))
@@ -114,7 +122,7 @@ public static class HistoryProjection
                         throw new InvalidDataException("Too many distinct exchange minutes in one recording.");
                     minutes.Add(start, candle = new Candle());
                 }
-                candle.Apply(item, update.Position.Record);
+                candle.Apply(new(time, update.Position.Record, item.PriceNanos, item.Quantity));
                 minute(candle.Version(start, previous));
             }
             pending.Clear();
@@ -130,9 +138,9 @@ public static class HistoryProjection
         private long open, high = long.MinValue, low = long.MaxValue, close, volume;
         public long Record { get; private set; }
 
-        public void Apply(TradePrint print, long record)
+        public void Apply(CandlePrint print)
         {
-            ulong time = print.Position.EventNanoseconds;
+            ulong time = print.EventNanoseconds;
             long price = print.PriceNanos;
             // Input is in source order. The first tie opens and the last tie closes.
             if (time < first)
@@ -142,7 +150,7 @@ public static class HistoryProjection
             high = Math.Max(high, price);
             low = Math.Min(low, price);
             volume = checked(volume + print.Quantity);
-            Record = record;
+            Record = print.Record;
         }
 
         public CandleVersion Version(ulong start, ulong previous) =>
@@ -153,18 +161,32 @@ public static class HistoryProjection
     /// The watermark is monotone, so only the last visible publication in each bucket
     /// needs a clock lookup. Its own event may close the interval without correcting it.</summary>
     public static CandleVersion[] FifteenSecondVersions(IEnumerable<PublishedTrade> visibleTrades,
-        Func<long, HistoryClock> clockAt)
+        Func<long, HistoryClock> clockAt) =>
+        FifteenSecondVersions(visibleTrades.Select(t => new CandlePrint(t.Print.Position.EventNanoseconds,
+            t.VisibleAt.Record, t.Print.PriceNanos, t.Print.Quantity)), (_, record) => clockAt(record - 1).Watermark);
+
+    /// <summary>The sparse index tests local closure at the last visible publication.
+    /// For this width the interval end is a sufficient lower bound on the previous
+    /// watermark. Bars also considers watermarks and notices from earlier recordings.</summary>
+    public static CandleVersion[] FifteenSecondVersions(IEnumerable<CandlePrint> trades, HistoryClock clock,
+        ulong from, ulong to, IReadOnlyDictionary<ulong, long> firstCorrection) =>
+        FifteenSecondVersions(trades.Where(t => t.Record <= clock.Position.Record
+            && t.EventNanoseconds >= from && t.EventNanoseconds < to), (start, record) =>
+            firstCorrection.TryGetValue(start, out long first) && record >= first ? start + FifteenSeconds : 0);
+
+    private static CandleVersion[] FifteenSecondVersions(IEnumerable<CandlePrint> visibleTrades,
+        Func<ulong, long, ulong> previousWatermark)
     {
         var candles = new Dictionary<ulong, Candle>();
         foreach (var trade in visibleTrades)
         {
-            ulong time = trade.Print.Position.EventNanoseconds;
+            ulong time = trade.EventNanoseconds;
             ulong start = time - time % FifteenSeconds;
             if (!candles.TryGetValue(start, out var candle))
                 candles.Add(start, candle = new Candle());
-            candle.Apply(trade.Print, trade.VisibleAt.Record);
+            candle.Apply(trade);
         }
-        return candles.Select(pair => pair.Value.Version(pair.Key, clockAt(pair.Value.Record - 1).Watermark)).ToArray();
+        return candles.Select(pair => pair.Value.Version(pair.Key, previousWatermark(pair.Key, pair.Value.Record))).ToArray();
     }
 
     public static IReadOnlyList<TradeCoverageRange> VisibleCoverage(IEnumerable<TradeCoverageRange> ranges,

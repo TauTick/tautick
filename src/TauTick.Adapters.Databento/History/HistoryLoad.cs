@@ -17,6 +17,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private bool prepared;
     private readonly HashSet<FileKey> validated = [];
     private bool needsData;
+    private bool complete;
     private readonly HashSet<FileKey> repairs = [];
     private string? warning;
     private string path = "";
@@ -70,7 +71,9 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         {
             HasEvents = file.HasRows;
             Facts = facts;
-            return file.At(limit);
+            var clock = file.At(limit);
+            complete = clock.Position.Record == file.LastRecord;
+            return clock;
         });
         Coverage = HistoryProjection.VisibleCoverage(Facts.Coverage, Clock, from, to);
         needsData = HasPrints(Facts, Clock.Position.Record, from, to) || request.CheckIntegrity && inRange;
@@ -117,6 +120,9 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             return [];
         if (dataKey.Series == "m1")
             return Rows(from, to, IndexedHistoryFile.Minute);
+        if (Facts.FirstCorrection15 is { } corrections)
+            return HistoryProjection.FifteenSecondVersions(Rows(from, to, IndexedHistoryFile.Print),
+                Clock, from, to, corrections);
         return ReadClock(null, (file, _) => HistoryProjection.FifteenSecondVersions(VisibleTrades(from, to), record =>
         {
             cancellation.ThrowIfCancellationRequested();
@@ -131,7 +137,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         IEnumerable<T> Read(Entry current)
         {
             using var file = Open(dataKey, current);
-            foreach (var row in file.Rows(from, to, decode, Block, cancellation))
+            foreach (var row in file.Rows(from, to, decode, Block, cancellation, complete ? current.Minutes : null))
                 yield return row;
         }
 
@@ -151,6 +157,10 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
                 catch (HistoryCacheException ex)
                 {
                     Repair(dataKey, ex);
+                    // Repair can repack legacy minutes in a new order. Replay the
+                    // whole day into the projection's latest-per-minute map.
+                    if (dataKey.Series == "m1")
+                        delivered = 0;
                     entry = catalog.Find(dataKey)!;
                     break;
                 }
@@ -296,14 +306,15 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             instrumentId: dataKey.Instrument);
         var firstPrint = new Dictionary<ulong, long>();
         var firstPrint15 = new Dictionary<ulong, long>();
+        var firstCorrection15 = new Dictionary<ulong, long>();
         var (coverage, boundary) = HistoryProjection.Build(reader, events == null ? null : events.Clock,
             series != null && dataKey.Series == "trades" ? series.Trade : null,
             series != null && dataKey.Series == "m1" ? series.Minute : null, cancellation,
-            events != null ? firstPrint : null, events != null ? firstPrint15 : null);
+            events != null ? firstPrint : null, events != null ? firstPrint15 : null, events != null ? firstCorrection15 : null);
         if (hashed.ReadByte() != -1 || Convert.ToHexString(digest.Hash!) != verified.Revision || SourceStamp.Read(path) != verified.Stamp)
             throw new InvalidDataException($"Original changed during preparation of {path}. Expected {verified.Revision}.");
         return (new(coverage, firstPrint, boundary, reader.FirstFileIndexNanoseconds, reader.LastFileIndexNanoseconds,
-            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds, firstPrint15),
+            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds, firstPrint15, firstCorrection15),
             reader.RecordsRead);
     }
 
