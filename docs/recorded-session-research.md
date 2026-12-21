@@ -10,8 +10,8 @@ The eventual experiment workflow supports one recorded NQ contract/session at a 
 
 1. Browse an M1 chart with relevant context, initially including session VWAP.
 2. Select an interval directly on the chart and optionally describe the observation, such as “strong selling with little downward progress.” Save it without having to arm anything.
-3. Open the interval for testing. Prepare preceding history automatically and show preparation progress or missing coverage. The trader should not calculate warmup dates manually.
-4. Play at the recorded pace, slow down, pause, or step through events. Manually arm long or short and inspect qualification, confirmation, invalidation, expiry, or rejection.
+3. Open the interval for testing and press [**Start**](market-data-engine.md#starting-an-interactive-backtest). Run [preflight](market-data-engine.md#backtest-preflight-and-missing-data) automatically for every run, including reruns. Calculate the required warmup, prepare preceding history and show progress or missing coverage.
+4. Once ready, replay starts automatically and streams events as the playhead advances. Watch at the recorded pace, slow down, pause, or step through events. Manually arm long or short and inspect qualification, confirmation, invalidation, expiry, or rejection.
 5. Rerun a changed configuration against the same data and manual actions. Show when and why the result differs, including no-signal outcomes.
 6. Save and reopen the interval and experiment with their inputs, settings, actions, and results intact.
 
@@ -79,17 +79,19 @@ Initial scope must preserve the selected activation policy. Whether the first Ta
 
 ### Warmup and seeking
 
-Three ranges are distinct: the selected research interval, the visible playback starting point, and the preceding data required for state preparation. Save the first two; calculate the third from the configuration and initialization policy.
+Save the selected research interval and the visible playback starting point separately. The engine [resolves the preceding history needed for warmup](market-data-engine.md#resolving-indicator-and-strategy-dependencies) from each configured calculation's inputs and initialization rules.
 
 Session VWAP requires all eligible session trades before the cursor, or an equivalent validated accumulator. Entry Trigger requires rolling trade and quote history plus candidate qualification, retirement, persistence, and source state. Its finite volume windows do not by themselves prove that an arbitrary short pre-roll recreates every candidate's history.
 
-The reference implementation to investigate first is sequential processing from a declared initialization/reset boundary with sufficient session context. Warmup processes observation normally while replaying only actions actually present in the experiment history. It does not invent an ARM or renew candidate lifetimes at the visible start. Missing required history produces an explicit incomplete result.
+The reference implementation to investigate first is sequential processing from a declared initialization/reset boundary with sufficient session context. Warmup processes observation normally while replaying only actions actually present in the experiment history. It does not invent an ARM or renew candidate lifetimes at the visible start. Missing required history [blocks the run by default](adr/0010-check-required-data-before-every-backtest.md). Continuing by override leaves the result incomplete.
 
-Faster seeking is an optimization against that reference. Options include indexing input, caching session aggregates, and validated detector checkpoints. A UI/diagnostic snapshot is not a full detector checkpoint. Restoring just the last signal or visible windows is insufficient.
+If the trader continues after a gap, [each calculation recovers independently](market-data-engine.md#calculation-recovery-after-a-gap). A detector can issue signals again once its own state and required inputs are ready. For example, an unavailable session VWAP blocks a rule that requires it. A detector using only trades and quotes can recover while VWAP remains unavailable on the chart.
+
+Measure repeated seeks with sequential reconstruction before deciding whether [periodic replay checkpoints](market-data-engine.md#automatic-replay-checkpoints) justify their overhead. A diagnostic snapshot with the last signal or visible windows alone cannot restore the detector.
 
 Checkpoint eligibility would need data identity, detector version, effective settings, clock/normalization policy, session convention, action-history prefix and the exact input boundary. It must include hidden state such as retired-candidate cutoffs and pending persistence. Changing settings can invalidate preparation before ARM; rerun from a valid earlier boundary instead of mutating the warmed reference instance. Full checkpoint serialization has not been established in the inspected core.
 
-Perform preparation off the UI thread, report readiness and allow cancellation. A superseded seek/configuration request must not replace the state of the newer request. Measure cold opening, warm seeking, repeated reruns, peak memory and UI responsiveness on a real session before choosing cache budgets or latency promises.
+Perform preparation off the UI thread, [warn about expensive loads and allow cancellation throughout](local-market-data.md#load-cost-and-cancellation). A superseded seek/configuration request must not replace the state of the newer request. Measure cold opening, warm seeking, repeated reruns, peak memory and UI responsiveness on a real session under the [shared cache limits](local-market-data.md#what-a-load-reads-and-retains) before choosing latency targets.
 
 ### Step, inspect, compare
 
@@ -107,6 +109,7 @@ The [glossary](../GLOSSARY.md) distinguishes an interval, an experiment, a confi
 
 - Interval/session identity, description, exact boundaries and playback start.
 - Immutable input references with content hashes, contract identity, coverage, schema and normalization versions. Save the [actual source for each interval](local-market-data.md#inspect-change-and-compare-sources) even under **Automatic**. A local path alone cannot identify the input.
+- Preflight findings, required warmup, effective gap policy and missing ranges discovered before or during evaluation. Record each override, skip or cancellation and the point where it took effect so a rerun can reproduce those decisions.
 - Session/calendar/VWAP conventions and the declared clock, ordering and initialization policies.
 - The ordered manual action timeline, with exact boundaries and action revisions.
 - Named configurations with complete effective settings and detector/core identity.

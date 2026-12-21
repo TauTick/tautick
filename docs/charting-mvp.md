@@ -16,6 +16,16 @@ If bars and footprint detail come from different sources, verify instrument iden
 
 For the [proposed library](local-market-data.md#from-a-year-of-candles-to-one-minute-of-trades), zoom may reveal a loaded footprint. If more history is needed, offer **Load data** for the selected interval. This [explicit loading decision](adr/0007-load-history-and-choose-its-source.md) changes the current overview behavior where zoom can trigger preparation of the day's price levels.
 
+## Replay navigation
+
+The workspace already supports [Seek UTC](workspace.md#replay-groups). For manual backtesting, let traders [move the playhead directly](adr/0012-move-the-replay-playhead-and-read-ahead.md) in both directions. Use the same controls on a bare candle chart, a chart with studies and a linked heatmap. Smooth positioning takes priority over very high playback speeds. A maximum of 10× for interactive playback is a proposal.
+
+While dragging, preview the target time without loading data or moving the replay session to intermediate positions. Let the trader reach a time beyond the visible chart within the selected replay interval. Keep the target time distinct from the current replay position until the [seek completes](market-data-engine.md#read-ahead-and-seeking).
+
+**Proposed interaction.** Drag a small triangle at the bottom of the chart. Holding it near either edge scrolls the time axis in that direction. Only the marker starts a playhead drag, preserving [time-axis zoom and plot panning](chart-control.md#navigation-and-candle-inspection). Scrolling ahead can reveal time labels while future candles stay hidden.
+
+Try releasing the marker to load the destination and leave replay paused for inspection. The alternative is to keep the target pending until **Start**, allowing several adjustments before loading and resuming playback. The gesture and marker design remain open.
+
 ## Component responsibilities
 
 This table records the original design boundaries. The current [project graph](architecture.md#current-ownership) shows where those responsibilities landed.

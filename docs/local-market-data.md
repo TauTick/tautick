@@ -1,8 +1,8 @@
 # Local market data library
 
-**Design proposal.** [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md). The same C# library would serve interactive research and long strategy runs.
+**Design proposal.** The library will help [discretionary futures traders](adr/0004-build-an-extensible-research-framework.md) investigate a setup visually, turn it into a rule and test it across sessions. The same C# library will serve interactive research and headless scans. [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md).
 
-The [first implementation](#storage-decision) will use indexed binary files for candles and trade ticks and SQLite for the catalog. It will [reuse the revision verified at import](#when-to-verify-a-recording) across restarts.
+The [first implementation](#storage-decision) will use indexed binary files for candles and trade ticks and SQLite for the catalog. It will [reuse the revision verified on first load](#when-to-verify-a-recording) across restarts.
 
 Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), hashes each original on every open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
@@ -10,16 +10,26 @@ Today the workspace [combines daily market-by-order (MBO) recordings for one con
 
 1. Open a year of M15 candles. A source containing only M15 is sufficient. With a compatible M1 source, TauTick can aggregate the bars and keep just the M15 overview loaded.
 2. Select a day and choose **Load data → M1**. For a closer look, request 15-second bars for a few hours. Each request can go straight to the desired detail. The trader can also start with a year of M1.
-3. Spot a possible VWAP bounce. Select one minute and load its executed trades. Request order-by-order depth for that minute only if resting liquidity matters. Inspecting the trades leaves the overview's VWAP definition intact. [Exact session VWAP needs earlier trades or a verified accumulator](recorded-session-research.md#warmup-and-seeking).
-4. Unload the selected detail to release its memory. Keep the candles, markers, other intervals and disk cache. Opening the interval in replay is a [separate action](adr/0005-browse-candles-as-soon-as-ready.md).
+3. Spot a possible VWAP bounce. Load a [snapshot of one minute of trades](market-data-engine.md#reading-history-in-browsing-and-replay) to inspect how far price moved beyond the level. Request order-by-order depth for that minute only if resting liquidity matters. Inspecting the trades leaves the overview's VWAP definition intact. [Exact session VWAP needs earlier trades or a verified accumulator](recorded-session-research.md#warmup-and-seeking).
+4. Open the same minute in another chart. Both charts reuse the same compatible trades. Unload the detail in one chart and keep the other chart, candles, markers and disk cache intact. Opening the interval in replay is a [separate action](adr/0005-browse-candles-as-soon-as-ready.md).
 
-Show thin strips under the chart aligned to its time axis. Give each relevant timeframe or kind of detail its own strip. Distinguish **available from source**, **cached on disk**, **loaded in memory** and **loading**. These can overlap. A day cached on disk might have only a minute in memory. Show missing sources and known gaps separately from [covered intervals with no trades](time-bars.md#coverage-and-quiet-intervals).
+Make availability visible across charts. The proposed display uses thin strips below the chart, aligned to its time axis, one per timeframe or kind of detail. Distinguish **available from source**, **cached on disk**, **loaded in memory** and **loading**. Mark **pinned** ranges independently. A day can be cached on disk with only one minute loaded. Show missing sources and known gaps separately from [covered intervals with no trades](time-bars.md#coverage-and-quiet-intervals).
 
-If requested detail is absent from memory, offer **Load data** for the selection. Let the trader see availability and cancel preparation. Rapid scrolling must leave the set of requested ranges unchanged. A background load must preserve the overview's position and zoom, the selected contract and any replay cursor. Discard superseded results.
+**Load data** starts [automatic preparation](adr/0008-share-history-reads-between-browsing-and-replay.md) for the selection without a second prompt. Reuse compatible data in memory, then on disk, then prepare missing detail from the selected inputs. Report progress and allow cancellation. Panning and zooming only reveal loaded detail. Preserve the overview's position and zoom, the selected contract and any replay cursor during preparation. Discard superseded results.
+
+## Registering a folder
+
+Adding a file or folder to the library [registers metadata only](adr/0007-load-history-and-choose-its-source.md). Leave the originals in place. Record paths, sizes, modification times and file identities where available. Read provider headers for the dataset, data type, contract mappings and time bounds they supply. Skip full-file hashing, market event decoding and cache generation during registration.
+
+Show what the catalog knows. The existing [Databento MBO header reader](../src/TauTick.Adapters.Databento/DatabentoMboReader.cs) returns contract mappings, a start time and an optional end time for supported daily recordings. Show declared ranges as provisional. Leave missing details unknown until the relevant records are checked. A header alone cannot establish continuous coverage for every contract.
+
+Show a brief notice when registering a folder. Warn again if the trader tries to load the whole archive into a chart.
+
+> TauTick catalogs your recordings and leaves them in place. Loading the whole archive into a chart can take a long time. Select a smaller interval to inspect, or run a strategy over the full period.
 
 ## How TauTick chooses the data
 
-Register local files or folders once. Each provider adapter describes what its files contain, which contracts they cover and which clocks and ordering rules apply. The catalog can list likely coverage from metadata before decoding the records. Report verified coverage separately. The chart receives prepared data from the [headless engine](market-data-engine.md#who-owns-what).
+Each adapter describes the available inputs and their clocks and ordering rules. The chart receives prepared data from the [headless engine](market-data-engine.md#who-owns-what).
 
 A **provider** such as Databento can supply several **sources** for the same dates. A source might span hundreds of daily files. A **series** is the result the trader uses, such as M1 bars supplied directly or calculated from trades. Candle timeframe and market detail are independent choices.
 
@@ -32,19 +42,53 @@ A **provider** such as Databento can supply several **sources** for the same dat
 
 Use the [recorded schema](https://databento.com/docs/schemas/whats-a-schema) and actual coverage to determine capabilities. A DBN extension or a label such as “Level 1” alone is insufficient. Apply the same checks to other providers and formats.
 
-**Automatic** first checks the contract, required fields, clock, session, bar boundaries, trade rules and coverage. Among equivalent choices, prefer a reusable result or the least expensive compatible input. For example, use the smaller candle source for an overview and open MBO for the selected depth request. If building the overview requires decoding a year of orders, make that cost visible before starting.
+**Automatic** considers the current requests across a replay group. Check the contract, required fields, clock, session, bar boundaries, trade rules and coverage for each series. Honor explicit choices and saved experiment inputs. For the remaining series, prefer a reusable result or the least expensive compatible input.
+
+- **Candles only.** Use suitable cached or supplied bars, including aligned finer bars. Skip MBO decoding when bars suffice.
+- **One minute of trades.** Prefer compatible cached executions or a trade recording. Decode MBO if it is the only suitable source. A [conditional request](market-data-engine.md#conditional-dependencies) only affects the choice when it fires.
+- **M1 candles and a heatmap.** The heatmap needs order history. If the same MBO recording can supply the requested candles, [read it once for both views](market-data-engine.md#sharing-a-recording-during-replay).
 
 Present compatible files as one timeline while retaining each segment's origin. Respect source order, avoid double counting overlaps and flag unresolved conflicts or gaps. Never assume that the next file starts a trading session or that a matching symbol proves contract identity. Across a [futures roll](adr/0003-run-across-contract-rollovers.md), retain the concrete contract for every interval.
 
 ## Inspect, change and compare sources
 
-In chart properties or analytics, show the selected policy, the source used for each interval and the alternatives for that series. For example, **Automatic** might resolve to **Databento OHLCV-1m**. The trader could instead select **M1 calculated from Databento MBO**. Keep the viewport, timeframe, drawings and study settings while recalculating dependent values. An explicit selection with missing coverage shows the gap even if another source could fill it.
+Show the automatic choice and reason in the load status without requiring confirmation. A linked replay might show “Using Databento MBO for both charts because the heatmap needs order history.” Offer **Change source**. If the only way to build a year of candles is to decode a year of orders, show that cost before preparation starts and allow cancellation.
+
+Keep the selected policy, actual source for each interval and alternatives visible in chart properties or analytics. For example, a trader can switch from **Databento OHLCV-1m** to **M1 calculated from Databento MBO**. Preserve the viewport, timeframe, drawings and study settings while recalculating dependent values. An explicit selection with missing coverage shows the gap even if another source could fill it.
 
 Let the trader trace a candle or range to its provider, dataset, schema, original files and content revisions, dated contract, coverage and gaps. Include the timestamp basis, session, aggregation and correction rules, and calculation version. Preserve source positions and timestamp precision for event data. Keep results from different inputs distinct in the cache. Save the actual inputs for each [experiment](recorded-session-research.md#what-a-saved-experiment-must-retain), including choices made automatically. A later addition to the library must not change a rerun.
 
 A future quality comparison could align two M1 series, report missing bars, price differences in ticks and volume differences, and open a discrepancy with its underlying evidence. First check whether the definitions agree. Comparing strategy results across sources would be a separate investigation.
 
 For example, consider a synthetic trade at 10:14:59.999 UTC received at 10:15:00.001 UTC. [Databento OHLCV](sample-data/README.md#verified-sample-inventory) uses trade receive time, so the trade contributes to the 10:15 bar. [TauTick's MBO bars](time-bars.md#publication-and-clocks) use exchange time, placing it in the 10:14 bar. Both sources can be complete. Check this distinction before attaching a footprint from one source to a candle from the other.
+
+## Choosing where to draw an indicator
+
+Choose the initial range for each built-in or custom indicator from the data loaded on that chart.
+
+| What the indicator needs | Default range | Example on a month of M1 candles |
+| --- | --- | --- |
+| Inputs the chart already supplies | **Entire loaded chart** | A moving average of closing prices or a bar-based VWAP approximation can use the month's candles. |
+| Additional market data | **Selected trading session** | Exact session VWAP needs individual trades for the session under review. |
+
+Let the trader choose the selected session, a custom range or the entire loaded chart in either case. Panning and zooming leave that choice in place. Trades cached on disk or loaded by another chart can speed up the request without expanding its range.
+
+For example, a trader browsing a month of M1 candles selects a candle in the 14 October session and adds exact session VWAP. Show **Calculate for · 14 October session** before applying the study. Request trades for that session and leave the rest of the month’s candles in view. If no session is selected, one option is to let the trader pick a candle on the chart.
+
+The trader chooses where to see values. The engine [works out the required inputs](market-data-engine.md#resolving-indicator-and-strategy-dependencies). Even for a ten-minute selection, exact session VWAP must account for eligible trades from the session open. Changing the displayed range preserves the reset rule. Requesting the whole month would produce a separate VWAP for each session.
+
+Mark where the study has been calculated. A backtest uses its own requested period and warmup regardless of which part of the chart has the study drawn.
+
+## Load cost and cancellation
+
+Before expensive preparation starts, show a nonblocking warning explaining the required inputs, how far back the calculation must go and what remains to load. Include an estimate of rows or bytes when available. Start the requested work without a second confirmation. Base the warning on the work remaining after checking the cache and available calculation results.
+
+For example, the trader selects one minute around a VWAP touch.
+
+- **M1 approximation.** If the minute bars from the anchor are already loaded, the [bar-based study](indicators.md#meaning-and-numerical-limits) can use them directly. Building missing bars from an order recording may itself warrant a warning.
+- **Exact session VWAP.** Without a matching accumulator, the calculation needs every eligible trade from the session reset to the replay position. If the only source is an uncached daily MBO file, the warning could read “Exact VWAP needs trades since the session opened. Preparing trades from the daily order recording.” Keep the trader's chosen calculation.
+
+Run file reads, decoding and calculations off the UI thread. Show progress and keep **Cancel** available throughout. Check for cancellation between bounded units of work. Canceling a load or seek preserves the last consistent chart and replay position. Discard pending updates and incomplete results. Other callers can continue a [shared load](#sharing-a-load-in-progress).
 
 ## Storage decision
 
@@ -62,45 +106,116 @@ Apache Parquet with Parquet.Net remains an option for compressed history or data
 
 ## When to verify a recording
 
-**Verify at import. Reuse the catalog on ordinary opens and workspace restores.** For the [26-day study](local-storage-evaluation.md#verification-and-preparation), restoring cached candles would check 26 files' metadata without rereading 8.10 GB of recordings. If one file's metadata changes, rehash just that file.
+**Verify a recording when a request first needs it.** A chart load or an automated run can trigger this step. Reuse the catalog on ordinary opens and workspace restores. For the [26-day study](local-storage-evaluation.md#verification-and-preparation), restoring cached candles would check 26 files' metadata without rereading 8.10 GB of recordings. If one file's metadata changes, rehash just that file.
 
 | Action | What the library does |
 | --- | --- |
-| Import a recording | Compute SHA-256 over the original bytes. Record the digest and verification time in the catalog alongside the file location, size, last modification time and file identity where available. Tie derived data to that content revision. |
+| First load of a required recording | Compute SHA-256 over the original bytes. Record the digest and verification time in the catalog alongside the file location, size, last modification time and file identity where available. Tie derived data to that content revision. Track which intervals and inputs have verified coverage separately. |
 | Open or restore | Compare inexpensive file metadata with the catalog. If it matches, read compatible cached ranges for the recorded revision without hashing the original again. Continue to check contract, series definition, cache version and coverage. |
-| Metadata changed or cannot be compared | Rehash the affected file before treating cached results as current. If the digest matches, refresh the metadata and reuse the cache. If it differs, register a new revision and invalidate [dependent results](market-data-engine.md#bars-and-the-month-catalog) for that source. Report a missing or unreadable original explicitly. |
+| Original is missing or unreadable | Allow access to compatible ranges from the last verified revision that pass the [cache checks](#checking-the-binary-cache). Show “Original recording unavailable. Using cached data.” Keep the last verification time and identify the recording needed for any uncached detail or fresh verification. |
+| Original is readable but metadata changed or cannot be compared | Rehash the affected file before treating cached results as current. If the digest matches, refresh the metadata and reuse the cache. If it differs, register a new revision and invalidate [dependent results](market-data-engine.md#bars-and-the-month-catalog) for that source. |
 | Check integrity or require a freshly verified rerun | Hash the requested originals even if metadata matches. Compare against the expected revisions and report any mismatch. Never silently substitute a new revision for a [saved experiment](recorded-session-research.md#what-a-saved-experiment-must-retain). |
 
 This assumes archival files normally stay unchanged. A same-size edit with a preserved modification time can escape the metadata check. Show when the contents were last verified and offer **Check integrity** on demand. When building new cache entries from an original, check the bytes consumed during decoding against the accepted revision before publishing. A change during import must leave the previous entry intact.
 
+## Checking the binary cache
+
+When opening a cached file, verify the header and the entire block index before using it to locate trades or bars. A damaged timestamp in the index could otherwise hide a block containing a late trade.
+
+On a normal lookup, verify each block as it is read, before returning any rows from it. A one-minute request can skip unrelated blocks. To detect damage in those blocks before a later read, the trader can run **Check integrity**. This checks every block in the selected cache files as well as [verifying the originals](#when-to-verify-a-recording).
+
+### Repairing a damaged cache entry
+
+If a cached binary file fails an integrity check, stop serving it. Notify the trader which contract, period and data type are affected and automatically rebuild just that entry. All callers waiting for it [share one attempt](#sharing-a-load-in-progress). Update the same notification with the outcome.
+
+Leave the original recording and the trader's pins untouched. Verify the bytes read during decoding against the expected recording revision and validate the replacement before publishing it atomically. Then resume the requested read.
+
+If the original is missing, unreadable or has changed, or the rebuild fails, keep the damaged entry unavailable and report the cause. End the load without retrying or switching sources. A failed repair establishes neither a gap in the recording nor a minute with zero trades.
+
 ## What a load reads and retains
 
-Plan for a trader to browse a year of candles, load up to a month of trade ticks and inspect minutes to a day of MBO at a time. These are representative workloads. A scan can span much longer periods by releasing completed batches as it advances.
+With a [shared cache](adr/0009-share-market-data-and-pin-selected-ranges.md), charts, studies, replay and scans reuse immutable data when the contract, source revision and series definitions agree. The [range reader](market-data-engine.md#reading-history-in-browsing-and-replay) enforces each caller's visibility. Charts can share data while keeping independent viewports and replay cursors.
 
-| Location | Proposed use |
+For interactive use, test a year of candles, up to a month of trades and minutes to a day of MBO at a time. These examples describe working sets. [Automated runs](#running-a-strategy-over-five-years-of-mbo) can span much longer periods.
+
+| Location | What the library manages |
 | --- | --- |
 | Original storage, possibly a large SATA drive | Keep provider recordings such as DBN.zst intact and outside the cache budget. |
-| Configurable disk cache, possibly on a separate SSD | Reuse derived bars, trades, indexes, event chunks and book checkpoints. A 100 GB allowance is an example. |
-| Bounded RAM | Hold active detail, display data, working state and limited read buffers. Account for concurrent charts, replay and scans. |
+| Shared disk cache, possibly on a separate SSD | Allocate space as needed for derived bars, trades, indexes and any future event chunks or book checkpoints. Enforce a hard limit of **100 GB by default**, adjustable up or down. Maintain a separate free-space reserve and allow room for temporary files during writes. |
+| Shared memory | Set a market data budget automatically based on available system RAM. Let the user override it. Account for active detail, replay state, display data and bounded read buffers across the application. |
 
-**Unload** releases memory. **Clear cache** removes rebuildable data for a selection or the whole cache. Protect active ranges from automatic eviction and defer removal of files still in use. Enforce both the configured cap and a free-space reserve. If there is no safe space to reclaim, skip optional cache writes. Preserve original recordings, catalog revisions and saved research.
+One minute on screen can require a much larger read. The [daily files inspected so far](replay-workflow.md#es-replay-acceptance-scenarios) each contain one Zstandard frame. Finding late trades can require decoding the whole day. For interactive browsing, cache the day's executions for the requested contract when space permits. Retain only the requested minute in memory. Another minute from that day can then use the index.
 
-One minute on screen can require a much larger read. The [daily files inspected so far](replay-workflow.md#es-replay-acceptance-scenarios) each contain one Zstandard frame. An offset alone cannot restart decompression inside it. A first visit may read from the beginning of the file. A full revision check can also read the entire file.
+Decoding a day of trades to find one minute does not authorize a day of indicator calculations. Limit work to the request and its required warmup. Evaluate [periodic replay checkpoints](market-data-engine.md#automatic-replay-checkpoints) separately from caching the trades.
+
+### Sharing a load in progress
+
+Suppose two charts request ESZ6 trades from 12:00 to 12:01 UTC on 28 October 2026. If the minute is already loaded, reuse it. If the same load is in progress, join it. Otherwise start one load. Check the contract, source revision, series definition and requested range before sharing. Apply each reader's [visibility limit](market-data-engine.md#reading-history-in-browsing-and-replay) before returning a result.
+
+Canceling a request or closing a chart ends that caller's wait. Keep loading for any remaining chart, study or backtest. Cancel the underlying work when the last caller leaves. A later request can retry a canceled or failed load.
+
+### Pinning and releasing data
+
+- **Pin** protects a range from automatic disk eviction across restarts. For a given source and contract, a trader can independently pin six months of M1 bars, one month of trades and a single interval of depth. Pinned data counts towards the disk limit and can leave RAM.
+- **Unload** releases the requesting chart's use of the range. Other readers retain access. A disk pin survives unloading.
+- **Clear cache** removes rebuildable data for a selection or the whole cache. Preserve original recordings, catalog revisions and saved research. Defer file removal while readers still use it.
+
+In memory, prioritize active charts and replay, followed by explicitly loaded ranges. Count [replay read-ahead](market-data-engine.md#read-ahead-and-seeking) against the shared budget even when the trader sets the buffer size manually. Release unused data under pressure and keep background work bounded. On disk, protect active readers and pinned ranges during automatic eviction. If there is no safe space to reclaim, skip optional cache writes.
+
+The proposed eviction order starts with the least recently used eligible files. A pin can be smaller than a daily file. Account for the actual space retained and show the trader how much a selection protects. [Measured storage and eviction costs](local-storage-evaluation.md#storage-eviction-and-the-ssd-budget)
+
+### Restoring depth
 
 For MBO, reconstruct from a valid initialization or verified earlier book checkpoint and apply intervening events in order. A gap can invalidate depth until recovery. For faster revisits, test independently readable event chunks alongside checkpoints at exact completed events. The checkpoint restores book state. The chunks let the reader resume near that state. Neither establishes strategy warmup by itself.
 
-## Two or three years of backtesting
+## Running a strategy over five years of MBO
 
-Once the trader starts a scan, the engine reads the strategy's declared inputs sequentially without further prompts. Stream bounded batches, carry warmup and state across file boundaries, and release consumed data. A request for additional history can see only data published through the current completed event. Isolate scan buffers and cache writes so a long scan cannot evict the trader's active detail.
+Support a single automated strategy run over five years of recorded MBO. The trader selects a market, period and strategy. The runner can process every required event without opening a chart or staging the entire archive in the cache. Five years is a design workload. Throughput and resource use remain unmeasured.
+
+Run [preflight before every backtest](market-data-engine.md#backtest-preflight-and-missing-data), including warmup. Check the full requested range against the catalog and report known gaps and unverified periods. Verify required recordings on first use and check actual coverage as the run proceeds. Apply the same gap policy to problems discovered during processing. Show progress and allow cancellation throughout.
+
+Stream bounded batches in source order. Carry valid book and calculation state across file boundaries and release consumed data. Respect [contract rollovers](adr/0003-run-across-contract-rollovers.md) and retain the actual contract and source revision for each segment. A request for additional history can see only data published through the current completed event. Isolate scan buffers and cache writes so a long scan cannot evict the trader's active detail.
 
 Use the [same evaluator as replay](adr/0006-share-strategy-evaluation-between-scans-and-replay.md). Publish closed bars and corrections only when known, including events without trades. Keep missing required inputs explicit and reopen each trigger at its original contract and event. A complete historical candle on disk must never reveal the future to a strategy.
 
-For a rule that first requires a closed M1 signal and only then examines trades, a bar scan can locate candidate intervals if it cannot miss a trigger and the required starting state can be restored. An intrabar VWAP touch or a rule tracking changing liquidity may need every relevant event. Compare the **entire trigger list** against uninterrupted replay. Checking only the matches found would hide missed setups.
+Indicators and strategies can [request trades conditionally](market-data-engine.md#conditional-dependencies) after a closed M1 bar identifies a candidate. The engine can use a bar scan for this step if it cannot miss a trigger and can restore the required starting state. A single request may still require [decoding the day's recording](#what-a-load-reads-and-retains). An intrabar VWAP touch or a rule tracking changing liquidity may need every relevant event. Compare the **entire trigger list** against uninterrupted replay. Checking only the matches found would hide missed setups.
+
+### Disk cache during automated backtests
+
+By default, reuse compatible entries and stream everything else from the selected recordings. An automated run alone creates no new disk cache entries for market data, including during warmup or conditional requests. This keeps a five-year scan from displacing data cached for interactive research. A later run may need to decode the same recordings again.
+
+Let the trader enable **Cache prepared market data** for a run. Save eligible data as it is processed, within the [shared disk limit and free-space reserve](#what-a-load-reads-and-retains). Protect active readers and pinned ranges. If space runs out, skip optional writes and continue streaming.
+
+Both settings preserve source verification, catalog updates, [repair of existing entries](#repairing-a-damaged-cache-entry) and saved run results. If a chart shares a load with the scan, its own request can still populate the cache.
 
 ## First experiment and open choices
 
-When the original is a single compressed daily file, preparing one minute can still require decoding the day to find late prints. Prefer retaining the day's executions on disk when the budget allows. Read only the requested detail into memory. For a long scan, consume bounded batches.
+The first headless implementation extends the [one-minute trade lookup](local-storage-evaluation.md#smallest-implementation-step) to store and retrieve both time bars and individual trades. Exercise the workflow from a small command-line client using one dated contract and one daily Databento MBO recording. Keep the v8 replay cache intact.
 
-The [first implementation step](local-storage-evaluation.md#smallest-implementation-step) is a headless trade lookup that reuses the SQLite catalog after restart. Measure the complete path from catalog lookup to the first usable batch. Windows and physical drive comparisons remain open, along with source ranking, rollover rules and eviction policy.
+1. Request a range of M1 candles. Build the bars using the existing [exchange-time rules](time-bars.md#publication-and-clocks) and save them in an indexed binary file. Record the bar definition, verified source revision and coverage in SQLite.
+2. Select one candle and explicitly request its trades. Prepare a separate indexed execution file for the same recording revision if needed. Return the minute in source order and compare its exchange-time aggregation with the candle at the same completed event.
+3. Restart the process and request both ranges again. Locate each file through SQLite. Browsing the saved candles must work without opening the execution file. On unchanged cache hits, read zero bytes of the original recording's contents. Measure time to the first usable batch and the full result for each request, including the catalog lookup.
 
-Later, measure how long it takes to restore depth within one day from the original recording. Compare book state with uninterrupted replay and test checkpoints with seekable chunks if rereading dominates. Separately, exercise source overrides and invalidation with two synthetic sources and a deliberate gap. Verify the [VWAP scan and replay trace](nautilustrader-evaluation.md#proposed-follow-up-work-and-acceptance-checks) before relying on an accelerated scan.
+Compare both snapshots and streamed batches with the [in-memory session](time-bars.md#headless-queries). Include a quiet minute, a gap, an unfinished candle and a late trade. Check the affected candle before and after the late trade becomes visible.
+
+For folder registration, use several synthetic daily files, including one with no declared end. Verify that registration reads metadata, decodes zero market events and creates no content hashes or derived files. Request one minute covered by a single file. Only that file should be verified and prepared. Confirm that registration leaves unknown coverage visible.
+
+Disconnect a disposable source after caching candles. Reopen the candles and verify identical values, the original revision and a visible warning. Request uncached depth and check that TauTick identifies the missing recording while keeping the candles available.
+
+For the automated runner, compare a multi-file MBO run with uninterrupted replay across a session boundary, a rollover and a known gap. Test with more input than the cache can hold. Measure peak memory, cache writes and elapsed time as the period grows, then validate the five-year workload on representative recordings.
+
+Run the same strategy with some inputs already cached. Verify reuse and zero new market data entries by default. Repeat with caching enabled, first with space and then with a full cache protected by pins. Check that the run writes only when space permits, preserves the pins and produces identical signals and coverage in all cases.
+
+Use disposable copies to check [binary cache integrity](#checking-the-binary-cache). Damage the header or change an index timestamp to exclude a matching block. Verify that opening the file detects either fault. Damage an unrelated block and confirm that the minute lookup skips it while **Check integrity** detects it.
+
+Damage a block containing the requested minute. Request it from two charts and verify one repair, one shared notification and results matching a direct read. Repeat with a missing or changed original and verify that both callers receive an explicit failure without a retry.
+
+Test two charts requesting the same uncached minute while a scan runs. Count one load for the two charts. Close the first before completion and verify that the second gets the same trades and coverage as a direct read. Repeat with both requests canceled and no other reader, then retry. Check memory use after unloading and verify that pinned ranges survive a restart under disk pressure.
+
+Compare a VWAP lookup using loaded M1 bars with an uncached trade-based calculation. Verify that only the second warns in this fixture. Cancel during decoding and warmup in separate runs. Check that the chart still responds to input, measure the wait for cancellation and confirm that a retry sees no partial state.
+
+Automatic RAM sizing, storage of pins smaller than a file and exact eviction order remain open. Windows and physical drive comparisons, ties between equivalent sources and rollover rules also need work.
+
+With synthetic M1 bars and a compatible MBO recording, verify that a candle-only request reads zero MBO records. Request the M1 chart and heatmap together and verify one shared decode, the displayed source and the reason for choosing it. Override the candle source and confirm that a deliberate gap remains visible. Repeat after changing a source revision to check invalidation.
+
+Later, measure how long it takes to restore depth within one day from the original recording. Compare book state with uninterrupted replay and test checkpoints with seekable chunks if rereading dominates. Verify the [VWAP scan and replay trace](nautilustrader-evaluation.md#proposed-follow-up-work-and-acceptance-checks) before relying on an accelerated scan.
