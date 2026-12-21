@@ -1,0 +1,219 @@
+# Save and reopen a research reference
+
+The headless engine can save one selected interval, an exact completed event and an
+observation of its visible trade count and volume. The reference stays readable when
+recordings or the disposable history catalog are unavailable. This is the portable
+reference portion of the [experiment proposal](recorded-session-research.md); it does
+not include experiments, strategies, arming actions, a bookmark UI or order-book seeking.
+
+## Try save, relocate and reopen
+
+From the repository root in Bash, with the [.NET SDK](development.md#build-test-and-launch),
+run this example. The input is the repository's invented DBN fixture. All copies,
+outputs and databases are disposable and outside Git. Each CLI invocation is a fresh process.
+
+```bash
+set -euo pipefail
+dotnet build src/TauTick.Replay -c Release
+cli=src/TauTick.Replay/bin/Release/net10.0/TauTick.Replay.dll
+work=$(mktemp -d)
+mkdir "$work/original"
+cp tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst "$work/original/"
+dotnet "$cli" history register "$work/cache" "$work/original"
+dotnet "$cli" research save "$work/research.sqlite" observation "$work/cache" \
+  ESZ2023 2023-11-14T11:59Z 2023-11-14T12:02Z 0 6 'Visible volume at event 6'
+dotnet "$cli" research reopen "$work/research.sqlite" observation "$work/cache" \
+  "$work/original" > "$work/before.jsonl"
+mv "$work/original" "$work/relocated"
+mv "$work/relocated/replay-price-history.mbo.dbn.zst" "$work/relocated/renamed.dbn.zst"
+rm -rf "$work/cache"
+dotnet "$cli" research inspect "$work/research.sqlite" observation
+dotnet "$cli" research reopen "$work/research.sqlite" observation "$work/cache" \
+  "$work/relocated" > "$work/after.jsonl"
+```
+
+`save` accepts `STORE NAME CACHE SYMBOL START_UTC END_UTC SEGMENT RECORD DESCRIPTION`.
+The segment ordinal is zero-based in the ordered browse selection; `-1` chooses its
+last recording. Obtain positions from `history` results. A record must close an event
+for this instrument: zero, an interior event record and a record past EOF fail.
+The selected exchange interval may extend beyond the saved event. Its full input
+selection remains required, including files after that event. Browse selection uses
+the [history range rules](local-history.md#range-and-cursor-contract), including the
+next receive day for a selection touching midnight. There is no inferred delay bound.
+
+The contract must have a concrete maturity. A fully dated symbol or applicable saved
+instrument definitions can establish it. For abbreviated symbols with a known year,
+append `--year 2026` (for example, the documented ESZ6 month). This is explicitly
+**caller-declared year evidence**, retained in the identity. It is checked against the
+symbol suffix, supplied definitions and activity lifetime. It is never inferred from
+a recording date or filename. Omit it when definitions establish the maturity.
+
+`reopen` accepts one or more files or folders supplied by the caller. Folder lookup
+examines immediate `*.dbn.zst` files. An explicitly supplied file can have any name.
+It hashes candidates and selects only exact required compressed revisions. Additional
+same-symbol files cannot substitute for a missing revision. Errors identify each missing
+or changed revision and segment. Restore a verified copy and retry the unchanged reference.
+`inspect` needs only the reference database and opens no market files or cache.
+
+Reopen writes batches of ordered trades, 15-second candles and M1 candles with visible
+coverage, then the saved reference and fresh local cursor. Compare origins by revision
+and file-local record across machines; local paths and the local selection digest change.
+Check the command's exit status before accepting its output as complete.
+
+## Headless contract and ownership
+
+[ResearchDataset and ResearchReference](../src/TauTick.MarketData/ResearchReference.cs)
+are provider-file-independent models. The adapter's
+[CaptureResearchAsync and ReopenResearchAsync](../src/TauTick.Adapters.Databento/Research/ResearchHistory.cs)
+use the existing history reader and projections. Capture accepts a browse `HistoryRequest`,
+segment ordinal, completed record and description, plus an optional `declaredContractYear`.
+It verifies every selected source, builds the manifest and counts visible trades in bounded
+batches. It does not retain the entire month of trades in memory.
+
+`ResearchReferenceStore.Save(name, reference)` commits the captured observation separately.
+`Read(name)` validates its checksum, versions and manifest without requiring the originals.
+`ReopenResearchAsync(reference, locations)` verifies all revisions before binding an exact
+source selection. It rebuilds missing series, checks the manifest, both event clocks and
+saved count/volume, then returns `ResearchHistory`. Its snapshot and streaming methods
+keep the saved interval and event. Later candles, trades and corrections stay invisible.
+Saved normalized definition evidence travels with the reference; relocation does not
+require reconstructing the original folder's definition inventory.
+
+The returned `LocalCursor` uses the ordinary path-sensitive selection digest. Normal
+history cursors retain their stale-selection checks. Research reads use the exact
+verified selection even if the cache catalog also contains competing recordings. After
+reopening, repeated reads use the ordinary metadata and cached block checks; they do not
+rehash all inputs on every query. Recorded inputs must remain immutable. Explicit reopening
+always performs fresh SHA-256 verification, including against replacements with preserved
+length and modification time. The [history cache contract](local-history.md#verification-and-recovery)
+still governs ordinary cached reads and repairs.
+
+## Canonical dataset v1
+
+The dataset ID is uppercase SHA-256 over an explicit binary manifest. JSON is the storage
+and inspection representation, not the hash encoding. The encoding is fixed by
+`ResearchDataset.ComputeId` and pinned by an independently encoded synthetic fixture in
+[ResearchDatasetTests](../tests/TauTick.MarketData.Tests/ResearchDatasetTests.cs).
+
+Integers are little-endian fixed width: counts, ordinals, versions, string lengths,
+instrument kind and declared year are 32-bit; timestamps and UTC ticks are 64-bit.
+Strings are UTF-8 bytes preceded by a signed 32-bit byte count; null is length `-1`.
+Booleans are one byte. Optional declared-end nanoseconds use a presence byte followed
+by the value when present. Optional declared year uses zero for absent. Dates use
+`yyyy-MM-dd`; decimal ticks use invariant `G29`. Definition instants preserve nanoseconds
+in extended ISO form. Collections have a count followed by ordered items.
+
+Field order is: type marker `TauTick.ResearchDataset`, manifest version, provider,
+dataset, schema, timestamp semantics, normalization and coverage policy versions,
+symbol, provider instrument ID, declared year, selected start/end UTC ticks, normalized
+definition evidence, ordered source segments, combined coverage and explicit gaps.
+Definitions are deduplicated and sorted by their serialized normalized fields at capture.
+Each retains receive instant, maturity, activation/end instants, invalid-lifetime and
+deletion flags, tick and incomplete-file flag. Each segment contains ordinal, compressed
+SHA-256 revision, declared bounds, concrete instrument identity and confirmed coverage
+clipped to the selected interval. Coverage and gaps partition that interval. Manifest
+coverage describes the selected inputs through EOF; visible coverage remains event-bound
+and is returned by history reads. The event is separate from the dataset ID.
+
+Timestamp semantics explicitly bind Unix nanoseconds, exchange-time candle membership,
+receive-time extract indexing, segment/record ordering and completed-event publication.
+Normalization version 2 follows the current history calculation contract; coverage
+policy version 1 retains missing data and channel gaps. Paths, modification times,
+verification times and cache keys never enter this identity. A reference records its
+own version, dataset manifest, dataset ID, event segment and full `ReplayPosition`
+(including both clocks), plus description, visible count and volume. The observation sums visible prints; it does not claim complete interval volume when coverage is missing.
+
+## Durability and validation
+
+The durable SQLite database belongs outside the disposable cache directory. It contains
+only named, append-only reference payloads, versions and checksums. Duplicate names fail;
+saving another name preserves the earlier observation. There is no experiment schema,
+background write queue or analytical dependency. `Save` returns only after a transaction
+commits with rollback journaling and `synchronous=EXTRA`. A canceled or failed transaction
+does not report success. Reads permit SQLite hot-journal recovery, so opening the store
+requires write access. Back up the database while closed, or with a SQLite-aware backup.
+Deleting the history catalog cannot delete observations stored separately. Durability
+relies on the filesystem and storage honoring SQLite's flush requests.
+
+Focused tests cover relocation, deleted caches, fresh processes, tied nanosecond clocks,
+late midnight publications, coverage and closure, correction origins, exact positions,
+missing/changed non-final and future inputs, restored copies, definition evidence,
+unsupported versions, failed writes and process termination with an uncommitted journal.
+Run:
+
+```bash
+dotnet test tests/TauTick.MarketData.Tests -c Release --filter FullyQualifiedName~ResearchDatasetTests
+dotnet test tests/TauTick.Adapters.Databento.Tests -c Release --filter FullyQualifiedName~ResearchReferenceTests
+```
+
+These are headless tests. Windows execution and power-loss behavior on physical storage
+remain unverified; process termination is not a power-loss simulation.
+
+## ESZ6 month validation on Linux
+
+On 21 December 2026, the uncommitted TAU-47 implementation based on
+`1ccc1fdbc5c7ff888c9569e391b9d8dae9f8d3a2` used Ubuntu 24.04 x64 and .NET SDK
+10.0.116 to check the [documented 26-recording month](local-history.md#multi-day-history).
+The ordered revision digest was
+`8f4e9855036583ec0418fdeabbba97145d9fa6b8085265cc52eeea4a8c1ccb70`.
+The selection was ESZ6, instrument 10252, `[2026-10-28, 2026-11-27)` UTC, with
+explicit caller-declared year 2026. No instrument definitions were available.
+
+The reference selected segment 0, record 14,955,606, before the remainder of the
+month. Exchange and receive clocks were respectively `1793231999936634105` and
+`1793231999936728102` Unix nanoseconds. The observation held 520,118 visible prints
+totaling 1,535,372 contracts. Dataset ID:
+`1959EFB13928167C62472FA14828638E26A9A2A4CF6A8A146BFB788ACD3BB6B0`.
+
+The initial save used a disposable copy of an existing history cache. Original inputs
+were copied and renamed to numbered files outside Git, and that disposable cache and
+catalog were deleted. A fresh process rehashed all 26 copies and rebuilt history.
+All 520,118 ordered trades, 172,800 fifteen-second intervals and 43,200 minute intervals
+matched, including unavailable future intervals, visible coverage, closure and correction
+origins. The comparison retained source revisions and records while excluding local
+paths and the path-sensitive selection digest. The complete normalized JSON-lines
+output digest was `3c0ae9702635ccb3d258a8c855b5a2b9447e7fe5a256e1f5e19723be0540658d`
+across 721 batches/summary lines. Dataset ID, exact event and observation also matched.
+Original recordings were left untouched. This was relocation on one Linux filesystem,
+not a different physical disk or Windows acceptance check. Interrupted-write and damage
+checks used invented fixtures, separate from these private recordings.
+
+To reproduce, use the build and `cli` variable above, a new `work` directory and
+`TAUTICK_DATABENTO_DIR` from the sample-data guide. Allow space for input copies and
+the rebuilt cache. The first save can prepare the whole month from scratch.
+
+```bash
+work=$(mktemp -d)
+mkdir -p "$work/renamed"
+dotnet "$cli" history register "$work/cache" "$TAUTICK_DATABENTO_DIR"
+dotnet "$cli" research save "$work/month.sqlite" month "$work/cache" \
+  ESZ6 2026-10-28T00:00Z 2026-11-27T00:00Z 0 14955606 \
+  'First completed ESZ6 day within the selected month' --year 2026
+dotnet "$cli" research reopen "$work/month.sqlite" month "$work/cache" \
+  "$TAUTICK_DATABENTO_DIR" > "$work/before.jsonl"
+python3 - "$TAUTICK_DATABENTO_DIR" "$work/renamed" <<'PY'
+import pathlib, shutil, sys
+for i, source in enumerate(sorted(pathlib.Path(sys.argv[1]).glob('*.mbo.dbn.zst'))):
+    shutil.copyfile(source, pathlib.Path(sys.argv[2]) / f'{i}.dbn.zst')
+PY
+rm -rf "$work/cache"
+dotnet "$cli" research reopen "$work/month.sqlite" month "$work/cache" \
+  "$work/renamed" > "$work/after.jsonl"
+python3 - "$work/before.jsonl" "$work/after.jsonl" <<'PY'
+import hashlib, json, sys
+def portable(value):
+    if isinstance(value, dict):
+        return {k: portable(v) for k, v in value.items() if k not in ('Path', 'SelectionRevision')}
+    if isinstance(value, list):
+        return [portable(v) for v in value]
+    return value
+def digest(path):
+    result = hashlib.sha256()
+    with open(path) as rows:
+        for row in rows:
+            result.update(json.dumps(portable(json.loads(row)), sort_keys=True, separators=(',', ':')).encode())
+    return result.hexdigest()
+assert digest(sys.argv[1]) == digest(sys.argv[2])
+print('Ordered trades, candles, provenance and saved reference match.')
+PY
+```

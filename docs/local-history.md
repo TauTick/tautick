@@ -46,6 +46,8 @@ dotnet "$cli" history bars "$cache" ESZ6 2026-10-28T12:00Z 2026-10-28T12:15Z \
 
 For a new browse through the last selected day, use `--through 2026-11-26` in place of `--cursor "$cursor"`. To choose another event against the current catalog, use `--at RECORD --recording PATH SHA256` with a local closing record and that file’s `source.Segments[].Origin`. Add `--first-day YYYY-MM-DD` to include earlier recordings. This creates a new selection. To reproduce a saved read, pass the entire returned cursor.
 
+Saved research uses a separate [portable dataset identity and durable reference store](research-references.md). Local history cursors below remain path-sensitive.
+
 ## Range and cursor contract
 
 The adapter's [LocalMarketData](../src/TauTick.Adapters.Databento/History/LocalMarketData.cs) implements [IHistoryReader](../src/TauTick.MarketData/History.cs). Pass a `HistoryRequest` to `GetTradesAsync` or `StreamTradesAsync`. For `GetBarsAsync` and `StreamBarsAsync`, also pass a `TimeSpan`. Snapshots collect the same owned batches that streams return. Choose a batch size from 1 to 65,536 rows. The revision, cursor and visible coverage repeat on each batch. Use the last batch for final cache use, byte counts and warnings. It can contain zero rows when a repair finishes after the last matching trade.

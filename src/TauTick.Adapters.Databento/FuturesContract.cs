@@ -104,6 +104,7 @@ public static class FuturesContract
         private readonly List<Definition> matches = [];
         private readonly bool complete = true;
         private readonly InstrumentIdentity product;
+        private readonly bool hasDeclaredYear;
         public RecordedContract Contract { get; }
 
         private HistoryDefinitions(RecordedContract contract)
@@ -113,8 +114,13 @@ public static class FuturesContract
                 throw new InvalidDataException($"Expected an outright futures contract for {contract}.");
         }
 
-        internal HistoryDefinitions(RecordedContract contract, IEnumerable<Definition> evidence) : this(contract)
-            => matches.AddRange(evidence);
+        internal HistoryDefinitions(RecordedContract contract, IEnumerable<Definition> evidence, int? declaredYear = null) : this(contract)
+        {
+            matches.AddRange(evidence);
+            hasDeclaredYear = declaredYear.HasValue;
+            if (declaredYear.HasValue && !TryResolve(contract.Symbol, declaredYear, out product))
+                throw new InvalidDataException("The declared year conflicts with the contract symbol.");
+        }
 
         public HistoryDefinitions(RecordedContract contract, IEnumerable<string> recordingPaths, CancellationToken stop)
             : this(contract)
@@ -147,6 +153,9 @@ public static class FuturesContract
             // A definition beside any selected file is evidence for this contract. Apply
             // the same receipt cutoff as a single-file lookup, even on a daily cache hit.
             var definitions = matches.Where(d => d.Received is null || d.Received < window.End).ToArray();
+            if (hasDeclaredYear && product.ContractMonth is { } declared && definitions.Any(d => d.Month is { } month && month != declared
+                && !d.Deleted && d.Overlaps(window.Start, window.End)))
+                throw new InvalidDataException($"Instrument definitions conflict with the declared maturity for {Contract}.");
             var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop);
             if (ticks.Conflicting)
                 throw new InvalidDataException($"Conflicting tick sizes for {Contract}. Check the local instrument definitions.");
