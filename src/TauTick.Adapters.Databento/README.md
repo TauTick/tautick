@@ -8,6 +8,10 @@ On a recorded-day cache miss, MarketData streams those updates to aggregate comp
 
 For [multi-day historical charts](../../docs/historical-candle-generation.md#multi-day-workspace-import), each selected file has its own verified revision. On a miss, the cache compares a second SHA-256 over the bytes consumed during decoding with the initial lookup digest before publishing. A saved revision mismatch stops the load before decoding. A possible maturity boundary can rule out combining abbreviated symbols without assigning a full year.
 
+## Local history
+
+[LocalMarketData](History/LocalMarketData.cs) registers headers and serves bar and execution requests through a separate SQLite catalog and indexed files. The [command guide](../../docs/local-history.md) describes the range contract, source checks, recovery and Linux measurements. This path does not use or change the v8 replay files.
+
 ## Minute CSV
 
 `DatabentoMinuteCsvReader` implements the shared `IHistoricalBarReader` contract.

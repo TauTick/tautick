@@ -2,7 +2,7 @@
 
 **Design proposal.** The library will help [discretionary futures traders](adr/0004-build-an-extensible-research-framework.md) investigate a setup visually, turn it into a rule and test it across sessions. The same C# library will serve interactive research and headless scans. [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md).
 
-The [first implementation](#storage-decision) will use indexed binary files for candles and trade ticks and SQLite for the catalog. It will [reuse the revision verified on first load](#when-to-verify-a-recording) across restarts.
+The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades from one daily recording. The broader workflows below remain proposed.
 
 Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), hashes each original on every open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
@@ -92,7 +92,7 @@ Run file reads, decoding and calculations off the UI thread. Show progress and k
 
 ## Storage decision
 
-Keep the original Databento recordings untouched. The first implementation will combine a SQLite catalog with indexed binary files. [TAU-41](local-storage-evaluation.md#what-to-build-first) measured reads from each storage format separately.
+Keep the original Databento recordings untouched. The headless implementation combines a SQLite catalog with indexed binary files. [TAU-41](local-storage-evaluation.md#what-to-build-first) measured reads from each storage format separately.
 
 | Component | Responsibility |
 | --- | --- |
@@ -190,7 +190,7 @@ Both settings preserve source verification, catalog updates, [repair of existing
 
 ## First experiment and open choices
 
-The first headless implementation extends the [one-minute trade lookup](local-storage-evaluation.md#smallest-implementation-step) to store and retrieve both time bars and individual trades. Exercise the workflow from a small command-line client using one dated contract and one daily Databento MBO recording. Keep the v8 replay cache intact.
+The [CLI and validation record](local-history.md) cover the single-file bar and trade experiment below. The first headless implementation extends the [one-minute trade lookup](local-storage-evaluation.md#smallest-implementation-step) to store and retrieve both time bars and individual trades. Exercise the workflow from a small command-line client using one dated contract and one daily Databento MBO recording. Keep the v8 replay cache intact.
 
 1. Request a range of M1 candles. Build the bars using the existing [exchange-time rules](time-bars.md#publication-and-clocks) and save them in an indexed binary file. Record the bar definition, verified source revision and coverage in SQLite.
 2. Select one candle and explicitly request its trades. Prepare a separate indexed execution file for the same recording revision if needed. Return the minute in source order and compare its exchange-time aggregation with the candle at the same completed event.

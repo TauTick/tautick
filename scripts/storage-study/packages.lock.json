@@ -132,6 +132,7 @@
         "type": "Project",
         "dependencies": {
           "DatabentoDotNet.Dbn": "[0.10.0, )",
+          "Microsoft.Data.Sqlite": "[10.0.11, )",
           "TauTick.MarketData": "[1.0.0, )",
           "ZstdSharp.Port": "[0.8.8, )"
         }
