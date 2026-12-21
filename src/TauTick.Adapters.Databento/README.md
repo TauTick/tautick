@@ -12,6 +12,8 @@ For [multi-day historical charts](../../docs/historical-candle-generation.md#mul
 
 [LocalMarketData](History/LocalMarketData.cs) registers daily headers and serves bar and execution requests across recordings through a separate SQLite catalog and indexed files. Each recording’s clock indexes exchange minutes and 15-second intervals containing trades so a narrow query can find late publications without opening every execution file. The reader supplies indexed executions and completed clocks to MarketData for 15-second bars. M1 and higher timeframes use saved minute versions. The history catalog also stores matching definition updates to check the selected contract when a recording folder goes offline. The [command guide](../../docs/local-history.md) describes the range contract, source checks, recovery and Linux measurements. This path does not use or change the v8 replay files.
 
+Portable research adds verified relocation and a separate durable observation store without changing normal cached history reads. [Save, inspect and reopen](../../docs/research-references.md)
+
 ## Minute CSV
 
 `DatabentoMinuteCsvReader` implements the shared `IHistoricalBarReader` contract.

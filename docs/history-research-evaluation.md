@@ -121,6 +121,8 @@ The [synthetic regression](../scripts/query-study/Fixture.cs) put 16,385 tied tr
 
 ## Portable experiment identity
 
+The [production portable reference contract](research-references.md) implements the dataset and exact-event portion below with a separate durable observation store. Experiment revisions and runs remain proposed.
+
 The current [selection digest](../src/TauTick.Adapters.Databento/History/LocalMarketData.cs#L113) hashes JSON containing symbol, instrument and ordered origins. Each [origin](../src/TauTick.MarketData/History.cs) contains path and revision. Preserve this local stale-cursor check. Use a separate portable identity when saving research.
 
 1. **Dataset v1.** Hash a canonical, length-delimited manifest with a type and version, provider, dataset, schema, timestamp units and meaning, normalization and coverage policy versions, concrete contract, venue, instrument and definition evidence. Include the ordered list of compressed source SHA-256 values, source ordinals, selected intervals, confirmed coverage and gaps. Fix field order, integer encoding and ordering of ranges. Store machine paths, verification times and cache keys separately as replaceable locators. A cursor is the dataset ID, segment ordinal and completed local record. Retain the exchange and receive clocks for inspection. Neither clock uniquely orders events.

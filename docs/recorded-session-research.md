@@ -1,6 +1,6 @@
 # Recorded-session research: longer-term workflow
 
-This proposal describes the owner's intended NQ experiment workflow. The desktop already displays historical CSV candles and the standalone Replay Inspector browses and replays intervals from a daily MBO recording. Saved research intervals, detector warmup, manual arming and configuration comparisons are still proposed. The full experiment needs a suitable NQ recording. [Current platform status](platform-status.md) · [Inspector guide](replay-inspector.md) · [Sample-data guide](sample-data/README.md)
+This proposal describes the owner's intended NQ experiment workflow. The desktop already displays historical CSV candles and the standalone Replay Inspector browses and replays intervals from a daily MBO recording. The headless engine now saves [portable interval references with one observation](research-references.md). The interactive experiment workflow, detector warmup, manual arming and configuration comparisons are still proposed. The full experiment needs a suitable NQ recording. [Current platform status](platform-status.md) · [Inspector guide](replay-inspector.md) · [Sample-data guide](sample-data/README.md)
 
 ## Purpose and experience
 
@@ -115,7 +115,7 @@ The [glossary](../GLOSSARY.md) distinguishes an interval, an experiment, a confi
 - Named configurations with complete effective settings and detector/core identity.
 - Associated run outcomes, meaningful decision traces, coverage/readiness status and reproducibility metadata.
 
-Persist changes without destroying the prior configuration or run. Reopening resolves and verifies inputs. Unavailable or changed data needs a clear explanation rather than substitution. The [portable identity proposal and fixture](history-research-evaluation.md#portable-experiment-identity) test relocation and viewing saved outcomes with offline inputs. The production storage format, relocation workflow and distribution of the shared core remain open.
+Persist changes without destroying the prior configuration or run. Reopening resolves and verifies inputs. Unavailable or changed data needs a clear explanation rather than substitution. The [portable identity proposal and fixture](history-research-evaluation.md#portable-experiment-identity) test relocation and viewing saved outcomes with offline inputs. The [portable reference contract](research-references.md) now defines production storage and relocation for one observation; full experiment storage and distribution of the shared core remain open.
 
 ## Proposed development sequence and acceptance
 

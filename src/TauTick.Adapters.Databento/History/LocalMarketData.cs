@@ -7,7 +7,7 @@ using TauTick.MarketData;
 namespace TauTick.Adapters.Databento;
 
 /// <summary>Explicit, ordered history loads. Each request owns its connection and file readers.</summary>
-public sealed class LocalMarketData(string directory, Action<HistoryProgress>? progress = null) : IHistoryReader
+public sealed partial class LocalMarketData(string directory, Action<HistoryProgress>? progress = null) : IHistoryReader
 {
     private readonly string root = Path.GetFullPath(directory);
 
@@ -94,7 +94,7 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
 
         var (loads, captured) = await Task.Run(() =>
         {
-            var recordings = catalog.Select(request, from, to, Unavailable, cancellation);
+            var recordings = pinnedRecordings ?? catalog.Select(request, from, to, Unavailable, cancellation);
             var result = new HistoryLoad[recordings.Length];
             long? limit = request.AsOf?.Record ?? request.AsOfRecord;
             string? expected = request.AsOf?.SelectionRevision;
@@ -104,6 +104,8 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
                 cancellation.ThrowIfCancellationRequested();
                 result[i] = new HistoryLoad(root, request, catalog, progress, cancellation);
                 result[i].Select(recordings[i], series, i == result.Length - 1);
+                if (pinnedRecordings != null && result[i].Origin.Revision != recordings[i].Verification!.Revision)
+                    throw new InvalidDataException($"Required revision {recordings[i].Verification!.Revision} changed: {recordings[i].Header.Path}");
             }
 
             // Validate the verified mappings and selection before preparing any missing
@@ -116,7 +118,7 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
                 throw new InvalidDataException("Cursor selection changed. Reload history to capture the current recording revisions.");
             for (int i = 0; i < result.Length; i++)
                 result[i].Initialize(from, to, i == result.Length - 1 ? limit : null);
-            if (result.Length > 1)
+            if (result.Length > 1 && pinnedRecordings == null)
                 ValidateContract(catalog, request, result, cancellation);
             var firstDay = DateOnly.FromDateTime(DateTime.UnixEpoch.AddDays(result[0].Header.DeclaredStart / HistoryProjection.Day));
             bool explicitSource = request.SourcePath != null || request.AsOf?.ExplicitSource == true;
