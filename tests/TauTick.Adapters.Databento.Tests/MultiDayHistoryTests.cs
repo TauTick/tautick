@@ -12,6 +12,7 @@ public sealed class MultiDayHistoryTests : IDisposable
     private const ulong Edge = 1_699_920_000_000_000_000; // 14 November 2023 00:00 UTC
     private static readonly DateTimeOffset Midnight = DateTimeOffset.FromUnixTimeSeconds((long)(Edge / 1_000_000_000));
     private static readonly TimeSpan M1 = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan S15 = TimeSpan.FromSeconds(15);
     private static readonly HistoryRequest Range = new(Symbol, Midnight.AddMinutes(-15), Midnight.AddMinutes(15));
     private static readonly HistoryRequest LastMinute = new(Symbol, Midnight - M1, Midnight);
     private readonly string root = Directory.CreateTempSubdirectory("tau-days-").FullName;
@@ -92,9 +93,8 @@ public sealed class MultiDayHistoryTests : IDisposable
             var trades = await reader.GetTradesAsync(query, Token);
             Assert.Equal(session.ReadTrades(local + 1), trades.Rows.Select(Global));
             Assert.Equal(local is 2 or 3 ? 1 : local, trades.Source.Cursor.Record);
-            foreach (int width in new[] { 1, 5, 15 })
+            foreach (var interval in new[] { S15, M1, 5 * M1, 15 * M1 })
             {
-                var interval = TimeSpan.FromMinutes(width);
                 var actual = await reader.GetBarsAsync(query, interval, Token);
                 var expected = session.ReadTimeBars(interval, Range.StartUtc, Range.EndUtc, local + 1);
                 Assert.Equal(expected.Bars, actual.Rows.Select(b => b with
@@ -103,6 +103,14 @@ public sealed class MultiDayHistoryTests : IDisposable
                     CorrectionOrigin = null
                 }));
                 Assert.Equal(trades.Source.Coverage, actual.Source.Coverage);
+                if (interval == S15)
+                {
+                    var last = actual.Rows[59];
+                    Assert.Equal(local >= 4 ? latest.Source.Cursor.Origin : null, last.CorrectionOrigin);
+                    Assert.Equal(local >= 4 ? 4 : (long?)null, last.CorrectionRecord);
+                    Assert.Equal(local >= 4 ? 9 : 4, last.Volume);
+                    Assert.Equal(local >= 1, last.IsClosed);
+                }
                 foreach (int size in new[] { 1, 7, 64 })
                     await Compare(actual, reader.StreamBarsAsync(query, interval, size, Token), size);
             }
@@ -123,13 +131,14 @@ public sealed class MultiDayHistoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(1, true)]
-    [InlineData(5, true)]
-    [InlineData(15, false)]
-    public async Task TrailingChannelNoticeAdvancesTimeOnlyAtTheNextCompletedEvent(int minutes, bool splitFirstEvent)
+    [InlineData(15, true)]
+    [InlineData(60, false)]
+    [InlineData(60, true)]
+    [InlineData(300, true)]
+    [InlineData(900, false)]
+    public async Task TrailingChannelNoticeAdvancesTimeOnlyAtTheNextCompletedEvent(int seconds, bool splitFirstEvent)
     {
-        var interval = TimeSpan.FromMinutes(minutes);
+        var interval = TimeSpan.FromSeconds(seconds);
         var range = Range with { StartUtc = Midnight - 2 * interval };
         ulong tradeTime = HistoryProjection.Nanos(range.StartUtc);
         ulong noticeTime = HistoryProjection.Nanos(Midnight - interval) + 1;
@@ -181,6 +190,36 @@ public sealed class MultiDayHistoryTests : IDisposable
             result.AddRange(batch.Rows);
         }
         Assert.Equal(snapshot.Rows, result);
+    }
+
+    [Fact]
+    public async Task FifteenMinutesAtTheMonthCursorReproduceMinutesAcrossMidnight()
+    {
+        var reader = Register();
+        var month = Range with { StartUtc = Midnight.AddDays(-14), EndUtc = Midnight.AddDays(16) };
+        var overview = await reader.GetBarsAsync(month, M1, Token);
+        Assert.Equal(43_200, overview.Rows.Count);
+        Assert.Empty(Directory.GetFiles(Cache, "*.trades.bin"));
+        var selection = new HistoryRequest(Symbol, Midnight.AddMinutes(-5), Midnight.AddMinutes(10),
+            AsOf: overview.Source.Cursor);
+        var detail = await reader.GetBarsAsync(selection, S15, Token);
+        Assert.Equal(overview.Source.Cursor, detail.Source.Cursor);
+        Assert.Equal(60, detail.Rows.Count);
+        var minutes = overview.Rows.Where(b => b.StartUtc >= selection.StartUtc && b.StartUtc < selection.EndUtc).ToArray();
+        Assert.Equal(15, minutes.Length);
+        foreach (var (minute, group) in minutes.Zip(detail.Rows.Chunk(4)))
+        {
+            Assert.Equal(Enumerable.Range(0, 4).Select(i => minute.StartUtc + i * S15), group.Select(b => b.StartUtc));
+            var priced = group.Select(b => b.Values).OfType<Bar>().ToArray();
+            var values = priced.Length == 0 ? null : new Bar(minute.StartUtc, M1,
+                priced[0].Open, priced.Max(b => b.High), priced.Min(b => b.Low), priced[^1].Close, priced.Sum(b => b.Volume));
+            Assert.Equal(minute.Values, values);
+            Assert.Equal(minute.IsClosed, group[^1].IsClosed);
+            Assert.Equal(minute.Coverage, group.All(b => b.Coverage == TradeCoverageStatus.Complete)
+                ? TradeCoverageStatus.Complete : group.All(b => b.Coverage == TradeCoverageStatus.Missing)
+                    ? TradeCoverageStatus.Missing : TradeCoverageStatus.Partial);
+        }
+        await Compare(detail, reader.StreamBarsAsync(selection, S15, 7, Token), 7);
     }
 
     [Fact]
@@ -318,26 +357,35 @@ public sealed class MultiDayHistoryTests : IDisposable
         Assert.Equal(405, actual.Rows.Sum(t => (long)t.Print.Quantity));
     }
 
-    [Fact]
-    public async Task EarlierBatchPinsLaterRecordingAndReopenObservesReplacement()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EarlierBatchPinsLaterRecordingAndReopenObservesReplacement(bool candles)
     {
         var reader = Register();
-        var snapshot = await reader.GetTradesAsync(Range, Token);
-        var seen = new List<PublishedTrade>();
-        await foreach (var batch in reader.StreamTradesAsync(Range, 1, Token))
+        if (candles)
+            await Check(await reader.GetBarsAsync(Range, S15, Token), reader.StreamBarsAsync(Range, S15, 1, Token));
+        else
+            await Check(await reader.GetTradesAsync(Range, Token), reader.StreamTradesAsync(Range, 1, Token));
+
+        async Task Check<T>(HistoryBatch<T> snapshot, IAsyncEnumerable<HistoryBatch<T>> stream)
         {
-            if (seen.Count == 0)
+            var seen = new List<T>();
+            await foreach (var batch in stream)
             {
-                var stamp = File.GetLastWriteTimeUtc(Second);
-                WriteSecond(123);
-                File.SetLastWriteTimeUtc(Second, stamp.AddMinutes(2));
-                var changed = await new LocalMarketData(Cache).GetTradesAsync(Range, Token);
-                Assert.NotEqual(snapshot.Source.Cursor, changed.Source.Cursor);
+                if (seen.Count == 0)
+                {
+                    var stamp = File.GetLastWriteTimeUtc(Second);
+                    WriteSecond(123);
+                    File.SetLastWriteTimeUtc(Second, stamp.AddMinutes(2));
+                    var changed = await new LocalMarketData(Cache).GetTradesAsync(Range, Token);
+                    Assert.NotEqual(snapshot.Source.Cursor, changed.Source.Cursor);
+                }
+                Assert.Equal(snapshot.Source.Cursor, batch.Source.Cursor);
+                seen.AddRange(batch.Rows);
             }
-            Assert.Equal(snapshot.Source.Cursor, batch.Source.Cursor);
-            seen.AddRange(batch.Rows);
+            Assert.Equal(snapshot.Rows, seen);
         }
-        Assert.Equal(snapshot.Rows, seen);
     }
 
     [Fact]

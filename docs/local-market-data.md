@@ -2,7 +2,7 @@
 
 **Design proposal.** The library will help [discretionary futures traders](adr/0004-build-an-extensible-research-framework.md) investigate a setup visually, turn it into a rule and test it across sessions. The same C# library will serve interactive research and headless scans. [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md).
 
-The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades across daily recordings of one contract. It [routes late publications](local-history.md#finding-a-late-print) and identifies the verified revision and visible coverage of each segment. The broader workflows below remain proposed.
+The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades across daily recordings of one contract. It builds 15-second candles from indexed executions and uses saved minutes for M1 and higher timeframes. It [routes late publications](local-history.md#finding-a-late-print) and identifies the verified revision and visible coverage of each segment. The broader workflows below remain proposed.
 
 Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), hashes each original on every open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
