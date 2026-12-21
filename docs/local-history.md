@@ -12,6 +12,7 @@ cache=$(mktemp -d)
 cli=src/TauTick.Replay/bin/Release/net10.0/TauTick.Replay.dll
 dotnet "$cli" history register "$cache" tests/TauTick.Desktop.Tests/Fixtures
 dotnet "$cli" history bars "$cache" ESZ2023 2023-11-14T11:59Z 2023-11-14T12:02Z
+dotnet "$cli" history bars "$cache" ESZ2023 2023-11-14T12:00Z 2023-11-14T12:01Z --seconds 15 --batch 2
 dotnet "$cli" history trades "$cache" ESZ2023 2023-11-14T12:00Z 2023-11-14T12:01Z --batch 2
 dotnet "$cli" history bars "$cache" ESZ2023 2023-11-14T12:00Z 2023-11-14T12:05Z --minutes 5 --at 6 --check
 ```
@@ -36,13 +37,20 @@ for series in bars trades; do
 done
 ```
 
+To inspect 15 minutes at the same completed event, reuse the cursor from the month. This returns 60 consecutive candles. Use `--minutes 15` for one M15 candle over the same range. The two width options are mutually exclusive.
+
+```bash
+dotnet "$cli" history bars "$cache" ESZ6 2026-10-28T12:00Z 2026-10-28T12:15Z \
+  --seconds 15 --cursor "$cursor" --batch 16
+```
+
 For a new browse through the last selected day, use `--through 2026-11-26` in place of `--cursor "$cursor"`. To choose another event against the current catalog, use `--at RECORD --recording PATH SHA256` with a local closing record and that file’s `source.Segments[].Origin`. Add `--first-day YYYY-MM-DD` to include earlier recordings. This creates a new selection. To reproduce a saved read, pass the entire returned cursor.
 
 ## Range and cursor contract
 
 The adapter's [LocalMarketData](../src/TauTick.Adapters.Databento/History/LocalMarketData.cs) implements [IHistoryReader](../src/TauTick.MarketData/History.cs). Pass a `HistoryRequest` to `GetTradesAsync` or `StreamTradesAsync`. For `GetBarsAsync` and `StreamBarsAsync`, also pass a `TimeSpan`. Snapshots collect the same owned batches that streams return. Choose a batch size from 1 to 65,536 rows. The revision, cursor and visible coverage repeat on each batch. Use the last batch for final cache use, byte counts and warnings. It can contain zero rows when a repair finishes after the last matching trade.
 
-Use a nonempty half-open UTC range. Trades use exact exchange nanoseconds and retain source order, both clocks, quality and publication identity. Request endpoints use .NET ticks. Bars include each whole UTC candle intersecting the range. Use those aligned edges to retrieve its trades. M1 is the default. M5, M15, M30, H1 and H4 roll up compatible minute versions on demand.
+Use a nonempty half-open UTC range. Trades use exact exchange nanoseconds and retain source order, both clocks, quality and publication identity. Request endpoints use .NET ticks. Bars include each whole UTC candle intersecting the range. Use those aligned edges to retrieve its trades. Pass `TimeSpan.FromSeconds(15)` for execution-based candles. For example, a request from 12:00:14 to 12:00:16 returns both whole intervals starting at 12:00:00 and 12:00:15. A print at 12:00:14.999999999 belongs to the first, and one at 12:00:15 belongs to the second. M1 is the CLI default. M5, M15, M30, H1 and H4 roll up compatible minute versions on demand.
 
 - **Browse.** The catalog selects recordings mapping the raw symbol, ordered by UTC receive day. By default it considers the days intersecting the query. A range touching the last UTC minute also checks the following day for a midnight publication. To include arbitrarily delayed prints through a later recording, pass the inclusive `ThroughDay` (`--through`). It can also restrict the last minute to its own day. No delay bound is assumed beyond the selected recordings.
 - **Replay.** Set `HistoryRequest.AsOf` to the returned `Source.Cursor` to inspect a smaller range at that position. It carries the first selected day, final recording path, SHA-256 revision, completed record and a digest over the contract and every ordered recording path and revision. The reader includes earlier selected recordings, clips the cursor file to its preceding completed event and excludes all later files. The saved cursor must include `Record`. An explicit zero means before that file’s first event. A record beyond the final event fails. A saved cursor also fails if the selection changes, including when a non-final input is replaced. Browse again to use the new revisions.
@@ -52,13 +60,15 @@ Use a nonempty half-open UTC range. Trades use exact exchange nanoseconds and re
 
 ### Finding a late print
 
-A header describes receive time. It cannot rule out a trade executed earlier. Each recording’s checksummed clock metadata indexes the first publication for every exchange minute containing trades, including minutes outside its UTC day. The reader checks the selected clocks before opening individual series. An unprepared later recording may require a clock scan to establish whether it contributed. Once indexed, a minute with no visible contribution needs no execution file from that recording. This lookup uses the same source selection on cold and cached reads.
+A header describes receive time. It cannot rule out a trade executed earlier. Each recording’s checksummed clock metadata indexes the first publication for every exchange minute and 15-second interval containing trades, including intervals outside its UTC day. The reader checks the selected clocks before opening individual series. An unprepared later recording may require a clock scan to establish whether it contributed. Once indexed, a 15-second interval with no visible contribution needs no execution file from that recording. Older version 2 clocks still work. With only a minute index, a print elsewhere in the minute can require checking that recording’s executions. This lookup uses the same source selection on cold and cached reads.
 
-The [time-bar rules](time-bars.md#publication-and-clocks) apply across files. The reader clips each file’s confirmed ranges at its completed event before merging them. A later event can advance the watermark and close a bar without proving coverage. Missing days, unobserved tails and channel gaps retain unknown coverage. An unpriced minute has zero volume only with complete coverage. EOF cannot close a bar. A truncated event fails preparation.
+The [time-bar rules](time-bars.md#publication-and-clocks) apply across files. The reader clips each file’s confirmed ranges at its completed event before merging them. A later event can advance the watermark and close a bar without proving coverage. Missing days, unobserved tails and channel gaps retain unknown coverage. An unpriced interval has zero volume only with complete coverage. EOF cannot close a bar. A truncated event fails preparation.
 
 The clock metadata also records the first completed event and any exchange timestamp still pending from channel notices at EOF. That pending time stays invisible at record zero in the next recording. Its first completed event can close a candle using the notice. Only a later publication can correct a candle closed by that event.
 
-Every priced minute stores successive OHLCV contributions with its publication record, pre-event watermark and first and last exchange nanoseconds. The latest visible contribution per recording enters the candle once. Earlier source order wins a tie for open and later order wins for close. The reader combines the preceding recordings’ watermark with the local pre-event watermark to decide whether the publication corrected each timeframe. An M1 correction need not correct an open M5. Candle queries never open executions.
+For 15-second candles the reader uses the same indexed files as `history trades`. It aggregates visible executions in source order, preserving exchange nanoseconds. For each priced interval in a recording, it looks up the completed clock just before the last visible publication. A print in the event that first crosses the interval end is on time. A later publication can correct that interval while M1 is still open. No separate 15-second series is stored. If detail is missing and the original is offline, the error names the recording. Cached M1 and higher timeframes remain available without opening execution files.
+
+Every priced minute stores successive OHLCV contributions with its publication record, pre-event watermark and first and last exchange nanoseconds. At every width the latest visible contribution per recording enters the candle once. Earlier source order wins a tie for open and later order wins for close. The reader combines the preceding recordings’ watermark with the local pre-event watermark to decide whether the publication corrected each timeframe. An M1 correction need not correct an open M5.
 
 ## Verification and recovery
 
@@ -74,9 +84,17 @@ SQLite retains timestamped instrument definition updates for each contract and f
 
 The multi-day reader uses format and calculation version 2. Earlier history entries remain separate and need preparation on first use. Files are keyed by format and calculation versions, revision, mapped symbol, instrument ID and series. Each has a fixed identity header and a checksummed index of Zstandard blocks. Execution blocks hold up to 512 prints with minimum and maximum exchange times, including out-of-order prints. A normal read validates the header and index, then reads and verifies overlapping blocks only. The reader quarantines an entry that fails an integrity check. It tries one rebuild of a missing or damaged file against the selected revision. A failed repair ends the request. Retry after restoring the original. A lock or permission error on a cache file stops the current read and leaves the entry available for retry once access returns. Back up the recordings separately. The catalog is local working state.
 
-Projection combines one UTC day of bars at a time. Preparation holds at most 65,536 distinct exchange minutes per recording, the current event (limit 1,048,576 prints), up to 65,536 coverage ranges and bounded blocks and indexes (262,144 blocks per file, 4,096 clocks or 512 series rows per block). Exceeding a limit stops preparation. Rollover, sharing concurrent builds, eviction, pinning and UI integration remain [design work](local-market-data.md).
+Projection combines one UTC day of bars at a time. Preparation holds at most 65,536 distinct exchange minutes per recording with up to four 15-second index entries each, the current event (limit 1,048,576 prints), up to 65,536 coverage ranges and bounded blocks and indexes (262,144 blocks per file, 4,096 clocks or 512 series rows per block). Exceeding a limit stops preparation. Rollover, sharing concurrent builds, eviction, pinning and UI integration remain [design work](local-market-data.md).
 
 ## Linux validation and timings
+
+### Fifteen-second candles
+
+On 21 December 2026 the uncommitted TAU-44 Release build based on `f3a0838b27774bd8c4ce8854e7c304a9eb02208d` reopened the [26-recording ESZ6 month](#multi-day-history) on Ubuntu 24.04.5 x64 with .NET SDK 10.0.116 and runtime 10.0.16. The 43,200 M1 intervals required no execution files. At that cursor, the [15-minute example](#browse-a-month-and-inspect-one-minute) returned 60 complete intervals totaling 8,096 contracts. Grouping each four by exchange minute reproduced OHLCV, coverage and closure for all 15 minutes.
+
+The first detail request prepared executions for 28 October alone, reading 228,180,060 original bytes. Repeating the lookup in a fresh process with `--batch 1` instead of `--batch 16` returned identical candles and cursor. A Linux system call trace showed metadata opens for the 26 originals with zero content bytes read. The seven execution blocks read (79,586 compressed bytes) matched the seven overlapping bounds in the file’s 1,016-block index. Windows remains unverified.
+
+The [single-file tests](../tests/TauTick.Adapters.Databento.Tests/LocalHistoryTests.cs) cover nanosecond edges, publication across block boundaries, correction within an open minute, offline access and clock repair. The [multi-day tests](../tests/TauTick.Adapters.Databento.Tests/MultiDayHistoryTests.cs) compare each cursor with sequential replay, including a late publication after midnight and a channel notice carried into the next recording.
 
 ### Multi-day history
 

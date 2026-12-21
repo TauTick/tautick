@@ -15,7 +15,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private int blocksRead;
     private bool offline;
     private bool prepared;
-    private bool checkedData;
+    private readonly HashSet<FileKey> validated = [];
     private bool needsData;
     private readonly HashSet<FileKey> repairs = [];
     private string? warning;
@@ -59,18 +59,34 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         bool inRange = day < to && day + HistoryProjection.Day > from;
         var entry = catalog.Find(clockKey);
         if (entry == null)
-            Prepare(clock: true, data: inRange && limit != 0 && catalog.Find(dataKey) == null);
+        {
+            // Stage both series in one decode. Keep executions only if this recording
+            // published detail in the selection, or a full integrity check requested it.
+            Prepare(clock: true, data: inRange && limit != 0 && catalog.Find(dataKey) == null,
+                keepData: facts => dataKey.Series != "trades" || request.CheckIntegrity
+                    || HasPrints(facts, limit ?? long.MaxValue, from, to));
+        }
+        Clock = ReadClock(entry, (file, facts) =>
+        {
+            HasEvents = file.HasRows;
+            Facts = facts;
+            return file.At(limit);
+        });
+        Coverage = HistoryProjection.VisibleCoverage(Facts.Coverage, Clock, from, to);
+        needsData = HasPrints(Facts, Clock.Position.Record, from, to) || request.CheckIntegrity && inRange;
+        if (needsData && catalog.Find(dataKey) == null)
+            Prepare(clock: false, data: true);
+    }
 
+    private T ReadClock<T>(Entry? entry, Func<IndexedHistoryFile, RecordingFacts, T> read)
+    {
         while (true)
         {
             try
             {
                 entry ??= catalog.Find(clockKey)!;
                 using var file = Open(clockKey, entry);
-                HasEvents = file.HasRows;
-                Clock = file.At(limit);
-                Facts = entry.Facts!;
-                break;
+                return read(file, entry.Facts!);
             }
             catch (HistoryCacheException ex)
             {
@@ -78,19 +94,38 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
                 entry = null;
             }
         }
-        Coverage = HistoryProjection.VisibleCoverage(Facts.Coverage, Clock, from, to);
-        needsData = HasPrints(from, to) || request.CheckIntegrity && inRange;
-        if (needsData && catalog.Find(dataKey) == null)
-            Prepare(clock: false, data: true);
     }
 
-    private bool HasPrints(ulong from, ulong to) =>
-        HistoryProjection.HasVisiblePrints(Facts.FirstPrint, Clock, from, to);
+    private bool HasPrints(RecordingFacts facts, long record, ulong from, ulong to) =>
+        dataKey.Series == "trades" && facts.FirstPrint15 is { } index
+            ? HistoryProjection.HasVisiblePrints(index, record, from, to, HistoryProjection.FifteenSeconds)
+            : HistoryProjection.HasVisiblePrints(facts.FirstPrint, record, from, to);
 
-    public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode)
+    private bool ShouldRead(ulong from, ulong to) =>
+        needsData && (request.CheckIntegrity && !validated.Contains(dataKey)
+            || HasPrints(Facts, Clock.Position.Record, from, to));
+
+    public IEnumerable<PublishedTrade> Trades(ulong from, ulong to) =>
+        ShouldRead(from, to) ? VisibleTrades(from, to) : [];
+
+    private IEnumerable<PublishedTrade> VisibleTrades(ulong from, ulong to) =>
+        HistoryProjection.Trades(Rows(from, to, r => IndexedHistoryFile.Trade(r, Instrument)), Clock, from, to);
+
+    public IEnumerable<CandleVersion> CandleVersions(ulong from, ulong to)
     {
-        if (!needsData || (!request.CheckIntegrity || checkedData) && !HasPrints(from, to))
-            yield break;
+        if (!ShouldRead(from, to))
+            return [];
+        if (dataKey.Series == "m1")
+            return Rows(from, to, IndexedHistoryFile.Minute);
+        return ReadClock(null, (file, _) => HistoryProjection.FifteenSecondVersions(VisibleTrades(from, to), record =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return file.At(record);
+        }));
+    }
+
+    private IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode)
+    {
         var entry = catalog.Find(dataKey)
             ?? throw new InvalidDataException($"Missing catalog entry for {dataKey.Series}: {path}");
         IEnumerable<T> Read(Entry current)
@@ -133,11 +168,10 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         var file = new IndexedHistoryFile(Path.Combine(root, key.Name), key, entry.Digest);
         try
         {
-            if (request.CheckIntegrity && (key == clockKey || !checkedData))
+            if (request.CheckIntegrity && !validated.Contains(key))
             {
                 file.Validate(cancellation, n => Report($"check-{key.Series}", n));
-                if (key == dataKey)
-                    checkedData = true;
+                validated.Add(key);
             }
             return file;
         }
@@ -217,7 +251,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         return header;
     }
 
-    private void Prepare(bool clock, bool data)
+    private void Prepare(bool clock, bool data, Func<RecordingFacts, bool>? keepData = null)
     {
         if (offline)
             throw new IOException($"Original recording required for {dataKey.Series}: {path}");
@@ -240,6 +274,8 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         var files = new List<(HistoryWriter, byte[])>();
         foreach (var writer in new[] { events, series }.OfType<HistoryWriter>())
         {
+            if (writer == series && keepData?.Invoke(facts) == false)
+                continue;
             var checksum = writer.Finish();
             using var staged = new IndexedHistoryFile(writer.TemporaryPath, writer.Key, checksum);
             staged.Validate(cancellation, n => Report($"validate-{writer.Key.Series}", n));
@@ -259,14 +295,15 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         using var reader = new DatabentoMboReader(hashed, request.Symbol, cancellation: cancellation,
             instrumentId: dataKey.Instrument);
         var firstPrint = new Dictionary<ulong, long>();
+        var firstPrint15 = new Dictionary<ulong, long>();
         var (coverage, boundary) = HistoryProjection.Build(reader, events == null ? null : events.Clock,
             series != null && dataKey.Series == "trades" ? series.Trade : null,
             series != null && dataKey.Series == "m1" ? series.Minute : null, cancellation,
-            events != null ? firstPrint : null);
+            events != null ? firstPrint : null, events != null ? firstPrint15 : null);
         if (hashed.ReadByte() != -1 || Convert.ToHexString(digest.Hash!) != verified.Revision || SourceStamp.Read(path) != verified.Stamp)
             throw new InvalidDataException($"Original changed during preparation of {path}. Expected {verified.Revision}.");
         return (new(coverage, firstPrint, boundary, reader.FirstFileIndexNanoseconds, reader.LastFileIndexNanoseconds,
-            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds),
+            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds, firstPrint15),
             reader.RecordsRead);
     }
 

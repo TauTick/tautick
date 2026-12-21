@@ -27,9 +27,11 @@ internal sealed record SourceStamp(long Length, long ModifiedTicks)
 internal sealed record Verification(SourceStamp? Stamp, string Revision, DateTimeOffset VerifiedUtc);
 internal sealed record Recording(RecordingHeader Header, Verification? Verification, SourceStamp? RegisteredStamp = null);
 // Stored with the clock and covered by the catalog checksum. The first publication
-// in each exchange minute routes narrow queries without opening execution files.
+// in each interval routes narrow queries without opening execution files.
+// Older v2 clocks have only the minute index.
 internal sealed record RecordingFacts(IReadOnlyList<TradeCoverageRange> Coverage, Dictionary<ulong, long> FirstPrint,
-    HistoryBoundary Boundary, ulong? FirstIndex, ulong? LastIndex, bool AllIndexed, ulong? FirstActivity, ulong? LastActivity);
+    HistoryBoundary Boundary, ulong? FirstIndex, ulong? LastIndex, bool AllIndexed, ulong? FirstActivity, ulong? LastActivity,
+    Dictionary<ulong, long>? FirstPrint15 = null);
 
 internal sealed record Entry(byte[] Digest, RecordingFacts? Facts, bool Damaged = false);
 

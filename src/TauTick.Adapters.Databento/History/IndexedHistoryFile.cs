@@ -60,7 +60,7 @@ internal sealed class HistoryWriter : IDisposable
         Added(trade.Print.Position.EventNanoseconds, 512);
     }
 
-    public void Minute(MinuteVersion version)
+    public void Minute(CandleVersion version)
     {
         rows.Write(version.Start);
         rows.Write(version.Record);
@@ -153,6 +153,8 @@ internal sealed class IndexedHistoryFile : IDisposable
     private readonly Block[] blocks;
     private readonly Decompressor decoder;
     private readonly int rowSize;
+    private Block? clockBlock;
+    private BinaryReader? clockRows;
 
     public IndexedHistoryFile(string path, FileKey key, byte[] expected)
     {
@@ -268,16 +270,27 @@ internal sealed class IndexedHistoryFile : IDisposable
             throw new ArgumentOutOfRangeException(nameof(requested), "Cannot query beyond the published cursor.");
         if (block == null)
             return default;
-        using var input = Read(block);
-        HistoryClock result = default;
-        for (int i = 0; i < block.Count; i++)
+        // Adjacent candles often need the same clock block. Keep just that block
+        // and find the last completed record at or before each publication limit.
+        if (block != clockBlock)
         {
-            var position = Position(input);
-            if (position.Record > limit)
-                break;
-            result = new(position, input.ReadUInt64(), input.ReadUInt64());
+            clockRows?.Dispose();
+            clockRows = Read(block);
+            clockBlock = block;
         }
-        return result;
+        var input = clockRows!;
+        int first = 0, end = block.Count;
+        while (end - first > 1)
+        {
+            int mid = (first + end) / 2;
+            input.BaseStream.Position = mid * rowSize;
+            if (input.ReadInt64() <= limit)
+                first = mid;
+            else
+                end = mid;
+        }
+        input.BaseStream.Position = first * rowSize;
+        return new(Position(input), input.ReadUInt64(), input.ReadUInt64());
     }
 
     public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode,
@@ -296,7 +309,7 @@ internal sealed class IndexedHistoryFile : IDisposable
         }
     }
 
-    public static MinuteVersion Minute(BinaryReader input) => new(input.ReadUInt64(), input.ReadInt64(),
+    public static CandleVersion Minute(BinaryReader input) => new(input.ReadUInt64(), input.ReadInt64(),
         input.ReadUInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(),
         input.ReadUInt64(), input.ReadUInt64());
 
@@ -312,6 +325,7 @@ internal sealed class IndexedHistoryFile : IDisposable
 
     public void Dispose()
     {
+        clockRows?.Dispose();
         file.Dispose();
         decoder.Dispose();
     }

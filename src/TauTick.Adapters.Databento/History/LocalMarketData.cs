@@ -55,8 +55,7 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
     {
         foreach (var load in loads)
         {
-            var rows = load.Rows(from, to, r => IndexedHistoryFile.Trade(r, load.Instrument));
-            foreach (var trade in HistoryProjection.Trades(rows, load.Clock, from, to))
+            foreach (var trade in load.Trades(from, to))
                 yield return loads.Length == 1 ? trade : trade with { Origin = load.Origin };
         }
     }
@@ -67,8 +66,8 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
         while (from < to)
         {
             ulong end = Math.Min(to, from - from % HistoryProjection.Day + HistoryProjection.Day);
-            var segments = loads.Select(load => new MinuteSegment(loads.Length == 1 ? null : load.Origin,
-                load.Clock, load.Facts.Boundary, load.Rows(from, end, IndexedHistoryFile.Minute))).ToArray();
+            var segments = loads.Select(load => new CandleSegment(loads.Length == 1 ? null : load.Origin,
+                load.Clock, load.Facts.Boundary, load.CandleVersions(from, end))).ToArray();
             foreach (var bar in HistoryProjection.Bars(segments, coverage, from, end, interval))
                 yield return bar;
             from = end;
@@ -99,11 +98,12 @@ public sealed class LocalMarketData(string directory, Action<HistoryProgress>? p
             var result = new HistoryLoad[recordings.Length];
             long? limit = request.AsOf?.Record ?? request.AsOfRecord;
             string? expected = request.AsOf?.SelectionRevision;
+            string series = interval == null || interval == RecordedDay.Width ? "trades" : "m1";
             for (int i = 0; i < result.Length; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 result[i] = new HistoryLoad(root, request, catalog, progress, cancellation);
-                result[i].Select(recordings[i], interval == null ? "trades" : "m1", i == result.Length - 1);
+                result[i].Select(recordings[i], series, i == result.Length - 1);
             }
 
             // Validate the verified mappings and selection before preparing any missing

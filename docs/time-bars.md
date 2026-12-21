@@ -72,7 +72,7 @@ and [MBO side semantics](https://databento.com/docs/schemas/mbo).
 
 ## Headless queries
 
-For persistent M1 and higher timeframes, see the [local history reader](local-history.md#range-and-cursor-contract). It uses the same publication and coverage rules across files. The [multi-day merge](local-history.md#finding-a-late-print) uses recording order before the file-local record to break exchange-time ties and identifies the recording and revision of a correction. The session examples below query in-memory history.
+For 15-second candles from indexed executions and M1 or higher candles from saved minute versions, see the [local history reader](local-history.md#range-and-cursor-contract). It uses the same publication and coverage rules across files. The [multi-day merge](local-history.md#finding-a-late-print) uses recording order before the file-local record to break exchange-time ties and identifies the recording and revision of a correction. The session examples below query in-memory history.
 
 ```csharp
 using var session = new MarketDataSession(new DatabentoMboReader(file, symbol));

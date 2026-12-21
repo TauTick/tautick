@@ -14,7 +14,7 @@ internal static class HistoryCommand
 {
     private const string Usage = """
         TauTick.Replay history register CACHE FOLDER
-        TauTick.Replay history bars CACHE SYMBOL START_UTC END_UTC [--minutes N] [options]
+        TauTick.Replay history bars CACHE SYMBOL START_UTC END_UTC [--seconds 15 | --minutes N] [options]
         TauTick.Replay history trades CACHE SYMBOL START_UTC END_UTC [options]
         Options: --cursor JSON | --at RECORD [--recording PATH SHA256 [--first-day YYYY-MM-DD]] | --through YYYY-MM-DD
                  --batch COUNT --source PATH --check --summary --repeat COUNT
@@ -60,7 +60,8 @@ internal static class HistoryCommand
             }
             if (args is not ["bars" or "trades", _, var symbol, var start, var end, ..])
                 throw new ArgumentException(Usage);
-            int minutes = 1, size = 1024, repeat = 1;
+            TimeSpan? interval = null;
+            int size = 1024, repeat = 1;
             HistoryOrigin? origin = null;
             HistoryCursor? saved = null;
             DateOnly? firstDay = null, through = null;
@@ -72,7 +73,14 @@ internal static class HistoryCommand
                 string Value() => ++i < args.Length ? args[i] : throw new ArgumentException(Usage);
                 switch (args[i])
                 {
-                    case "--minutes" when args[0] == "bars": minutes = int.Parse(Value(), CultureInfo.InvariantCulture); break;
+                    case "--minutes" when args[0] == "bars" && interval == null:
+                        interval = TimeSpan.FromMinutes(int.Parse(Value(), CultureInfo.InvariantCulture));
+                        break;
+                    case "--seconds" when args[0] == "bars" && interval == null:
+                        if (Value() != "15")
+                            throw new ArgumentException(Usage);
+                        interval = TimeSpan.FromSeconds(15);
+                        break;
                     case "--at": at = long.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--batch": size = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--recording": origin = new(Value(), Value()); break;
@@ -102,7 +110,7 @@ internal static class HistoryCommand
                     timer.Restart();
                 preparedMs = null;
                 if (args[0] == "bars")
-                    await Write(library.StreamBarsAsync(request, TimeSpan.FromMinutes(minutes), size, stop.Token));
+                    await Write(library.StreamBarsAsync(request, interval ?? TimeSpan.FromMinutes(1), size, stop.Token));
                 else
                     await Write(library.StreamTradesAsync(request, size, stop.Token));
             }

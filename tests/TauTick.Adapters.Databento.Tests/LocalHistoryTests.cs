@@ -12,6 +12,7 @@ public sealed class LocalHistoryTests : IDisposable
     private const ulong Minute = HistoryProjection.Minute;
     private static readonly DateTimeOffset Start = DateTimeOffset.FromUnixTimeSeconds((long)(Origin / 1_000_000_000));
     private static readonly TimeSpan M1 = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan S15 = TimeSpan.FromSeconds(15);
     private static readonly HistoryRequest Request = new("SYN", Start, Start.AddMinutes(15));
     private readonly string root = Directory.CreateTempSubdirectory("tau-history-").FullName;
     private string Original => Path.Combine(root, "first.mbo.dbn.zst");
@@ -80,9 +81,8 @@ public sealed class LocalHistoryTests : IDisposable
             foreach (int size in new[] { 1, 3, 64 })
                 await Compare(trades, library.StreamTradesAsync(query, size, token), size);
 
-            foreach (int minutes in new[] { 1, 5, 15 })
+            foreach (var width in new[] { S15, M1, 5 * M1, 15 * M1 })
             {
-                var width = TimeSpan.FromMinutes(minutes);
                 var actual = await library.GetBarsAsync(query, width, token);
                 var expected = session.ReadTimeBars(width, Start, Request.EndUtc, cursor);
                 Assert.Equal(expected.AsOf, actual.Source.AsOf);
@@ -105,6 +105,7 @@ public sealed class LocalHistoryTests : IDisposable
         {
             Assert.InRange(batch.Rows.Count, 0, size);
             Assert.Equal(expected.Source.AsOf, batch.Source.AsOf);
+            Assert.Equal(expected.Source.Cursor, batch.Source.Cursor);
             Assert.Equal(expected.Source.Coverage, batch.Source.Coverage);
             Assert.Equal(expected.Source.Revision, batch.Source.Revision);
             all.AddRange(batch.Rows);
@@ -112,6 +113,83 @@ public sealed class LocalHistoryTests : IDisposable
         }
         Assert.True(count >= 1);
         Assert.Equal(expected.Rows, all);
+    }
+
+    [Fact]
+    public async Task QuarterMinuteEdgesAndCorrectionsMatchReplayInsideAnOpenMinute()
+    {
+        var token = TestContext.Current.CancellationToken;
+        const ulong edge = Origin + 15_000_000_000;
+        using var file = new SyntheticMboFile(Origin);
+        file.Row('T', price: 100, size: 2, eventTime: edge - 1);
+        file.Row('N', eventTime: edge);
+        file.Row('T', price: 101, size: 3, flags: 0, eventTime: edge);
+        file.Row('F', price: 101, size: 3, eventTime: edge);
+        file.Row('T', price: 99, size: 1, eventTime: edge);
+        file.Row('T', price: 102, size: 5, flags: 0, eventTime: edge - 1);
+        file.Row('N', eventTime: edge + 1);
+        var reader = Register(file.Compress());
+        var minute = Request with { EndUtc = Start + M1 };
+        var parent = await reader.GetBarsAsync(minute, M1, token);
+        Assert.False(parent.Rows[0].IsClosed);
+        Assert.Null(parent.Rows[0].CorrectionRecord);
+        using var input = File.OpenRead(Original);
+        using var session = new MarketDataSession(new DatabentoMboReader(input, "SYN"));
+        session.RunToEnd();
+        var selection = minute with { StartUtc = Start + S15 - TimeSpan.FromTicks(1), EndUtc = Start + S15 + TimeSpan.FromTicks(1) };
+        for (long cursor = 0; cursor <= 7; cursor++)
+        {
+            var query = selection with { AsOf = parent.Source.Cursor with { Record = cursor } };
+            var detail = await reader.GetBarsAsync(query, S15, token);
+            var expected = session.ReadTimeBars(S15, Start, Start + 2 * S15, cursor);
+            Assert.Equal(expected.AsOf, detail.Source.AsOf);
+            Assert.Equal(expected.Bars, detail.Rows);
+            Assert.Equal(cursor >= 2, detail.Rows[0].IsClosed);
+            Assert.Equal(cursor == 7 ? 7 : (long?)null, detail.Rows[0].CorrectionRecord);
+            await Compare(detail, reader.StreamBarsAsync(query, S15, 1, token), 1);
+        }
+        var bars = (await reader.GetBarsAsync(selection, S15, token)).Rows;
+        Assert.Equal(new Bar(Start, S15, 100, 102, 100, 102, 7), bars[0].Values);
+        Assert.Equal(new Bar(Start + S15, S15, 101, 101, 99, 99, 4), bars[1].Values);
+        Assert.Equal(TradeCoverageStatus.Partial, bars[1].Coverage);
+        Assert.False(bars[1].IsClosed);
+        await Compare(await reader.GetTradesAsync(minute, token), reader.StreamTradesAsync(minute, 1, token), 1);
+    }
+
+    [Fact]
+    public async Task ColdQuarterQueryPublishesExecutionsOnlyWhenTheFirstPrintBecomesVisible()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var reader = Register();
+        var first = Request with { EndUtc = Start + S15, AsOfRecord = 6 };
+        var quiet = await reader.GetBarsAsync(first, S15, token);
+        Assert.True(Assert.Single(quiet.Rows).IsKnownQuiet);
+        Assert.Single(Directory.GetFiles(Cache, "*.clock.bin"));
+        Assert.Empty(Directory.GetFiles(Cache, "*.trades.bin"));
+        Assert.Empty(Directory.GetFiles(Cache, "*.m1.bin"));
+        var corrected = await reader.GetBarsAsync(first with { AsOfRecord = 7 }, S15, token);
+        Assert.Equal(7, Assert.Single(corrected.Rows).CorrectionRecord);
+        Assert.Single(Directory.GetFiles(Cache, "*.trades.bin"));
+        Assert.Empty(Directory.GetFiles(Cache, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task QuietQuarterAndUnpublishedCorrectionNeedNoOfflineExecutionFile()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var reader = Register();
+        var overview = await reader.GetBarsAsync(Request, M1, token);
+        var first = Request with { EndUtc = Start + S15, AsOf = overview.Source.Cursor };
+        File.Delete(Original);
+        var before = first with { AsOf = overview.Source.Cursor with { Record = 6 } };
+        var quiet = Assert.Single((await reader.GetBarsAsync(before, S15, token)).Rows);
+        Assert.True(quiet.IsKnownQuiet);
+        Assert.Equal(0, quiet.Volume);
+        Assert.Empty(Directory.GetFiles(Cache, "*.trades.bin"));
+        var missing = await Assert.ThrowsAsync<IOException>(() => reader.GetBarsAsync(first, S15, token));
+        Assert.Contains(Original, missing.Message);
+        Assert.Equal(overview.Rows, (await reader.GetBarsAsync(Request, M1, token)).Rows);
+        Assert.DoesNotContain(progress, p => p.Stage == "open-trades");
     }
 
     [Fact]
@@ -359,6 +437,30 @@ public sealed class LocalHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task EarlierClockBlockRequiredForCorrectionUsesTheSameRevisionRepair()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var file = new SyntheticMboFile(Origin);
+        file.Row('N', eventTime: Origin + 15_000_000_000);
+        file.Row('T', price: 99, size: 2, eventTime: Origin + 1);
+        for (int i = 0; i < 4096; i++)
+            file.Row('N', eventTime: Origin + Minute);
+        var reader = Register(file.Compress());
+        var expected = await reader.GetBarsAsync(Request, S15, token);
+        Assert.Equal(2, expected.Rows[0].CorrectionRecord);
+        Damage("clock", 32);
+        var actual = await new LocalMarketData(Cache, progress.Add).GetBarsAsync(Request, S15, token);
+        Assert.Equal(expected.Rows, actual.Rows);
+        Assert.Equal(expected.Source.Cursor, actual.Source.Cursor);
+        Assert.Contains("Repaired", actual.Source.Warning);
+        Assert.Single(progress, p => p.Stage == "repair");
+        File.Delete(Original);
+        var cached = await reader.GetBarsAsync(Request, S15, token);
+        Assert.Equal(expected.Rows, cached.Rows);
+        Assert.Equal(0, cached.Source.OriginalBytesRead);
+    }
+
+    [Fact]
     public async Task AWindowSkipsUnrelatedDamagedBlockButFindsLatePrintAndCheckScansAll()
     {
         var token = TestContext.Current.CancellationToken;
@@ -502,6 +604,56 @@ public sealed class LocalHistoryTests : IDisposable
             library.GetTradesAsync(Request, TestContext.Current.CancellationToken));
         Assert.Contains("changed during preparation", error.Message);
         Assert.Empty(Directory.GetFiles(Cache, "*.bin"));
+    }
+
+    [Fact]
+    public async Task FreshProcessReadsOnlyOverlappingExecutionBlocksForSecondsAndNoneForMinutes()
+    {
+        const ulong edge = Origin + 15_000_000_000;
+        using var file = new SyntheticMboFile(Origin);
+        for (int i = 0; i < 1023; i++)
+            file.Row('T', price: 90, size: 1, eventTime: Origin);
+        // The tied trades straddle a 512-print block boundary and publish together.
+        file.Row('T', price: 101, size: 3, flags: 0, eventTime: edge);
+        file.Row('T', price: 99, size: 1, eventTime: edge);
+        for (int i = 0; i < 1023; i++)
+            file.Row('T', price: 110, size: 1, eventTime: Origin + Minute);
+        Register(file.Compress());
+        string[] window = ["bars", Cache, "SYN", "2023-11-14T00:00:15Z", "2023-11-14T00:00:30Z"];
+        var overview = await HistoryCli.Run(window);
+        string cursor = overview.Report.GetProperty("source").GetProperty("Cursor").GetRawText();
+        string[] detail = [.. window, "--seconds", "15", "--cursor", cursor];
+        var cold = await HistoryCli.Run(detail);
+        Damage("trades", 32); // Non-overlapping first block must not be read.
+        var warm = await HistoryCli.Run(detail);
+        Assert.Equal(cold.Rows, warm.Rows);
+        var source = warm.Report.GetProperty("source");
+        Assert.Equal(cursor, source.GetProperty("Cursor").GetRawText());
+        Assert.Equal(0, source.GetProperty("OriginalBytesRead").GetInt64());
+        Assert.Equal(2, source.GetProperty("Segments")[0].GetProperty("BlocksRead").GetInt32());
+        Assert.DoesNotContain("open-m1", warm.Log);
+        var values = JsonSerializer.Deserialize<JsonElement>(warm.Rows).GetProperty("rows")[0].GetProperty("Values");
+        Assert.Equal("00:00:15", values.GetProperty("Interval").GetString());
+        Assert.Equal(101, values.GetProperty("Open").GetInt32());
+        Assert.Equal(99, values.GetProperty("Close").GetInt32());
+        Assert.Equal(4, values.GetProperty("Volume").GetInt64());
+        var minute = await HistoryCli.Run([.. window, "--minutes", "15"]);
+        Assert.DoesNotContain("open-trades", minute.Log);
+        var row = JsonSerializer.Deserialize<JsonElement>(minute.Rows).GetProperty("rows")[0];
+        Assert.Equal("00:15:00", row.GetProperty("Interval").GetString());
+        Assert.Equal(2050, row.GetProperty("Volume").GetInt64());
+    }
+
+    [Theory]
+    [InlineData("bars", "--seconds", "30")]
+    [InlineData("bars", "--minutes", "1", "--seconds", "15")]
+    [InlineData("bars", "--seconds", "15", "--minutes", "1")]
+    [InlineData("trades", "--seconds", "15")]
+    public async Task CliRejectsAmbiguousOrUnsupportedIntervals(string series, params string[] options)
+    {
+        var result = await HistoryCli.Execute([series, Cache, "SYN", "2023-11-14T00:00Z", "2023-11-14T00:01Z", .. options]);
+        Assert.Equal(1, result.Code);
+        Assert.Contains("--seconds 15", result.Log);
     }
 
     [Fact]

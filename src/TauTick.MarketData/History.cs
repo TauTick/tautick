@@ -33,7 +33,9 @@ public sealed record HistorySource(string Path, string Symbol, uint InstrumentId
 /// range or when a repair completes after the last matching row.</summary>
 public sealed record HistoryBatch<T>(HistorySource Source, IReadOnlyList<T> Rows);
 
-/// <summary>Read ordered daily segments for a single contract, capturing one cursor for all batches.</summary>
+/// <summary>Read ordered daily segments for a single contract, capturing one cursor for all batches.
+/// Bars return whole intersecting UTC intervals. Fifteen seconds uses executions, while
+/// M1, M5, M15, M30, H1 and H4 use minute versions.</summary>
 public interface IHistoryReader
 {
     Task<HistoryBatch<PublishedTrade>> GetTradesAsync(HistoryRequest request, CancellationToken cancellation = default);

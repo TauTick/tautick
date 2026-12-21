@@ -89,7 +89,7 @@ Expose dedicated asynchronous methods by data type. The caller chooses how to re
 
 Both range methods capture the visibility limit when the request starts. A slow reader keeps that limit across batches even if replay advances. Changing the batch size must leave the combined trades, source positions and coverage identical to the snapshot, including for a quiet minute or a gap.
 
-The [headless implementation](local-history.md#range-and-cursor-contract) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and an aligned UTC range. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
+The [headless implementation](local-history.md#range-and-cursor-contract) covers trades and time bars. Use `GetBarsAsync` and `StreamBarsAsync` for candles, supplying the bar definition and a UTC range. The reader returns each whole intersecting candle. Return the coverage, closure and correction state of each interval alongside its values. The planned `GetQuotesAsync` and `GetOrderBookAsync` methods will share the same source selection, cache lookup and coverage rules.
 
 | Part of the lookup | Contract |
 | --- | --- |
@@ -143,7 +143,7 @@ Keep trade and depth coverage separate. If the heatmap lacks [valid depth](local
 
 ## Bars and the month catalog
 
-The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The separate [headless catalog](local-history.md) persists M1 and trades by recording and combines visible contributions across UTC days. Its [Linux measurements](local-history.md#linux-validation-and-timings) cover range requests. Earlier measurements cover one production-day cache miss and a 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
+The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The separate [headless catalog](local-history.md) persists M1 and trades by recording, builds 15-second candles from indexed trades and combines visible contributions across UTC days. Its [Linux measurements](local-history.md#linux-validation-and-timings) cover range requests. Earlier measurements cover one production-day cache miss and a 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
 
 In the headless reader, [registering a folder](local-market-data.md#registering-a-folder) reads file metadata and provider headers only. Keep the declared ranges, verified content revisions and observed market coverage distinct. An explicit load or strategy run triggers [verification and preparation](local-market-data.md#when-to-verify-a-recording) for the required recordings.
 
@@ -158,7 +158,7 @@ The adapter [checks the binary header and index on open and each block on read](
 | One minute of trades | [Import one recording and reopen it in a fresh headless process](local-storage-evaluation.md#smallest-implementation-step). Locate the file through SQLite, read the indexed trades and compare them with a direct read. |
 | A month of candles | Read compatible saved bars by contract, timeframe and range. Draw the visible portion. Prepare additional history when the trader requests it. |
 | Five- or 15-minute candles | Roll up aligned minute bars whose clock, session, source revision, empty-interval policy and coverage match. Use the first traded open, highest traded price, lowest traded price, last traded close and summed volume. A known empty minute contributes zero volume. A missing minute makes the result incomplete. |
-| 15-second candles | Build from ordered trades and save the requested range if useful. A compatible finer time series can also supply an exact rollup. One-minute OHLCV has already lost the four subintervals. |
+| 15-second candles | The [headless reader](local-history.md#finding-a-late-print) builds these on demand from ordered trades and completed-event clocks. A compatible finer time series can also supply an exact rollup. One-minute OHLCV has already lost the four subintervals. |
 | 500-tick candles | Count 500 executed trade prints in source order. One 20-contract print advances the count by one and adds 20 to volume. Keep fill attribution separate from counted trades. Identify bars by their first and last contributing positions, including an ordinal within the event when necessary. |
 | Footprints, profiles and resting liquidity | Use trades at price for footprints and volume profiles. Preserve unknown aggressor side. Use ordered book changes and valid starting depth for the resting-liquidity heatmap. Switching a candle to a footprint keeps its original bar membership. |
 
