@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
+    <PackageReference Include="DuckDB.NET.Data.Full" Version="2.0.1" />
+    <PackageReference Include="Parquet.Net" Version="6.1.0" />
+    <Compile Include="../storage-study/Inputs.cs;../storage-study/Layouts.cs" />
+    <Compile Include="../../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs" />
+    <!-- Exercise the actual internal block codec on synthetic scale without changing the adapter. -->
+    <Compile Include="../../src/TauTick.Adapters.Databento/History/IndexedHistoryFile.cs" />
+  </ItemGroup>
+</Project>

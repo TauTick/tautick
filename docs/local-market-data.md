@@ -102,7 +102,7 @@ Keep the original Databento recordings untouched. The headless implementation co
 
 For a one-minute lookup, use SQLite to locate the matching day's file. The C# reader seeks to overlapping blocks and filters executions by exchange time and completed-event cursor. Clearing that file removes its cached range from SQLite and preserves the original recording's revision.
 
-Apache Parquet with Parquet.Net remains an option for compressed history or data exchange. Defer DuckDB for analytical queries and Apache Arrow for columnar processing until a specific workload justifies them.
+The [Parquet and DuckDB study](history-research-evaluation.md) recommends an optional research export for repeated retrospective scans. It compares filtering and grouping inside SQL with a bounded C# scan. Production adoption remains open. Keep the existing indexed path for interactive history and event replay.
 
 ## When to verify a recording
 

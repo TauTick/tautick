@@ -2,6 +2,8 @@
 
 [TAU-41](https://linear.app/mitjasiska/issue/TAU-41/evaluate-local-storage-for-a-year-of-candles-and-a-month-of-trade) · Headless Linux research, 20 December 2026 · [Loading proposal](local-market-data.md) · [Reproduce the study](#reproduction)
 
+The [follow-up comparison](history-research-evaluation.md) includes the merged indexed reader, catalog and clock verification, and DuckDB queries that return only matching intervals or ranked configurations. The timings below measure the earlier layouts and conversion of complete rows.
+
 ## What to build first
 
 **Decision.** The [local market data library](local-market-data.md#storage-decision) will use C# and standard .NET file I/O to read and write indexed binary files for candles and trade ticks. SQLite will hold the catalog. Keep the original Databento recordings untouched.
