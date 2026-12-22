@@ -1,0 +1,167 @@
+<mxfile host="Electron">
+  <diagram id="tautick-platform" name="Architecture">
+    <mxGraphModel dx="1903" dy="1528" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1900" pageHeight="1220" background="#ffffff" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=38;fontColor=#182331;fontStyle=1;" value="TauTick platform architecture" vertex="1">
+          <mxGeometry height="52" width="1250" x="40" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=20;fontColor=#465666;fontStyle=0;" value="Native Windows and Linux targets · snapshot 2026-12-08" vertex="1">
+          <mxGeometry height="28" width="1250" x="42" y="82" as="geometry" />
+        </mxCell>
+        <mxCell id="project-heading" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=28;fontColor=#182331;fontStyle=1;" value="Production project dependencies" vertex="1">
+          <mxGeometry height="38" width="680" x="42" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="key" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=19;fontColor=#465666;fontStyle=0;" value="&lt;div style=&quot;line-height:1.5&quot;&gt;Black arrows show direct project references.&lt;br&gt;Both native hosts have the four references shown.&lt;br&gt;&lt;font color=&quot;#B34B09&quot;&gt;Orange marks local Databento input.&lt;/font&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="86" width="647" x="43" y="202" as="geometry" />
+        </mxCell>
+        <mxCell id="files" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#E8590C;fillColor=#FFF4E6;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Databento files&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Minute CSV&lt;br&gt;Daily MBO .dbn.zst&lt;/div&gt;" vertex="1">
+          <mxGeometry height="112" width="290" x="760" y="148" as="geometry" />
+        </mxCell>
+        <mxCell id="runtime" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#788592;fillColor=#FFFFFF;" value="" vertex="1">
+          <mxGeometry height="848" width="1050" x="40" y="332" as="geometry" />
+        </mxCell>
+        <mxCell id="runtime-title" parent="runtime" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=22;fontColor=#364554;fontStyle=1;" value=".NET 10 RUNTIME" vertex="1">
+          <mxGeometry height="33" width="550" x="28" y="17" as="geometry" />
+        </mxCell>
+        <mxCell id="avalonia" parent="runtime" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#B197FC;fillColor=#FAF8FF;" value="" vertex="1">
+          <mxGeometry height="380" width="600" x="70" y="68" as="geometry" />
+        </mxCell>
+        <mxCell id="avalonia-title" parent="avalonia" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=18;fontColor=#6741D9;fontStyle=1;" value="AVALONIA 12.1.5 + SKIA" vertex="1">
+          <mxGeometry height="30" width="520" x="25" y="14" as="geometry" />
+        </mxCell>
+        <mxCell id="hosts" parent="avalonia" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Native hosts&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;TauTick.Desktop&lt;br&gt;TauTick.ReplayInspector&lt;/div&gt;" vertex="1">
+          <mxGeometry height="114" width="494" x="53" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="ui" parent="avalonia" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;TauTick.UI&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Controls + theme&lt;/div&gt;" vertex="1">
+          <mxGeometry height="98" width="210" x="30" y="250" as="geometry" />
+        </mxCell>
+        <mxCell id="chart" parent="avalonia" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;TauTick.Charting&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Candles + footprints&lt;/div&gt;" vertex="1">
+          <mxGeometry height="98" width="270" x="300" y="250" as="geometry" />
+        </mxCell>
+        <mxCell id="hosts-to-ui" edge="1" parent="avalonia" source="hosts" style="exitX=0.1659919028340081;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="ui" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hosts-to-chart" edge="1" parent="avalonia" source="hosts" style="exitX=0.7732793522267206;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="chart" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adapters" parent="runtime" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#74C0FC;fillColor=#F5FBFF;" value="" vertex="1">
+          <mxGeometry height="224" width="332" x="698" y="68" as="geometry" />
+        </mxCell>
+        <mxCell id="adapter" parent="adapters" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=19;" value="&lt;b&gt;TauTick.Adapters.Databento&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Decode + recorded-day cache&lt;/div&gt;" vertex="1">
+          <mxGeometry height="114" width="302" x="16" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="adapters-title" parent="adapters" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=16;fontColor=#1971C2;fontStyle=1;" value="SOURCE&lt;br&gt;ADAPTERS" vertex="1">
+          <mxGeometry height="42" width="134" x="22" y="11" as="geometry" />
+        </mxCell>
+        <mxCell id="domain" parent="runtime" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#86D99A;fillColor=#F4FBF5;" value="" vertex="1">
+          <mxGeometry height="226" width="600" x="70" y="543" as="geometry" />
+        </mxCell>
+        <mxCell id="studies" parent="domain" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;TauTick.Studies&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Bar-based VWAP&lt;/div&gt;" vertex="1">
+          <mxGeometry height="122" width="218" x="26" y="37" as="geometry" />
+        </mxCell>
+        <mxCell id="market" parent="domain" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#2F9E44;fillColor=#EBFBEE;strokeWidth=2;fontSize=20;" value="&lt;b&gt;TauTick.MarketData&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Book, trades + bars&lt;br&gt;Price-level volume&lt;/div&gt;" vertex="1">
+          <mxGeometry height="122" width="268" x="306" y="37" as="geometry" />
+        </mxCell>
+        <mxCell id="domain-title" parent="domain" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=18;fontColor=#257A37;fontStyle=1;" value="DOMAIN + CALCULATIONS" vertex="1">
+          <mxGeometry height="34" width="410" x="26" y="175" as="geometry" />
+        </mxCell>
+        <mxCell id="studies-to-market" edge="1" parent="domain" source="studies" style="exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="market" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="cli" parent="runtime" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;TauTick.Replay&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Offline CLI&lt;/div&gt;" vertex="1">
+          <mxGeometry height="122" width="252" x="738" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="hosts-to-adapter" edge="1" parent="runtime" source="hosts" style="exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="adapter" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hosts-to-market" edge="1" parent="runtime" source="hosts" style="exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="market" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="34" y="187" />
+              <mxPoint x="34" y="808" />
+              <mxPoint x="510" y="808" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="chart-to-studies" edge="1" parent="runtime" source="chart" style="exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="studies" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="424" y="495" />
+              <mxPoint x="205" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="chart-to-market" edge="1" parent="runtime" source="chart" style="exitX=0.5185185185185185;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="market" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="adapter-to-market" edge="1" parent="runtime" source="adapter" style="exitX=0.2185430463576159;exitY=1;exitDx=0;exitDy=0;entryX=0.8134328358208955;entryY=0;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="market" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="780" y="495" />
+              <mxPoint x="594" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cli-to-market" edge="1" parent="runtime" source="cli" style="exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="market" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="cli-to-adapter" edge="1" parent="runtime" source="cli" style="exitX=0.75;exitY=0;exitDx=0;exitDy=0;entryX=0.7052980132450332;entryY=1;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#202832;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="adapter" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="files-to-adapter" edge="1" parent="1" source="files" style="exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;edgeStyle=none;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#E8590C;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;labelPlacement=auto;" target="adapter" value="imports local file">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="replay" parent="1" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#D6DEE6;fillColor=#F8FAFC;" value="" vertex="1">
+          <mxGeometry height="1048" width="740" x="1120" y="132" as="geometry" />
+        </mxCell>
+        <mxCell id="replay-title" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=28;fontColor=#182331;fontStyle=1;" value="Desktop recorded MBO replay" vertex="1">
+          <mxGeometry height="38" width="680" x="30" y="18" as="geometry" />
+        </mxCell>
+        <mxCell id="snapshot" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#E8590C;fillColor=#FFF4E6;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Verified MBO snapshot&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Revision and contract&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="94" as="geometry" />
+        </mxCell>
+        <mxCell id="decoder" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Databento adapter&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Decode MBO records&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="254" as="geometry" />
+        </mxCell>
+        <mxCell id="session" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#2F9E44;fillColor=#EBFBEE;strokeWidth=2;fontSize=20;" value="&lt;b&gt;MarketData session&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Book, trades, bars&lt;br&gt;and levels&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="414" as="geometry" />
+        </mxCell>
+        <mxCell id="worker" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Desktop replay worker&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Footprints, depth and VWAP&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="574" as="geometry" />
+        </mxCell>
+        <mxCell id="owner" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Desktop replay owner&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Shared clock and&lt;br&gt;event cursor&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="734" as="geometry" />
+        </mxCell>
+        <mxCell id="drawing" parent="replay" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#6741D9;fillColor=#F3F0FF;strokeWidth=2;fontSize=20;" value="&lt;b&gt;Charting&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Draw each chart’s&lt;br&gt;prepared data&lt;/div&gt;" vertex="1">
+          <mxGeometry height="116" width="294" x="30" y="894" as="geometry" />
+        </mxCell>
+        <mxCell id="snapshot-to-decoder" edge="1" parent="replay" source="snapshot" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="decoder" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="decoder-to-session" edge="1" parent="replay" source="decoder" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="session" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="session-to-worker" edge="1" parent="replay" source="session" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="worker" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="worker-to-owner" edge="1" parent="replay" source="worker" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="owner" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="owner-to-drawing" edge="1" parent="replay" source="owner" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="drawing" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="overview" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Desktop overview&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;Minute CSV rolls up to M5 candles. The MBO overview stays visible while the replay worker prepares.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="234" width="343" x="364" y="114" as="geometry" />
+        </mxCell>
+        <mxCell id="groups" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Replay groups&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;One verified recording, book, clock and cursor serve the group. Each chart keeps its own timeframe and viewport.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="234" width="343" x="364" y="434" as="geometry" />
+        </mxCell>
+        <mxCell id="others" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Other replay hosts&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;Replay Inspector browses recorded and synthetic days, and follows a simulated feed. The offline CLI reports depth at completed events.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="234" width="343" x="364" y="754" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

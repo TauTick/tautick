@@ -4,11 +4,18 @@ This reference owns production responsibilities, direct project dependencies and
 
 [![TauTick production project dependencies and Desktop recorded MBO replay](assets/architecture.png)](assets/architecture.png)
 
-The repository's [Excalidraw file](assets/architecture.excalidraw) is the editable
-source. The [PNG](assets/architecture.png) is its rendered companion. The diagram
-shows the production project graph and recorded replay flow as of 2026-12-08. The
-[Excalidraw working copy](https://app.excalidraw.com/s/UnTIZtN2ge/aOZqqdjwmI)
-can also be used for editing. Keep repository copies current when editing online.
+The diagram shows production project dependencies and recorded MBO replay as of
+2026-12-08. [Open the full-size PNG](assets/architecture.png) or edit the
+[Draw.io source](assets/architecture.drawio).
+
+<details>
+<summary>Compare with the original Excalidraw diagram</summary>
+
+[![Original Excalidraw diagram of TauTick dependencies and recorded MBO replay](assets/architecture_excalidraw.png)](assets/architecture_excalidraw.png)
+
+[Original Excalidraw source](assets/architecture.excalidraw) · [Full-size original PNG](assets/architecture_excalidraw.png)
+
+</details>
 
 ## Reading the diagram
 
@@ -89,14 +96,13 @@ for native validation and performance evidence.
    references also reachable transitively. Keep providers outside the runtime
    boundary and their adapters inside it. Orange arrows describe supported input.
    Trace the recorded replay flow through the host and the session before updating the blue arrows.
-2. Open [architecture.excalidraw](assets/architecture.excalidraw) in Excalidraw and
-   edit the native shapes and bound arrows. If using the online working copy,
-   start from the repository version when it is newer. Update the snapshot date
-   and this document's ownership notes when the architecture changes.
-3. Save the editable file back to `docs/assets/architecture.excalidraw`. Export the
-   full canvas as `docs/assets/architecture.png` with a light, opaque background
-   and enough resolution to read labels at full size. Export both after the same
-   edit; the PNG is not an independently maintained drawing.
+2. Open [architecture.drawio](assets/architecture.drawio) in Draw.io and edit
+   the shapes and connectors. Update the snapshot date and this document's
+   ownership notes when the architecture changes.
+3. Save the Draw.io file and export the full diagram to
+   `docs/assets/architecture.png` at 200% zoom with a white, opaque background
+   and a 40 px border. Keep the original Excalidraw source and PNG unchanged
+   for comparison.
 4. Inspect the exported image for legible labels and clear connectors.
    Check the image and source links here and the architecture link in the README.
    Commit the source, image and relevant documentation together. Documentation-only
