@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using static System.Buffers.Binary.BinaryPrimitives;
 using System.Security.Cryptography;
 using System.Text;
 using TauTick.MarketData;
@@ -16,9 +16,9 @@ internal readonly record struct Block(long Offset, int Bytes, int Count, ulong M
     {
         var entry = index.Slice(Size * position, Size);
         var bytes = entry.Span;
-        return new(BinaryPrimitives.ReadInt64LittleEndian(bytes), BinaryPrimitives.ReadInt32LittleEndian(bytes[8..]),
-            BinaryPrimitives.ReadInt32LittleEndian(bytes[12..]), BinaryPrimitives.ReadUInt64LittleEndian(bytes[16..]),
-            BinaryPrimitives.ReadUInt64LittleEndian(bytes[24..]), entry[32..]);
+        return new(ReadInt64LittleEndian(bytes), ReadInt32LittleEndian(bytes[8..]),
+            ReadInt32LittleEndian(bytes[12..]), ReadUInt64LittleEndian(bytes[16..]),
+            ReadUInt64LittleEndian(bytes[24..]), entry[32..]);
     }
 }
 
@@ -315,11 +315,11 @@ internal sealed class IndexedHistoryFile : IDisposable
     private int BlockCount => index.Length / Block.Size;
     private readonly Decompressor decoder;
     private readonly int rowSize;
-    private readonly string cacheKind;
+    private readonly bool isClock, scan;
     private int clockBlock = -1;
     private byte[] compressed = [];
     private byte[] decoded = [];
-    private BinaryReader? clockRows;
+    private BlockReader? clockRows;
 
     private readonly HistoryCache? cache;
     private readonly HistoryLease indexLease = new();
@@ -327,9 +327,10 @@ internal sealed class IndexedHistoryFile : IDisposable
     private readonly Version version;
     internal FileSnapshot Opened => version.File;
 
-    public IndexedHistoryFile(string path, FileKey key, byte[] expected, HistoryCache? cache = null, long generation = 0)
+    public IndexedHistoryFile(string path, FileKey key, byte[] expected, HistoryCache? cache = null, long generation = 0, bool scan = false)
     {
-        cacheKind = key.Series == "clock" ? "clock" : "block";
+        this.scan = scan;
+        isClock = key.Series == "clock";
         rowSize = key.Series switch { "clock" => 46, "trades" => 73, "m1" => 80, _ => throw new ArgumentException() };
         // Disable read-ahead so a seek cannot pull in a neighboring execution block.
         try
@@ -390,7 +391,7 @@ internal sealed class IndexedHistoryFile : IDisposable
             throw new HistoryCacheException("Truncated header.");
         file.Position = file.Length - 4;
         ReadExactly(file, footer);
-        int count = BinaryPrimitives.ReadInt32LittleEndian(footer);
+        int count = ReadInt32LittleEndian(footer);
         if (count is < 0 or > HistoryWriter.MaximumBlocks || file.Length < header.Length + Block.Size * count + 4)
             throw new HistoryCacheException("Invalid block count.");
         long indexStart = file.Length - Block.Size * count - 4;
@@ -430,25 +431,24 @@ internal sealed class IndexedHistoryFile : IDisposable
         return true;
     }
 
-    private sealed class BlockReader(byte[] bytes, int length, HistoryLease? lease)
-        : BinaryReader(new MemoryStream(bytes, 0, length, writable: false))
+    private sealed class BlockReader(byte[] bytes, int rowSize, HistoryLease? lease) : IDisposable
     {
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) lease?.Dispose();
-            base.Dispose(disposing);
-        }
+        public ReadOnlySpan<byte> Row(int index) => bytes.AsSpan(index * rowSize, rowSize);
+        public void Dispose() => lease?.Dispose();
     }
 
-    private BinaryReader Read(Block block)
+    private BlockReader Read(Block block)
     {
         int length = block.Count * rowSize;
         if (cache == null)
-            return new BlockReader(Decode(block, length), length, null);
+        {
+            if (decoded.Length < length) decoded = new byte[length];
+            Decode(block, decoded.AsSpan(0, length));
+            return new BlockReader(decoded, rowSize, null);
+        }
         var lease = new HistoryLease();
-        var data = cache.Acquire((version, block.Offset), () => Decode(block, length), b => b.Length,
-            lease, cacheKind);
-        return new BlockReader(data, length, lease);
+        var data = cache.AcquireBlock((version, block.Offset), length, bytes => Decode(block, bytes), lease, isClock, scan);
+        return new BlockReader(data, rowSize, lease);
     }
 
     public void CheckBlockHashes(CancellationToken cancellation)
@@ -474,12 +474,9 @@ internal sealed class IndexedHistoryFile : IDisposable
         return bytes;
     }
 
-    private byte[] Decode(Block block, int length)
+    private void Decode(Block block, Span<byte> raw)
     {
         var bytes = ReadCompressed(block);
-        if (cache != null || decoded.Length < length)
-            decoded = new byte[length];
-        var raw = decoded.AsSpan(0, length);
         try
         {
             if (decoder.Unwrap(bytes, raw) != raw.Length)
@@ -489,9 +486,6 @@ internal sealed class IndexedHistoryFile : IDisposable
         {
             throw new HistoryCacheException($"Invalid compressed block at offset {block.Offset}.", ex);
         }
-        var result = decoded;
-        if (cache != null) decoded = [];
-        return result;
     }
 
     public bool HasRows => BlockCount != 0;
@@ -527,17 +521,16 @@ internal sealed class IndexedHistoryFile : IDisposable
         while (end - first > 1)
         {
             int mid = (first + end) / 2;
-            input.BaseStream.Position = mid * rowSize;
-            if (input.ReadInt64() <= limit)
+            if (ReadInt64LittleEndian(input.Row(mid)) <= limit)
                 first = mid;
             else
                 end = mid;
         }
-        input.BaseStream.Position = first * rowSize;
-        return new(Position(input), input.ReadUInt64(), input.ReadUInt64());
+        var row = input.Row(first);
+        return new(Position(row), ReadUInt64LittleEndian(row[30..]), ReadUInt64LittleEndian(row[38..]));
     }
 
-    public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode,
+    public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<ReadOnlySpan<byte>, T> decode,
         Action<int> progress, CancellationToken cancellation, MinuteIndex? minutes = null)
     {
         int read = 0;
@@ -553,32 +546,27 @@ internal sealed class IndexedHistoryFile : IDisposable
             using var input = Read(block);
             progress(++read);
             for (int i = 0; i < block.Count; i++)
-                yield return decode(input);
+                yield return decode(input.Row(i));
         }
     }
 
-    public static CandleVersion Minute(BinaryReader input) => new(input.ReadUInt64(), input.ReadInt64(),
-        input.ReadUInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(), input.ReadInt64(),
-        input.ReadUInt64(), input.ReadUInt64());
+    public static CandleVersion Minute(ReadOnlySpan<byte> row) => new(ReadUInt64LittleEndian(row),
+        ReadInt64LittleEndian(row[8..]), ReadUInt64LittleEndian(row[16..]), ReadInt64LittleEndian(row[24..]),
+        ReadInt64LittleEndian(row[32..]), ReadInt64LittleEndian(row[40..]), ReadInt64LittleEndian(row[48..]),
+        ReadInt64LittleEndian(row[56..]), ReadUInt64LittleEndian(row[64..]), ReadUInt64LittleEndian(row[72..]));
 
-    private static (ReplayPosition Position, ReplayPosition Visible, long Price, uint Quantity, OrderSide Side)
-        Execution(BinaryReader input) =>
-        (Position(input), Position(input), input.ReadInt64(), input.ReadUInt32(), (OrderSide)input.ReadByte());
+    // HistoryWriter.Trade writes two 30-byte positions (print and publication)
+    // followed by price, quantity and side. Candle scans need just four fields.
+    public static PublishedTrade Trade(ReadOnlySpan<byte> row, uint instrument) =>
+        new(new(instrument, Position(row), ReadInt64LittleEndian(row[60..]), ReadUInt32LittleEndian(row[68..]),
+            (OrderSide)row[72]), Position(row[30..]));
 
-    public static PublishedTrade Trade(BinaryReader input, uint instrument)
-    {
-        var row = Execution(input);
-        return new(new(instrument, row.Position, row.Price, row.Quantity, row.Side), row.Visible);
-    }
+    public static CandlePrint Print(ReadOnlySpan<byte> row) => new(ReadUInt64LittleEndian(row[8..]),
+        ReadInt64LittleEndian(row[30..]), ReadInt64LittleEndian(row[60..]), ReadUInt32LittleEndian(row[68..]));
 
-    public static CandlePrint Print(BinaryReader input)
-    {
-        var row = Execution(input);
-        return new(row.Position.EventNanoseconds, row.Visible.Record, row.Price, row.Quantity);
-    }
-
-    private static ReplayPosition Position(BinaryReader input) => new(input.ReadInt64(), input.ReadUInt64(),
-        input.ReadUInt64(), input.ReadUInt32(), input.ReadBoolean(), input.ReadBoolean());
+    private static ReplayPosition Position(ReadOnlySpan<byte> row) => new(ReadInt64LittleEndian(row),
+        ReadUInt64LittleEndian(row[8..]), ReadUInt64LittleEndian(row[16..]), ReadUInt32LittleEndian(row[24..]),
+        row[28] != 0, row[29] != 0);
 
     public void Dispose()
     {

@@ -32,21 +32,26 @@ if (scenario is "shared-day" or "shared-month")
     });
     // The same study client builds against the baseline, before MemoryUsage existed.
     var usage = typeof(LocalMarketData).GetProperty("MemoryUsage");
+    var active = usage?.PropertyType.GetProperty("ActiveBytes");
     var full = month with { EndUtc = scenario == "shared-day" ? day.AddDays(1) : day.AddDays(30) };
     for (int run = 0; run <= warm + 1; run++)
     {
         opens = 0;
         var before = usage?.GetValue(reader);
+        long allocated = GC.GetTotalAllocatedBytes(true);
         long start = Stopwatch.GetTimestamp();
         async Task<object> Scan(HistoryRequest range)
         {
             double? first = null;
             int count = 0;
             long volume = 0;
+            long sampledActive = 0;
             HistorySource? last = null;
             await foreach (var batch in reader.StreamBarsAsync(range, seconds))
             {
                 first ??= Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                if (active != null)
+                    sampledActive = Math.Max(sampledActive, (long)active.GetValue(usage!.GetValue(reader))!);
                 last = batch.Source;
                 foreach (var bar in batch.Rows) volume += bar.Volume ?? 0;
                 count += batch.Rows.Count;
@@ -55,16 +60,20 @@ if (scenario is "shared-day" or "shared-month")
                 !last.CacheHit || last.OriginalBytesRead != 0 || last.Cursor.SelectionRevision != cursor!.SelectionRevision
                 || last.Cursor.Record != cursor.Record)
                 throw new InvalidDataException("Unexpected prepared selection.");
-            return new { first, total = Stopwatch.GetElapsedTime(start).TotalMilliseconds, count, volume,
+            return new { first, total = Stopwatch.GetElapsedTime(start).TotalMilliseconds, count, volume, sampledActive,
                 last.OriginalBytesRead, seriesBlocks = last.Segments.Sum(s => s.BlocksRead) };
         }
         var scans = new List<Task<object>> { Scan(full) };
         if (run > warm) scans.Add(Scan(full with { StartUtc = day.AddHours(1) }));
         var results = await Task.WhenAll(scans);
         using var process = Process.GetCurrentProcess();
+        var after = usage?.GetValue(reader);
+        if (active?.GetValue(after) is long remaining && remaining != 0)
+            throw new InvalidDataException("Active cache entries remain after enumeration.");
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            scenario, run, results, opens, before, after = usage?.GetValue(reader), peak = process.PeakWorkingSet64
+            scenario, run, results, opens, before, after, peak = process.PeakWorkingSet64,
+            allocated = GC.GetTotalAllocatedBytes(true) - allocated
         }));
     }
     return;

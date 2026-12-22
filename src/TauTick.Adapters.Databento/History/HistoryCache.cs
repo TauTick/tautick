@@ -23,6 +23,8 @@ internal sealed class HistoryCache
 
     private readonly Lock gate = new();
     private readonly Dictionary<object, Item> items = [];
+    private readonly LinkedList<object> unusedScan = [];
+    private long scanBytes;
     private readonly LinkedList<object> unusedBlocks = [];
     private readonly LinkedList<object> unusedMetadata = [];
     private readonly Dictionary<object, object> work = [];
@@ -51,26 +53,36 @@ internal sealed class HistoryCache
 
     public void ReleaseUnused() { lock (gate) Trim(0); }
 
-    private void Trim(long target)
+    // Transfer an evicted payload directly to its next fill. Only zero-user
+    // entries are linked here. No pool retains memory outside the cache budget.
+    private byte[]? Trim(long target, int reuseLength = 0)
     {
-        while (resident > target && (unusedBlocks.First ?? unusedMetadata.First) is { } oldest)
+        byte[]? buffer = null;
+        // Long scans should not replace a day's hot blocks with a trailing
+        // fraction of a month. Keep a rolling quarter of the target for them.
+        while (resident > target || scanBytes > budget / 4)
         {
-            resident -= items[oldest.Value].Size;
-            items.Remove(oldest.Value);
+            var oldest = unusedScan.First ?? (resident > target ? unusedBlocks.First ?? unusedMetadata.First : null);
+            if (oldest == null) break;
+            items.Remove(oldest.Value, out var item);
+            resident -= item!.Size;
+            if (item.Unused == unusedScan) scanBytes -= item.Size;
             oldest.List!.RemoveFirst();
+            if (reuseLength > 0 && buffer == null && item.Value is Lazy<byte[]> block && block.Value.Length == reuseLength)
+                buffer = block.Value;
         }
+        return buffer;
     }
 
-    private sealed class Item(object value, long size)
+    private sealed class Item(object value, long size, LinkedList<object> unused)
     {
         public object Value => value;
         public long Size => size;
+        public LinkedList<object> Unused = unused;
         public int Users;
         public LinkedListNode<object>? Node;
     }
 
-    // Only one bounded read or metadata decode per key. A lease holds immutable bytes
-    // through the last consumer, even when the working set exceeds the reuse budget.
     public T Acquire<T>(object key, Func<T> read, Func<T, long> bytes, HistoryLease lease,
         string kind) where T : notnull
     {
@@ -79,38 +91,90 @@ internal sealed class HistoryCache
             if (!items.TryGetValue(key, out var item))
             {
                 var value = read();
-                item = new(value, bytes(value) + 128);
+                item = new(value, bytes(value) + 128, unusedMetadata);
                 items.Add(key, item);
                 resident += item.Size;
-                switch (kind)
-                {
-                    case "index": indexes++; break;
-                    case "block" or "clock": blocks++; break;
-                    default: catalog++; break;
-                }
+                if (kind == "index") indexes++;
+                else catalog++;
             }
-            if (item.Users++ == 0)
-            {
-                active += item.Size;
-                if (item.Node is { List: { } list }) list.Remove(item.Node);
-            }
-            lease.OnRelease(() =>
-            {
-                lock (gate)
-                {
-                    if (--item.Users == 0)
-                    {
-                        active -= item.Size;
-                        // Keep small routing indexes and clock seeks ahead of a
-                        // long sequential scan's least recently used payloads.
-                        var unused = kind == "block" ? unusedBlocks : unusedMetadata;
-                        item.Node = unused.AddLast(key);
-                        Trim(budget);
-                    }
-                }
-            });
+            Hold(item);
+            lease.OnRelease(() => Release(key, item));
             Trim(budget);
             return (T)item.Value;
+        }
+    }
+
+    // Reserve the entire decoded size before starting I/O. Concurrent readers
+    // of this key join one fill, while unrelated reads and releases can proceed.
+    public byte[] AcquireBlock(object key, int length, Action<byte[]> decode, HistoryLease lease, bool clock, bool scan)
+    {
+        Item item;
+        lock (gate)
+        {
+            if (!items.TryGetValue(key, out item!))
+            {
+                long size = length + 128L;
+                var unused = clock ? unusedMetadata : scan ? unusedScan : unusedBlocks;
+                if (unused == unusedScan) scanBytes += size;
+                var buffer = Trim(budget - size, length);
+                var fill = new Lazy<byte[]>(() =>
+                {
+                    var bytes = buffer ?? new byte[length];
+                    decode(bytes);
+                    lock (gate) blocks++;
+                    return bytes;
+                });
+                item = new(fill, size, unused);
+                items.Add(key, item);
+                resident += size;
+            }
+            else if (!scan && item.Unused == unusedScan)
+            {
+                // A short query has independently reused this block.
+                scanBytes -= item.Size;
+                item.Unused = unusedBlocks;
+            }
+            Hold(item);
+        }
+
+        byte[] data;
+        try { data = ((Lazy<byte[]>)item.Value).Value; }
+        catch
+        {
+            // Every waiter observes the failed fill. Only the first removes its
+            // charge, and a late waiter must never remove a successful retry.
+            lock (gate)
+            {
+                if (items.GetValueOrDefault(key) == item)
+                {
+                    items.Remove(key);
+                    active -= item.Size;
+                    resident -= item.Size;
+                    if (item.Unused == unusedScan) scanBytes -= item.Size;
+                }
+            }
+            throw;
+        }
+        lease.OnRelease(() => Release(key, item));
+        return data;
+    }
+
+    private void Hold(Item item)
+    {
+        if (item.Users++ != 0) return;
+        active += item.Size;
+        if (item.Node is { List: { } list }) list.Remove(item.Node);
+    }
+
+    private void Release(object key, Item item)
+    {
+        lock (gate)
+        {
+            if (--item.Users != 0) return;
+            active -= item.Size;
+            item.Node ??= new(key);
+            item.Unused.AddLast(item.Node);
+            Trim(budget);
         }
     }
 

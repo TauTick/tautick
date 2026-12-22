@@ -1,6 +1,8 @@
 # Shared history validation on Linux
 
-On 21–22 December 2026 the headless [history reader](local-history.md#share-reads-and-keep-a-range-offline) reused all day indexes and blocks on the second read. Two overlapping month readers fetched the execution blocks once between them, but the pair finished **slower** than the baseline and used more memory. The entire decoded month exceeded the automatic 256 MiB cache target. A second sequential month scan reused the metadata, indexes and clock seeks, then reread every execution block.
+The [repeated scan comparison](#repeated-scan-comparison) covers the revised cache. The earlier measurements below document the original regression, preparation costs and validation work.
+
+On 21–22 December 2026 the first shared version of the headless [history reader](local-history.md#share-reads-and-keep-a-range-offline) reused all day indexes and blocks on the second read. Two overlapping month readers fetched the execution blocks once between them, but the pair finished **slower** than the baseline and used more memory. The entire decoded month exceeded the automatic 256 MiB cache target. A second sequential month scan reused the metadata, indexes and clock seeks, then reread every execution block.
 
 ## Inputs and measurement
 
@@ -12,7 +14,7 @@ The prepared clock and trade files matched byte for byte across builds. The day 
 
 Ubuntu 24.04.5 x64 VM, six virtual CPUs, 11.7 GiB RAM, .NET SDK 10.0.116, runtime 10.0.16, Release. One observation per case, no OS cache flush. The baseline month preparation overlapped an earlier shared build’s preparation. Tests and builds shared the VM during the shared build’s day preparation and the beginning of month preparation. These timings describe the runs and cannot establish a stable speedup. Windows and physical-drive behavior remain unverified.
 
-## Results
+## Initial results
 
 All queries stream 15-second candles in 1,024-row batches. First and total are elapsed milliseconds from before the query through first batch and full enumeration. Paired rows show the full and shifted request from one common start. Peak is the process high-water working set in MiB through completion, including both readers in paired runs. The cache's own accounting excludes temporary allocations, private buffers, caller results and runtime memory.
 
@@ -61,6 +63,50 @@ A separate recovery check used the baseline CLI with the bundled synthetic ESZ20
 Two additional Release runs used a disposable instrumented build and the prepared month. In each process the study client ran one restart, one warm scan and the overlapping pair. For execution blocks, the probes used `Stopwatch.GetTimestamp()` immediately before and inside the locks in [HistoryCache.Acquire and its release callback](../src/TauTick.Adapters.Databento/History/HistoryCache.cs), and around the block read inside the lock. Counters reset between scenarios. Both pairs reproduced the row counts and volumes above with 62,865 block requests and 31,437 reads.
 
 The pairs finished in 13.10 and 12.76 seconds. Across both readers, entering the lock to acquire blocks took 49 and 58 ms in total. Entering it to **release** blocks took 5.93 and 5.74 seconds, compared with 13 and 12 ms for the single warm scans. Block reads and decompression held the lock for 6.71 and 6.72 seconds in the paired runs. These are aggregate durations that include scheduling delays and can overlap across threads. They identify contention during release but cannot establish how much elapsed time a different locking strategy would save.
+
+## Repeated scan comparison
+
+On 22 December 2026 we repeated the cached reads on the same Linux VM, SDK and runtime, with the ESZ6 input revisions and volumes above. **Before** is the shared TAU-48 reader immediately before the cache and cursor changes, including change-time verification (Git tree `9f4f1729ab2cfc099b2b6241ca93fbfa69786d3d` with the updated study client). **After** uses per-block fills, a bounded retention policy for scans longer than a day, direct reuse of idle buffers and little-endian reads from the checked row spans. The 15-second projection reads the print's exchange time, publication record, price and quantity. Both builds use the same file format and automatic 256 MiB budget.
+
+We ran three pairs in order before/after, after/before, before/after. Each build started a fresh Release process for the day, then a fresh process for the month. Each process streamed the full range once after restart, repeated it once warm, then ran the full and one-hour-shifted reads together. The consumer discarded each completed batch after counting rows and volume. These runs used the same prepared catalogs after one-time migration, with no OS page cache flush. They measure neither cold preparation nor physical drive performance.
+
+The following values give the median and minimum–maximum over the three processes. Times are milliseconds. For overlap the first column of timings measures when **both** readers had delivered a batch, and completion measures when both finished. Peak is the process high-water mark through that step, including earlier steps. Allocated is cumulative managed allocation during that step, which can exceed peak live memory.
+
+| Range | Build | Read | First ms | Complete ms | Peak MiB | Allocated MiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Day | Before | restart | 1324 (1301–1460) | 1343 (1323–1478) | 107.8 (107.6–107.9) | 45.2 |
+| Day | Before | warm | 156 (154–158) | 159 (157–161) | 113.7 (113.7–113.9) | 6.3 |
+| Day | Before | overlap | 169 (161–183) | 173 (166–187) | 123.9 (123.7–123.9) | 13.2 |
+| Day | After | restart | 1253 (1216–1296) | 1273 (1234–1318) | 107.9 (107.9–108.0) | 45.3 |
+| Day | After | warm | 90 (88–102) | 95 (91–105) | 113.6 (113.6–113.9) | 6.2 |
+| Day | After | overlap | 90 (87–105) | 100 (95–114) | 121.6 (121.3–121.7) | 13.0 (12.9–13.0) |
+| Month | Before | restart | 1802 (1781–1854) | 14732 (14516–15955) | 519.2 (516.6–520.6) | 1320.6 |
+| Month | Before | warm | 413 (409–469) | 12753 (11528–12980) | 520.1 (519.6–527.9) | 1285.4 (1284.8–1285.5) |
+| Month | Before | overlap | 498 (467–527) | 13244 (12976–13664) | 547.1 (533.4–550.9) | 1445.7 (1445.6–1446.3) |
+| Month | After | restart | 1605 (1522–1740) | 10026 (9648–10713) | 212.0 (211.9–212.3) | 266.8 (266.8–267.4) |
+| Month | After | warm | 295 (282–362) | 8542 (8196–8740) | 220.9 (220.4–224.0) | 167.5 |
+| Month | After | overlap | 342 (296–349) | 9814 (9671–9884) | 234.4 (232.1–237.0) | 325.1 (325.1–325.4) |
+
+Individual overlap timings use the same common start.
+
+| Range | Build | Full first / complete ms | Shifted first / complete ms |
+| --- | --- | ---: | ---: |
+| Day | Before | 169 (140–183) / 173 (144–187) | 143 (142–161) / 148 (146–166) |
+| Day | After | 90 (74–105) / 99 (78–114) | 87 (83–90) / 95 (87–100) |
+| Month | Before | 496 (467–527) / 13234 (12976–13662) | 498 (448–526) / 13244 (12976–13664) |
+| Month | After | 337 (296–349) / 9809 (9671–9877) | 342 (291–348) / 9814 (9671–9884) |
+
+The revised pair finished about **26% sooner** at the median with **57% less peak memory**. All three runs of the revised pair finished inside 10 seconds, with a lower peak than any of the three earlier runs. Day reads stayed responsive. Day restart memory barely changed and ranges overlap. The original, non-sharing reader in the initial comparison used 152 MiB for the month pair, still below this shared reader. That earlier run used different code and is not one of these paired measurements.
+
+Both readers returned the counts and volumes above with zero original bytes for every timed read. For the day, restart, warm and overlap opened 2, 2 and 4 files and filled 2/1,017, 0/0 and 0/0 indexes/blocks. For the month they opened 52, 52 and 104 files and filled 52/31,463, 0/31,437 and 0/31,437. The pair shared all 31,437 execution block fills in each run. Widely separated readers can still miss a block after eviction. The prepared files including SQLite occupied 180,656,117 and 6,414,848,066 bytes.
+
+At batch boundaries the maximum sampled active charge was 0.79 MiB for one day reader and up to 0.89 MiB for the day pair. It was 17.37 MiB and up to 17.55 MiB for the month. These samples can miss brief peaks. After each enumeration active bytes returned to zero. Retained day data was 37.4 MiB on both builds. Retained month data fell from 256.0 to 92.2 MiB. Process peaks also include projection, decoder, runtime and other memory outside this accounting.
+
+A separate CLI pass compared full and shifted requests on both builds with the exported cursors. Every compact, key-sorted JSON candle row matched, including coverage, corrections and contributor indexes. SHA-256 over the LF-separated month rows was `70ee7d16c4ed535fb44766fe41319f8d1443be4e4a7410bb7c5df3934368d5fc` for the full range and `0d46898a1f63f2fa62bd9be14ff838add19f0f8f989c33c85ec44237fde30523` for the shifted range. These checks cover projected candles. Individual private executions were outside the comparison.
+
+The [cache tests](../tests/TauTick.Adapters.Databento.Tests/HistoryCacheTests.cs) hold a fill open while reading another block, lower the budget, keep active bytes safe across eviction, promote a short read, recycle an idle buffer and retry a failed fill. The [research capture tests](../tests/TauTick.Adapters.Databento.Tests/ResearchReferenceTests.cs) move the last of three registrations before the middle one. The CLI identifies the changed recording by its original segment, revision and path, without creating or changing an observation.
+
+To repeat, use the same version of the study client on both builds. Prepare the two catalogs once with the commands below, then run only the `DOTNET_TieredCompilation=0` study command for each period and build in the order above. Pass `1` as the final positional argument for one warm repeat. Subtract cumulative index and block counters across each step. For row comparisons, repeat the CLI reads at 00:00 and 01:00 UTC on 28 October and use `jq -cS '.rows[]?'` without dropping contributor indexes.
 
 ## Reproduce
 

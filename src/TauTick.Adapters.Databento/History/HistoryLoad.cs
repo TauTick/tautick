@@ -184,7 +184,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         }));
     }
 
-    private IEnumerable<T> Rows<T>(ulong from, ulong to, Func<BinaryReader, T> decode)
+    private IEnumerable<T> Rows<T>(ulong from, ulong to, Func<ReadOnlySpan<byte>, T> decode)
     {
         var entry = catalog.RequireEntry(dataKey);
         IEnumerable<T> Read(Entry current)
@@ -228,7 +228,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             throw new HistoryCacheException("Entry failed validation.");
         Report($"open-{key.Series}", 0);
         var file = new IndexedHistoryFile(Path.Combine(root, key.Name), key, entry.Digest,
-            request.CheckIntegrity ? null : catalog.Cache, entry.Generation);
+            request.CheckIntegrity ? null : catalog.Cache, entry.Generation, scan: request.EndUtc - request.StartUtc > TimeSpan.FromDays(1));
         try
         {
             if (request.CheckIntegrity && !validated.Contains(key))
