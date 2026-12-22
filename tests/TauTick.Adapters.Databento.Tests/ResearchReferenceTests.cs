@@ -383,7 +383,7 @@ public sealed class ResearchReferenceTests : IDisposable
         var reader = new LocalMarketData(Cache, progress =>
         {
             if (progress.Stage != stage || ++seen != (stage == "decode" || duringSecondCopy ? 2 : 1)) return;
-            File.Move(alternate, path, overwrite: true);
+            HistoryTestFiles.ReplaceWhileReaderPaused(alternate, path);
         });
         if (withCopy)
         {
@@ -536,7 +536,7 @@ public sealed class ResearchReferenceTests : IDisposable
         var reader = new LocalMarketData(Cache, progress =>
         {
             if (progress.Stage == stage && File.Exists(path + ".new"))
-                File.Move(path + ".new", path, overwrite: true);
+                HistoryTestFiles.ReplaceWhileReaderPaused(path + ".new", path);
         });
         var inspected = query with { AsOf = old.Source.Cursor, CheckIntegrity = true };
         string revision = stage == "read-trades"
@@ -620,7 +620,7 @@ public sealed class ResearchReferenceTests : IDisposable
             string replacement = path + ".replacement";
             File.WriteAllBytes(replacement, Recording(price));
             File.SetLastWriteTimeUtc(replacement, stamp);
-            File.Move(replacement, path, overwrite: true);
+            HistoryTestFiles.ReplaceWhileReaderPaused(replacement, path);
             // An invalidated registration must not join a hash of the old open file.
             if (rejectReplacement)
                 await Assert.ThrowsAsync<InvalidDataException>(() => library.ReopenResearchAsync(reference, [path], Token));
@@ -1012,10 +1012,13 @@ public sealed class ResearchReferenceTests : IDisposable
         Directory.Delete(Cache, true);
         var reopened = await Cli("reopen", Store, "one", Cache, moved);
         Assert.True(reopened.Code == 0, reopened.Log);
-        string Normalize(string text) => text.Replace(Inputs, "INPUT").Replace(moved, "INPUT").Replace("first-renamed.dbn.zst", "z.dbn.zst");
+        static string JsonPath(string folder, string name) => JsonSerializer.Serialize(Path.Combine(folder, name));
         var beforeRows = original.Output.Split('\n')[..^2];
-        var afterRows = reopened.Output.Split('\n')[..^2];
-        Assert.Equal(Normalize(string.Join('\n', beforeRows)), Normalize(string.Join('\n', afterRows)));
+        var afterRows = reopened.Output
+            .Replace(JsonPath(moved, "first-renamed.dbn.zst"), JsonPath(Inputs, "z.dbn.zst"))
+            .Replace(JsonPath(moved, "a.dbn.zst"), JsonPath(Inputs, "a.dbn.zst"))
+            .Split('\n')[..^2];
+        Assert.Equal(beforeRows, afterRows);
         Directory.Delete(moved, true); Directory.Delete(Cache, true);
         Assert.Equal(saved.Output, (await Cli("inspect", Store, "one")).Output);
     }

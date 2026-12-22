@@ -872,14 +872,7 @@ public sealed class MultiDayHistoryTests : IDisposable
         {
             string target = Path.Combine(targets, Path.GetFileName(path));
             File.Move(path, target);
-            try
-            {
-                File.CreateSymbolicLink(path, target);
-            }
-            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
-            {
-                Assert.Skip("Windows has not granted symbolic link creation.");
-            }
+            HistoryTestFiles.CreateSymbolicLink(path, target);
         }
         foreach (var path in Directory.GetFiles(inputs))
             Link(path);
@@ -906,7 +899,7 @@ public sealed class MultiDayHistoryTests : IDisposable
         var reopened = new LocalMarketData(cache);
         await CheckOfflineSeries(reopened, bars, trades, conflict);
         string unknown = Path.Combine(inputs, "unknown.definition.dbn.zst");
-        File.CreateSymbolicLink(unknown, Path.Combine(targets, "unknown"));
+        HistoryTestFiles.CreateSymbolicLink(unknown, Path.Combine(targets, "unknown"));
         var unavailable = await Assert.ThrowsAsync<InvalidDataException>(() => reopened.GetBarsAsync(saved, M1, Token));
         Assert.Contains(unknown, unavailable.Message);
     }

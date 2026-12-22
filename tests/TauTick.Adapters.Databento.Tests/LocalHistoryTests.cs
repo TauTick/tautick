@@ -227,14 +227,7 @@ public sealed class LocalHistoryTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         var target = Path.Combine(root, "recording");
         File.WriteAllBytes(target, Recording());
-        try
-        {
-            File.CreateSymbolicLink(Original, target);
-        }
-        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
-        {
-            Assert.Skip("Windows has not granted symbolic link creation.");
-        }
+        HistoryTestFiles.CreateSymbolicLink(Original, target);
         var library = new LocalMarketData(Cache);
         library.RegisterFolder(root, token);
         var first = await library.GetBarsAsync(Request, M1, token);
