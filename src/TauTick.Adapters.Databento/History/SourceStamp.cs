@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 using Microsoft.Win32.SafeHandles;
 
 namespace TauTick.Adapters.Databento;
@@ -16,8 +17,19 @@ internal sealed record SourceStamp(long Length, long ModifiedTicks, string? Iden
 // live binding or publishing staging, never to reject a detached reader's bytes.
 internal readonly record struct FileChangeTime(long Value, uint Fraction);
 
-internal readonly record struct FileSnapshot(SourceStamp Stamp, FileChangeTime ChangeTime)
+// Keep the flat stamp fields used by earlier header and definition inventories.
+// A missing change time cannot match an online file. Only detached readers and
+// publication across a rename deliberately compare the narrower SourceStamp.
+internal readonly record struct FileSnapshot(long Length, long ModifiedTicks, string? Identity, FileChangeTime? ChangeTime)
 {
+    [JsonIgnore]
+    public SourceStamp Stamp => new(Length, ModifiedTicks, Identity);
+
+    // A symlink can change targets twice while one decoder keeps its
+    // original handle. The path alone cannot identify the decoded bytes.
+    public bool Matches(FileStream input, string path) =>
+        Read(input.SafeFileHandle) == this && Read(path) == this;
+
     public static FileSnapshot Read(string path)
     {
         using var handle = File.OpenHandle(path, share: FileShare.Read | FileShare.Delete);
@@ -39,7 +51,7 @@ internal readonly record struct FileSnapshot(SourceStamp Stamp, FileChangeTime C
             string identity = $"linux-{info.Major:X}-{info.Minor:X}-{info.Inode:X}";
             if ((info.Mask & birth) != 0) identity += $"-{info.Birth:X}-{info.BirthFraction:X}";
             long ticks = DateTimeOffset.FromUnixTimeSeconds(info.Modified).Ticks + info.ModifiedFraction / 100;
-            return new(new(info.Length, ticks, identity), new(info.Change, info.ChangeFraction));
+            return new(info.Length, ticks, identity, new(info.Change, info.ChangeFraction));
         }
         if (OperatingSystem.IsWindows())
         {
@@ -48,7 +60,7 @@ internal readonly record struct FileSnapshot(SourceStamp Stamp, FileChangeTime C
                 !GetBasic(handle, fileBasicInfo, out var basic, Marshal.SizeOf<WindowsBasic>()))
                 throw Failure();
             string identity = $"win-{id.Volume:X}-{id.High:X}-{id.Low:X}";
-            return new(new(RandomAccess.GetLength(handle), DateTime.FromFileTimeUtc(basic.Modified).Ticks, identity),
+            return new(RandomAccess.GetLength(handle), DateTime.FromFileTimeUtc(basic.Modified).Ticks, identity,
                 new(basic.Change, 0));
         }
         throw new PlatformNotSupportedException("History file identity requires Linux or Windows.");

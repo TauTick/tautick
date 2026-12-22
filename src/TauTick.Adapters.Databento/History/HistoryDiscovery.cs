@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using TauTick.MarketData;
 
@@ -45,19 +46,31 @@ internal sealed partial class HistoryCatalog
     // Even a matching digest cannot support metadata reuse if the second
     // read fails. Only invalidate observations up to this verification.
     public RecordingHeader ReadHashedHeader(string path, FileStream file, FileSnapshot opened,
-        long observation, bool requireLivePath)
+        long observation, CancellationToken cancellation, string? detachedRevision = null)
     {
         try
         {
             file.Position = 0;
-            var header = LocalMarketData.ReadHeader(path, file);
-            // An ordinary reader may finish the original after a rename.
-            // Exporting a research path requires a live match as well.
+            // Keep the exact compressed prefix used by the decoder in the hash.
+            // A rename can change ctime at any point, including during rewind.
+            using var digest = detachedRevision == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var input = new ObservedStream(file, _ => cancellation.ThrowIfCancellationRequested(), digest);
+            var header = LocalMarketData.ReadHeader(path, input);
+            var current = FileSnapshot.Read(file.SafeFileHandle);
             var live = FileSnapshot.Read(path);
-            if (SourceStamp.Read(file.SafeFileHandle) != opened.Stamp ||
-                (requireLivePath || live.Stamp.Identity == opened.Stamp.Identity) && live != opened)
-                throw new InvalidDataException($"Recording changed during verification: {path}");
-            return header;
+            if (live == opened && current == opened)
+                return header;
+
+            // Research requires a live path. Ordinary readers may finish a
+            // detached snapshot only if the prefix and remaining bytes together
+            // reproduce the original revision, even after an in-place rewrite.
+            if (digest != null && live.Identity != opened.Identity && current.Stamp == opened.Stamp)
+            {
+                input.CopyTo(Stream.Null);
+                if (Convert.ToHexString(digest.GetHashAndReset()) == detachedRevision)
+                    return header;
+            }
+            throw new InvalidDataException($"Recording changed during verification: {path}");
         }
         catch
         {
@@ -68,14 +81,14 @@ internal sealed partial class HistoryCatalog
 
     // Both an explicit rescan and a candidate refresh supersede the metadata
     // shortcut when the original can no longer supply a valid header.
-    public (RecordingHeader Header, SourceStamp Stamp, long Bytes) ScanHeader(string path, long observation)
+    public (RecordingHeader Header, FileSnapshot Stamp, long Bytes) ScanHeader(string path, long observation)
     {
         try
         {
             using var file = File.OpenRead(path);
-            var stamp = SourceStamp.Read(file.SafeFileHandle);
+            var stamp = FileSnapshot.Read(file.SafeFileHandle);
             var header = LocalMarketData.ReadHeader(path, file);
-            if (stamp != SourceStamp.Read(path))
+            if (!stamp.Matches(file, path))
                 throw new IOException($"Recording changed during registration: {path}");
             return (header, stamp, file.Position);
         }
@@ -84,6 +97,16 @@ internal sealed partial class HistoryCatalog
             RequireReverification(path, observation);
             throw;
         }
+    }
+
+    private static bool MatchesRegistration(FileSnapshot live, FileSnapshot? registered, Verification? verified)
+    {
+        if (registered == null) return false;
+        // A previous catalog can have change time on the verified digest alone.
+        // Its header belongs to the same revision. Header-only rows need a rescan.
+        if (verified == null) return registered == live;
+        return verified.Matches(live) && (registered == live ||
+            registered.Value.ChangeTime == null && registered.Value.Stamp == live.Stamp);
     }
 
     public IReadOnlyList<RecordingInventory> Discover(string? symbol, CancellationToken token)
@@ -101,8 +124,8 @@ internal sealed partial class HistoryCatalog
             try
             {
                 var live = FileSnapshot.Read(header.Path);
-                status = live.Stamp != JsonSerializer.Deserialize<SourceStamp>(rows.GetString(2)) ||
-                    verified != null && !verified.Matches(live) ? RecordingAvailability.Changed :
+                var registered = JsonSerializer.Deserialize<FileSnapshot?>(rows.GetString(2));
+                status = !MatchesRegistration(live, registered, verified) ? RecordingAvailability.Changed :
                     verified == null ? RecordingAvailability.Registered : RecordingAvailability.Verified;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

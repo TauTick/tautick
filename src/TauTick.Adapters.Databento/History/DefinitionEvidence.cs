@@ -12,7 +12,7 @@ internal sealed partial class HistoryCatalog
 {
     // Keep the actual time-stamped evidence, including conflicting updates. A later
     // request can select different days and must apply each day's own receipt cutoff.
-    private sealed record DefinitionFile(string Path, SourceStamp Stamp);
+    private sealed record DefinitionFile(string Path, FileSnapshot Stamp);
     private sealed record DefinitionEvidence(DefinitionFile[] Files, List<Definition> Matches);
     private static readonly JsonSerializerOptions EvidenceJson = new() { Converters = { new InstantConverter() } };
 
@@ -70,7 +70,7 @@ internal sealed partial class HistoryCatalog
                 cancellation.ThrowIfCancellationRequested();
                 try
                 {
-                    files.Add(new(path, SourceStamp.Read(path)));
+                    files.Add(new(path, FileSnapshot.Read(path)));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -101,8 +101,9 @@ internal sealed partial class HistoryCatalog
             foreach (var file in files)
             {
                 cancellation.ThrowIfCancellationRequested();
-                ReadDefinitions(file.Path, contract, product.ContractMonth, null, matches, cancellation);
-                if (SourceStamp.Read(file.Path) != file.Stamp)
+                using var input = File.OpenRead(file.Path);
+                ReadDefinitions(input, contract, product.ContractMonth, null, matches, cancellation);
+                if (!file.Stamp.Matches(input, file.Path))
                     throw new InvalidDataException($"Instrument definitions changed during read: {file.Path}");
             }
 

@@ -44,6 +44,59 @@ public sealed class SessionHistoryTests : IDisposable
     }
 
     [Fact]
+    public void DefinitionInventoryMustMatchBothDecoderHandleAndLivePath()
+    {
+        string first = Path.Combine(root, "first.definition.dbn");
+        string second = Path.Combine(root, "second.definition.dbn");
+        const ulong received = 1_699_919_999_999_999_999;
+        SyntheticDefinition.Write(first, "ESZ2023", 7, 2023, 12, received, 500_000_000);
+        SyntheticDefinition.Write(second, "ESZ2023", 7, 2023, 12, received, 125_000_000);
+        File.SetLastWriteTimeUtc(second, File.GetLastWriteTimeUtc(first));
+        var inventory = FileSnapshot.Read(first);
+        using var expected = File.OpenRead(first);
+        using var alternate = File.OpenRead(second);
+        Assert.True(inventory.Matches(expected, first));
+        // A link switched for the open only, or switched after the open.
+        Assert.False(inventory.Matches(alternate, first));
+        Assert.False(inventory.Matches(expected, second));
+    }
+
+    [Fact]
+    public async Task SessionRechecksSameSizeDefinitionRewriteWithRestoredModificationTime()
+    {
+        var calendar = new ExchangeCalendar("short", "1", TimeZoneInfo.Utc, new Dictionary<DayOfWeek, SessionHours>
+        {
+            [First.DayOfWeek] = new(new(0, 0), new(0, 1))
+        });
+        var session = calendar.Session(First)!;
+        ulong start = HistoryProjection.Nanos(session.StartUtc);
+        ulong end = HistoryProjection.Nanos(session.EndUtc);
+        using var file = new SyntheticMboFile(start, symbol: "ESZ2023");
+        file.Row('T', price: 100, size: 1, eventTime: start, receiveTime: start);
+        file.Row('N', eventTime: end, receiveTime: end);
+        File.WriteAllBytes(Path.Combine(root, "day.dbn.zst"), file.Compress());
+        string definition = Path.Combine(root, "definition.dbn");
+        string cache = Path.Combine(root, "cache");
+        var request = new HistoryRequest("ESZ2023", session.StartUtc, session.EndUtc);
+        async Task<decimal?> Tick(bool check = false)
+        {
+            var bar = await new LocalMarketData(cache).GetSessionBarAsync(session,
+                request with { CheckIntegrity = check }, 2023, Token);
+            return Assert.Single(bar.Rows).Contract.TickSize;
+        }
+        SyntheticDefinition.Write(definition, "ESZ2023", 7, 2023, 12, start - 1, 500_000_000);
+        var stamp = File.GetLastWriteTimeUtc(definition);
+        long length = new FileInfo(definition).Length;
+        new LocalMarketData(cache).RegisterFolder(root, Token);
+        Assert.Equal(0.50m, await Tick());
+        SyntheticDefinition.Write(definition, "ESZ2023", 7, 2023, 12, start - 1, 125_000_000);
+        File.SetLastWriteTimeUtc(definition, stamp);
+        Assert.Equal(length, new FileInfo(definition).Length);
+        Assert.Equal(0.125m, await Tick());
+        Assert.Equal(0.125m, await Tick(check: true));
+    }
+
+    [Fact]
     public void CalendarUsesLocalTradingDateAcrossDstHolidaysAndEarlyClose()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");

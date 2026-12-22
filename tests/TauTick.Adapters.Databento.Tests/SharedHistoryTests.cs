@@ -1047,6 +1047,33 @@ public sealed class SharedHistoryTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeaderOnlyRegistrationDetectsSameSizeRewriteAfterRestart(bool legacy)
+    {
+        var (original, replacement) = SameLengthRecordings(Symbol, 3, "NQZ2023", 3);
+        File.WriteAllBytes(Original, original);
+        var stamp = File.GetLastWriteTimeUtc(Original);
+        var library = new LocalMarketData(Cache);
+        library.RegisterFile(Original, Token);
+        var item = Assert.Single(library.Discover(Symbol, Token));
+        Assert.Equal(RecordingAvailability.Registered, item.Availability);
+        Assert.Null(item.Revision);
+        if (legacy) Execute("UPDATE recordings SET registered_stamp=json_remove(registered_stamp,'$.ChangeTime')");
+
+        File.WriteAllBytes(Original, replacement);
+        File.SetLastWriteTimeUtc(Original, stamp);
+        var inventory = await HistoryCli.Run("list", Cache, Symbol);
+        var changed = Assert.Single(inventory.Report.EnumerateArray());
+        Assert.Equal("Changed", changed.GetProperty("Availability").GetString());
+        var read = await HistoryCli.Run("trades", Cache, "NQZ2023", "2023-11-14T00:00Z", "2023-11-14T00:06Z");
+        var source = read.Report.GetProperty("source");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(replacement)), source.GetProperty("Revision").GetString());
+        Assert.Empty(library.Discover(Symbol, Token));
+        Assert.Equal(RecordingAvailability.Verified, Assert.Single(library.Discover("NQZ2023", Token)).Availability);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task VerifiedNewMappingIsDiscoverableEvenWhenTheRequestedSymbolDisappears(bool prepared)
@@ -1154,8 +1181,7 @@ public sealed class SharedHistoryTests : IDisposable
         throw new InvalidOperationException("Could not construct equal-length synthetic inputs.");
     }
 
-    [Fact]
-    public async Task RejectedReplacementInvalidatesEarlierCursorEvenWithMatchingStamp()
+    private static (byte[] Before, byte[] Replacement) DifferentBoundsWithSameLength()
     {
         static byte[] Recording(int price, ulong minutes)
         {
@@ -1167,6 +1193,90 @@ public sealed class SharedHistoryTests : IDisposable
 
         byte[] before = Recording(101, 5);
         var replacement = Enumerable.Range(120, 500).Select(p => Recording(p, 2)).First(b => b.Length == before.Length);
+        return (before, replacement);
+    }
+
+    private sealed class RenameOnRewind(string path, Action rename)
+        : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)
+    {
+        public override long Position
+        {
+            get => base.Position;
+            set
+            {
+                base.Position = value;
+                if (value == 0) rename();
+            }
+        }
+    }
+
+    [Fact]
+    public void RenameAtHeaderRewindPreservesTheHashedSnapshot()
+    {
+        var (before, replacement) = DifferentBoundsWithSameLength();
+        File.WriteAllBytes(Original, before);
+        using var catalog = new HistoryCatalog(Cache);
+        using var input = new RenameOnRewind(Original, () =>
+        {
+            File.Move(Original, Original + ".old");
+            File.WriteAllBytes(Original, replacement);
+        });
+        var opened = FileSnapshot.Read(input.SafeFileHandle);
+        string revision = Convert.ToHexString(SHA256.HashData(input));
+        var header = catalog.ReadHashedHeader(Original, input, opened, catalog.BeginObservation(), Token, revision);
+        Assert.Equal(Edge + 5 * Minute, header.DeclaredEnd);
+        Assert.Equal(replacement, File.ReadAllBytes(Original));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DetachedHeaderCannotBePairedWithAnotherDigest(bool rewrite)
+    {
+        Assert.SkipWhen(rewrite && OperatingSystem.IsWindows(), "Windows denies in-place writes on an open recording.");
+        var (before, replacement) = DifferentBoundsWithSameLength();
+        File.WriteAllBytes(Original, before);
+        var stamp = File.GetLastWriteTimeUtc(Original);
+        var library = new LocalMarketData(Cache);
+        library.RegisterFile(Original, Token);
+        var initial = await library.GetTradesAsync(Request, Token);
+        bool detached = false;
+        var checker = new LocalMarketData(Cache, progress =>
+        {
+            if (progress.Stage != "verify" || progress.Count != before.Length || detached) return;
+            detached = true;
+            if (rewrite)
+            {
+                File.WriteAllBytes(Original, replacement);
+                File.SetLastWriteTimeUtc(Original, stamp);
+            }
+            File.Move(Original, Original + ".old");
+            File.WriteAllBytes(Original, before);
+            File.SetLastWriteTimeUtc(Original, stamp);
+        });
+        var read = checker.GetTradesAsync(Request with { AsOf = initial.Source.Cursor, CheckIntegrity = true }, Token);
+        if (rewrite)
+        {
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => read);
+            Assert.Contains(Original, error.Message);
+        }
+        else
+        {
+            var active = await read;
+            Assert.Equal(initial.Source.Revision, active.Source.Revision);
+            Assert.Equal(Edge + 5 * Minute, Assert.Single(active.Source.Segments).DeclaredEnd);
+        }
+        Assert.True(detached);
+        File.Delete(Original);
+        var offline = await new LocalMarketData(Cache).GetTradesAsync(Request, Token);
+        Assert.Equal(initial.Source.Revision, offline.Source.Revision);
+        Assert.Equal(Edge + 5 * Minute, Assert.Single(offline.Source.Segments).DeclaredEnd);
+    }
+
+    [Fact]
+    public async Task RejectedReplacementInvalidatesEarlierCursorEvenWithMatchingStamp()
+    {
+        var (before, replacement) = DifferentBoundsWithSameLength();
         File.WriteAllBytes(Original, before);
         var stamp = File.GetLastWriteTimeUtc(Original);
         string preferred = Path.Combine(root, "full.dbn.zst");

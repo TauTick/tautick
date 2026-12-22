@@ -106,6 +106,16 @@ A separate CLI pass compared full and shifted requests on both builds with the e
 
 The [cache tests](../tests/TauTick.Adapters.Databento.Tests/HistoryCacheTests.cs) hold a fill open while reading another block, lower the budget, keep active bytes safe across eviction, promote a short read, recycle an idle buffer and retry a failed fill. The [research capture tests](../tests/TauTick.Adapters.Databento.Tests/ResearchReferenceTests.cs) move the last of three registrations before the middle one. The CLI identifies the changed recording by its original segment, revision and path, without creating or changing an observation.
 
+### Metadata and pressure rechecks
+
+The paired measurements used tree `c0198f46f34e8f887bc53923cff95437d1395866`. A separate run used the same prepared catalogs after extending change-time checks to header-only registrations and sibling instrument definitions. In that run the revised month pair finished in 9.13 s with a 233.8 MiB peak, 31,437 block fills, unchanged counts and volumes, zero original content bytes and zero active charges at completion. This observation is separate from the three pairs above.
+
+A separate stress check held the first 1,024-row batch open with a 1 MiB cache target while a second reader streamed the shifted month. The check released idle entries, canceled the first reader after five shifted batches and released idle entries every 17 batches thereafter. The surviving reader returned 172,560 intervals and volume 42,821,803 without rereading original content. Active charges returned to zero, with 697,732 bytes retained. Dropping idle data released the remainder.
+
+In synthetic tests an in-place, same-size rewrite with restored modification time changed an unverified registration from ESZ2023 to NQZ2023. A new CLI process reported the old mapping as changed and an ordinary request found the new symbol. A separate [session test](../tests/TauTick.Adapters.Databento.Tests/SessionHistoryTests.cs) changed a definition's tick from 0.50 to 0.125 with the same length and modification time. The ordinary and forced reads agreed on 0.125.
+
+### Repeat the paired measurements
+
 To repeat, use the same version of the study client on both builds. Prepare the two catalogs once with the commands below, then run only the `DOTNET_TieredCompilation=0` study command for each period and build in the order above. Pass `1` as the final positional argument for one warm repeat. Subtract cumulative index and block counters across each step. For row comparisons, repeat the CLI reads at 00:00 and 01:00 UTC on 28 October and use `jq -cS '.rows[]?'` without dropping contributor indexes.
 
 ## Reproduce

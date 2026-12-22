@@ -25,9 +25,10 @@ internal sealed record Verification(SourceStamp? Stamp, string Revision, DateTim
         new(opened.Stamp, revision, DateTimeOffset.UtcNow, observation, opened.ChangeTime);
 
     // Legacy rows remain usable offline but need one online verification.
-    public bool Matches(FileSnapshot live) => Stamp == live.Stamp && ChangeTime == live.ChangeTime;
+    public FileSnapshot? Snapshot() => Stamp == null ? null : new(Stamp.Length, Stamp.ModifiedTicks, Stamp.Identity, ChangeTime);
+    public bool Matches(FileSnapshot live) => Snapshot() == live;
 }
-internal sealed record Recording(RecordingHeader Header, Verification? Verification, SourceStamp? RegisteredStamp = null,
+internal sealed record Recording(RecordingHeader Header, Verification? Verification, FileSnapshot? RegisteredStamp = null,
     string Reason = "Verified research selection")
 {
     internal bool HasAlternative { get; init; }
@@ -180,9 +181,9 @@ internal sealed partial class HistoryCatalog : IDisposable
     }
 
     public void Register(RecordingHeader header, Verification verification) =>
-        Register(header, verification.Observation, verification.Stamp!, verification);
+        Register(header, verification.Observation, verification.Snapshot()!.Value, verification);
 
-    public void Register(RecordingHeader header, long observation, SourceStamp stamp, Verification? verification = null)
+    public void Register(RecordingHeader header, long observation, FileSnapshot stamp, Verification? verification = null)
     {
         // Only pair the header with metadata from the file actually inspected.
         string json = JsonSerializer.Serialize(header);
@@ -310,7 +311,7 @@ internal sealed partial class HistoryCatalog : IDisposable
                 _ => json.Length * 5L, selection, "header");
             headerKeys.Add(header, json);
             candidates.Add(new(header, rows.IsDBNull(1) ? null : JsonSerializer.Deserialize<Verification>(rows.GetString(1)),
-                JsonSerializer.Deserialize<SourceStamp>(rows.GetString(2))));
+                JsonSerializer.Deserialize<FileSnapshot?>(rows.GetString(2))));
         }
         rows.Close();
 
@@ -554,12 +555,11 @@ internal sealed partial class HistoryCatalog : IDisposable
             unavailable(header.Path);
             return null;
         }
-        var current = live.Stamp;
-        if (!check && current == candidate.RegisteredStamp && candidate.Verification?.Matches(live) != false)
+        if (!check && MatchesRegistration(live, candidate.RegisteredStamp, candidate.Verification))
             return null;
         long observation = BeginObservation();
         RecordingHeader actual;
-        SourceStamp scanned;
+        FileSnapshot scanned;
         try
         {
             (actual, scanned, long bytes) = ScanHeader(header.Path, observation);
@@ -571,14 +571,14 @@ internal sealed partial class HistoryCatalog : IDisposable
             throw new InvalidDataException($"Cannot read candidate header {header.Path}: {ex.Message}", ex);
         }
         if (actual.DeclaredStart / HistoryProjection.Day != header.DeclaredStart / HistoryProjection.Day
-            || scanned != current)
+            || scanned != live)
         {
             RequireReverification(header.Path, observation);
             throw new InvalidDataException($"Recording {header.Path} changed UTC day or changed during inspection. Register again.");
         }
         // Persist contradictory evidence even if this candidate loses the
         // automatic choice and never reaches full verification.
-        if (current != candidate.RegisteredStamp || !actual.Contracts.SequenceEqual(header.Contracts) || actual.DeclaredStart != header.DeclaredStart
+        if (live != candidate.RegisteredStamp || !actual.Contracts.SequenceEqual(header.Contracts) || actual.DeclaredStart != header.DeclaredStart
             || actual.DeclaredEnd != header.DeclaredEnd)
             Register(actual, observation, scanned);
         return actual;

@@ -212,13 +212,13 @@ public sealed partial class LocalMarketData
                 catalog.RequireReverification(path, observation, observedRevision: revision);
                 if (!wanted.Contains(revision)) continue;
                 progress?.Invoke(new("research-hashed", path, stamp.Length));
-                var header = catalog.ReadHashedHeader(path, input, opened, observation, requireLivePath: true);
+                var header = catalog.ReadHashedHeader(path, input, opened, observation, cancellation);
                 if (header.UniqueInstrument(dataset.Symbol) != dataset.InstrumentId)
                     throw new InvalidDataException($"Required revision {revision} does not map the saved instrument.");
                 var verified = Verification.FromHash(opened, revision, observation);
                 catalog.Register(header, verified);
                 if (!found.TryGetValue(revision, out var copies)) found.Add(revision, copies = []);
-                copies.Add(new(header, verified, stamp));
+                copies.Add(new(header, verified, opened));
                 if (bindPaths) bindings.Add(path, opened);
                 else progress?.Invoke(new("research-verified", path, stamp.Length));
             }

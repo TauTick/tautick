@@ -66,7 +66,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         Instrument = Header.UniqueInstrument(request.Symbol)
             ?? throw new InvalidDataException($"Recording {path} no longer uniquely maps {request.Symbol} on this UTC day.");
         Origin = new(path, verified.Revision);
-        return recording with { Header = Header, Verification = verified, RegisteredStamp = verified.Stamp };
+        return recording with { Header = Header, Verification = verified, RegisteredStamp = verified.Snapshot() };
     }
 
     public void Select(string reason, string series, bool cursorFile)
@@ -339,7 +339,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
                 try
                 {
                     writer.RequireReverification(path, observation, observedRevision: revision);
-                    var actual = writer.ReadHashedHeader(path, file, opened, observation, requireLivePath: false);
+                    var actual = writer.ReadHashedHeader(path, file, opened, observation, token, revision);
                     return (Verification.FromHash(opened, revision, observation), actual, total + file.Position);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -638,7 +638,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
 
 internal sealed class OriginalReadException(IOException inner) : IOException(inner.Message, inner);
 
-internal sealed class ObservedStream(Stream input, Action<int> received) : Stream
+internal sealed class ObservedStream(Stream input, Action<int> received, IncrementalHash? digest = null) : Stream
 {
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
     public override int Read(Span<byte> buffer)
@@ -646,6 +646,7 @@ internal sealed class ObservedStream(Stream input, Action<int> received) : Strea
         int count;
         try { count = input.Read(buffer); }
         catch (IOException ex) { throw new OriginalReadException(ex); }
+        digest?.AppendData(buffer[..count]);
         received(count);
         return count;
     }
