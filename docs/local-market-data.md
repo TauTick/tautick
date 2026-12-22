@@ -214,7 +214,7 @@ Test two charts requesting the same uncached minute while a scan runs. Count one
 
 Compare a VWAP lookup using loaded M1 bars with an uncached trade-based calculation. Verify that only the second warns in this fixture. Cancel during decoding and warmup in separate runs. Check that the chart still responds to input, measure the wait for cancellation and confirm that a retry sees no partial state.
 
-The [shared history contract](local-history.md#share-reads-and-keep-a-range-offline) specifies the headless defaults, file-granularity pins, eviction order and automatic selection ties. The first rollover rule uses explicit trading dates. Windows, physical drives and integration with strategy workloads need further checks.
+The [shared history contract](local-history.md#share-reads-and-keep-a-range-offline) specifies the headless defaults, file-granularity pins, eviction order and automatic selection ties. The first rollover rule uses explicit trading dates. The [headless tests](shared-history-validation.md#headless-tests) cover Linux and Windows. Windows performance, physical drives and integration with strategy workloads need further checks.
 
 With synthetic M1 bars and a compatible MBO recording, verify that a candle-only request reads zero MBO records. Request the M1 chart and heatmap together and verify one shared decode, the displayed source and the reason for choosing it. Override the candle source and confirm that a deliberate gap remains visible. Repeat after changing a source revision to check invalidation.
 

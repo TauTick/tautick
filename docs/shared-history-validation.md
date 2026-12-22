@@ -1,6 +1,6 @@
-# Shared history validation on Linux
+# Shared history validation
 
-The [repeated scan comparison](#repeated-scan-comparison) covers the revised cache. The earlier measurements below document the original regression, preparation costs and validation work.
+The [repeated scan comparison](#repeated-scan-comparison) covers the revised cache on Linux. The earlier measurements below document the original regression, preparation costs and validation work. The [headless tests](#headless-tests) exercise correctness with synthetic recordings.
 
 On 21–22 December 2026 the first shared version of the headless [history reader](local-history.md#share-reads-and-keep-a-range-offline) reused all day indexes and blocks on the second read. Two overlapping month readers fetched the execution blocks once between them, but the pair finished **slower** than the baseline and used more memory. The entire decoded month exceeded the automatic 256 MiB cache target. A second sequential month scan reused the metadata, indexes and clock seeks, then reread every execution block.
 
@@ -12,7 +12,7 @@ The input is the [documented ESZ6 month](local-history.md#cached-query-performan
 
 The prepared clock and trade files matched byte for byte across builds. The day had two files totaling 180,348,917 bytes and the month had 52 files totaling 6,410,158,146 bytes. SQLite catalogs differed in size. A separate restart check replayed the baseline’s exported cursor against the new cache. The day and month matched the baseline on every 15-second candle, including coverage, closure and correction fields. The comparison excluded the new contributor indexes. SHA-256 of compact, key-sorted JSON rows with LF separators was `fc469ae41bad79f5a77f6bcf36bef54d75f08dde3fd5da0b546b2bb628310cc9` for the day and `b1a7ca9b388092ea142b7062e84b848165653aa1003a0cd7d2f0926519aeee38` for the month. These checks do not compare every private print.
 
-Ubuntu 24.04.5 x64 VM, six virtual CPUs, 11.7 GiB RAM, .NET SDK 10.0.116, runtime 10.0.16, Release. One observation per case, no OS cache flush. The baseline month preparation overlapped an earlier shared build’s preparation. Tests and builds shared the VM during the shared build’s day preparation and the beginning of month preparation. These timings describe the runs and cannot establish a stable speedup. Windows and physical-drive behavior remain unverified.
+Ubuntu 24.04.5 x64 VM, six virtual CPUs, 11.7 GiB RAM, .NET SDK 10.0.116, runtime 10.0.16, Release. One observation per case, no OS cache flush. The baseline month preparation overlapped an earlier shared build’s preparation. Tests and builds shared the VM during the shared build’s day preparation and the beginning of month preparation. These timings describe the runs and cannot establish a stable speedup. Windows and physical-drive performance remain unverified.
 
 ## Initial results
 
@@ -117,6 +117,28 @@ In synthetic tests an in-place, same-size rewrite with restored modification tim
 ### Repeat the paired measurements
 
 To repeat, use the same version of the study client on both builds. Prepare the two catalogs once with the commands below, then run only the `DOTNET_TieredCompilation=0` study command for each period and build in the order above. Pass `1` as the final positional argument for one warm repeat. Subtract cumulative index and block counters across each step. For row comparisons, repeat the CLI reads at 00:00 and 01:00 UTC on 28 October and use `jq -cS '.rows[]?'` without dropping contributor indexes.
+
+## Headless tests
+
+Run both suites from the repository root with .NET 10. They generate their own inputs in temporary directories.
+
+```sh
+dotnet restore TauTick.slnx --locked-mode
+dotnet build TauTick.slnx -c Release --no-restore
+dotnet test tests/TauTick.Adapters.Databento.Tests -c Release --no-build
+dotnet test tests/TauTick.MarketData.Tests -c Release --no-build
+```
+
+On 22 December 2026 both suites passed with no failures on Linux and Windows. We used commit `efd560c5692466c79ffa9f22c9c835f7f4b07e61` for the adapter tests. The Linux MarketData run used the same sources at `2e4f87c`. The later commit changed only adapter test fixtures.
+
+| Environment | Databento passed | MarketData passed | Skipped |
+| --- | ---: | ---: | ---: |
+| Ubuntu 24.04.5 x64 VM, SDK 10.0.116, runtime 10.0.16 | 463 | 60 | 0 |
+| Windows 11 Pro 26H2 x64, build 26300.10251, SDK 10.0.302, runtime 10.0.10 | 446 | 60 | 17 |
+
+Windows skipped four Unix permission cases and ten attempts to rewrite files while the reader holds them open. The Windows account lacked symbolic link privileges for three more cases. All 17 ran on Linux. Both systems exercised shared repair, cancellation, eviction, recovery after interruption and reopening a saved cursor in a fresh process.
+
+The [recording replacement fixtures](../tests/TauTick.Adapters.Databento.Tests/HistoryTestFiles.cs) pause a reader while changing the file at its path. Linux can replace the open destination in one rename. Windows allows renaming the open file aside and moving the replacement into place before the reader resumes. These tests check that the reader finishes against the original bytes, that the next read sees the replacement and that a saved research cursor still requires the selected revision.
 
 ## Reproduce
 

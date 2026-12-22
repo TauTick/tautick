@@ -200,8 +200,9 @@ dotnet test tests/TauTick.MarketData.Tests -c Release --filter FullyQualifiedNam
 dotnet test tests/TauTick.Adapters.Databento.Tests -c Release --filter FullyQualifiedName~ResearchReferenceTests
 ```
 
-These are headless tests. Windows execution and power-loss behavior on physical storage
-remain unverified; process termination is not a power-loss simulation.
+The [Linux and Windows headless tests](shared-history-validation.md#headless-tests)
+cover replacement, relocation, cursor binding and process termination. Power loss on
+physical storage remains unverified.
 
 ## ESZ6 month validation on Linux
 
