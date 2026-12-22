@@ -26,6 +26,8 @@ python3 -B "$p/measure.py" "$d" analytics
 
 ## ESZ6 and contention
 
+Use a fresh export with this version of the study. Its manifest now records which source segments supplied each priced candle. The audit checks these indexes along with the prices, coverage and corrections. Earlier study exports lack this information.
+
 Use the same shell and synthetic datasets. Set [TAUTICK_DATABENTO_DIR](../../docs/sample-data/README.md#verify-a-local-daily-mbo-recording) to the directory containing the exact [26 inputs](../../docs/local-history.md#multi-day-history). Preparation can take tens of minutes. These commands use the ordinary CLI to create the catalog and both indexed series. For Linux resource counters prefix each CLI process with `/usr/bin/time -v`.
 
 ```bash

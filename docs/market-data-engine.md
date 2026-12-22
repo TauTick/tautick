@@ -2,7 +2,7 @@
 
 The headless .NET market data session publishes trades, bars and resting depth at completed source positions. The [Replay Inspector](replay-inspector.md) consumes these outputs for recorded replay and a simulated live feed. The [time-bar contract](time-bars.md) defines clock, coverage and correction behavior.
 
-The workspace and Inspector share a recorded-day cache. The [headless history reader](local-history.md) serves bars and trades across daily recordings of one contract. The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
+The workspace and Inspector share a recorded-day cache. The [headless history reader](local-history.md) shares indexed bars and trades across daily recordings and supports [exchange sessions and dated contract rolls](local-history.md#trading-sessions-and-contract-rolls). The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
 
 ## Starting point
 
@@ -147,7 +147,7 @@ The workspace and Inspector already share a streaming import that caches one UTC
 
 In the headless reader, [registering a folder](local-market-data.md#registering-a-folder) reads file metadata and provider headers only. Keep the declared ranges, verified content revisions and observed market coverage distinct. An explicit load or strategy run triggers [verification and preparation](local-market-data.md#when-to-verify-a-recording) for the required recordings.
 
-The [local market data library](local-market-data.md#how-tautick-chooses-the-data) will check each series against its own requirements and consider the replay group's active requests together. Return the selected source and reason to the host so the trader can see and override the choice. Use suitable bars directly for a candle-only request. Share a recording when another view already needs it and the inputs match. Keep the original recording as the reference for order-book replay.
+The headless implementation [chooses among registered daily MBO recordings](local-history.md#select-and-inspect-recordings) and provides [shared cache and pin management](local-history.md#share-reads-and-keep-a-range-offline). The broader [local market data library](local-market-data.md#how-tautick-chooses-the-data) will check each series against its own requirements and consider the replay group's active requests together. Return the selected source and reason to the host so the trader can see and override the choice. Use suitable bars directly for a candle-only request. Share a recording when another view already needs it and the inputs match. Keep the original recording as the reference for order-book replay.
 
 The engine's public contract is the bar definition, provenance and coverage. Retain the actual source for each interval, whether [selected by the trader or chosen automatically](adr/0007-load-history-and-choose-its-source.md). The [storage decision](local-market-data.md#storage-decision) assigns file locations, revisions, coverage and cache metadata to SQLite. C# readers and writers use indexed binary files for bars and individual executions. The [headless comparison](local-storage-evaluation.md) measured the storage options separately.
 

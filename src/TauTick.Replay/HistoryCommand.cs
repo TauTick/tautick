@@ -13,7 +13,8 @@ namespace TauTick.Replay;
 internal static class HistoryCommand
 {
     private const string Usage = """
-        TauTick.Replay history register CACHE FOLDER
+        TauTick.Replay history register CACHE FILE_OR_FOLDER
+        TauTick.Replay history list CACHE [SYMBOL]
         TauTick.Replay history bars CACHE SYMBOL START_UTC END_UTC [--seconds 15 | --minutes N] [options]
         TauTick.Replay history trades CACHE SYMBOL START_UTC END_UTC [options]
         Options: --cursor JSON | --at RECORD [--recording PATH SHA256 [--first-day YYYY-MM-DD]] | --through YYYY-MM-DD
@@ -25,6 +26,15 @@ internal static class HistoryCommand
         RespectRequiredConstructorParameters = true,
         Converters = { new JsonStringEnumConverter() }
     };
+
+    internal static HistoryCursor ParseCursor(string json)
+    {
+        var saved = JsonSerializer.Deserialize<HistoryCursor>(json, Json);
+        if (saved?.Origin == null || string.IsNullOrEmpty(saved.SelectionRevision)
+            || saved.FirstDay == null || string.IsNullOrWhiteSpace(saved.Origin.Path))
+            throw new ArgumentException("Expected a complete source.Cursor object.");
+        return saved;
+    }
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error)
     {
@@ -54,8 +64,13 @@ internal static class HistoryCommand
             });
             if (args is ["register", _, var folder])
             {
-                var files = library.RegisterFolder(folder, stop.Token);
+                var files = File.Exists(folder) ? [library.RegisterFile(folder, stop.Token)] : library.RegisterFolder(folder, stop.Token);
                 output.WriteLine(JsonSerializer.Serialize(new { files, fullMs = timer.Elapsed.TotalMilliseconds }, Json));
+                return 0;
+            }
+            if (args is ["list", _] or ["list", _, _])
+            {
+                output.WriteLine(JsonSerializer.Serialize(library.Discover(args.Length == 3 ? args[2] : null, stop.Token), Json));
                 return 0;
             }
             if (args is not ["bars" or "trades", _, var symbol, var start, var end, ..])
@@ -84,12 +99,7 @@ internal static class HistoryCommand
                     case "--at": at = long.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--batch": size = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                     case "--recording": origin = new(Value(), Value()); break;
-                    case "--cursor":
-                        saved = JsonSerializer.Deserialize<HistoryCursor>(Value(), Json);
-                        if (saved?.Origin == null || string.IsNullOrEmpty(saved.SelectionRevision)
-                            || saved.FirstDay == null || string.IsNullOrWhiteSpace(saved.Origin.Path))
-                            throw new ArgumentException("Expected a complete source.Cursor object.");
-                        break;
+                    case "--cursor": saved = ParseCursor(Value()); break;
                     case "--first-day": firstDay = DateOnly.ParseExact(Value(), "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
                     case "--through": through = DateOnly.ParseExact(Value(), "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
                     case "--repeat": repeat = int.Parse(Value(), CultureInfo.InvariantCulture); break;

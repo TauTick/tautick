@@ -24,6 +24,101 @@ public sealed class MultiDayHistoryTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, true);
 
+    [Fact]
+    public async Task NewRecordingPositionRetriesOnlyAutomaticEarlierDaysOnFirstRead()
+    {
+        var library = new LocalMarketData(Cache);
+        string empty = Path.Combine(root, "0.dbn.zst");
+        string other = Path.Combine(root, "1.dbn.zst");
+        foreach (var path in new[] { empty, First, Second, other })
+        {
+            ulong start = path == empty || path == First ? Edge - Day : Edge;
+            using var file = new SyntheticMboFile(start, symbol: Symbol);
+            file.Row('T', price: 101, size: 2, instrument: path == empty || path == other ? 8u : 7u,
+                eventTime: start, receiveTime: start);
+            File.WriteAllBytes(path, file.Compress());
+            library.RegisterFile(path, Token);
+        }
+        var final = await library.GetTradesAsync(new(Symbol, Midnight, Midnight + M1, SourcePath: Second), Token);
+        string[] command = ["trades", Cache, Symbol, "2023-11-13T00:00Z", "2023-11-13T00:01Z",
+            "--at", "1", "--recording", Second, final.Source.Revision, "--first-day", "2023-11-13"];
+        var cold = await Run(command);
+        var cursor = cold.Source.GetProperty("Cursor").Deserialize<HistoryCursor>()!;
+        Assert.Equal([First, Second], cursor.Selection!.Origins.Select(o => o.Path));
+        Assert.Equal(final.Source.Cursor.Origin, cursor.Origin);
+        Assert.Single(cold.Rows);
+        var warm = await Run(command);
+        Assert.Equal(cold.Rows, warm.Rows);
+        Assert.Equal(cursor, warm.Source.GetProperty("Cursor").Deserialize<HistoryCursor>());
+        Assert.Equal(0, warm.Source.GetProperty("OriginalBytesRead").GetInt64());
+
+        var earlier = new HistoryRequest(Symbol, Midnight.AddDays(-1), Midnight.AddDays(-1) + M1);
+        var blank = await library.GetTradesAsync(earlier with { SourcePath = empty }, Token);
+        var exact = cursor with { Selection = new([blank.Source.Cursor.Origin, cursor.Origin]), SelectionRevision = null };
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            library.GetTradesAsync(earlier with { AsOf = exact }, Token));
+        Assert.Contains("No completed events", error.Message);
+        var emptyFinal = await library.GetTradesAsync(new(Symbol, Midnight, Midnight + M1, SourcePath: other), Token);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            library.GetTradesAsync(earlier with { AsOf = new(emptyFinal.Source.Cursor.Origin, 1, cursor.FirstDay) }, Token));
+    }
+
+    [Fact]
+    public async Task ColdFileLocalPositionAppliesAfterRejectingEmptyAutomaticCandidate()
+    {
+        var library = new LocalMarketData(Cache);
+        foreach (var path in new[] { First, Second })
+        {
+            using var file = new SyntheticMboFile(Edge, symbol: Symbol);
+            file.Row('T', price: 101, size: 2, instrument: path == Second ? 8u : 7u, eventTime: Edge, receiveTime: Edge);
+            File.WriteAllBytes(path, file.Compress());
+            library.RegisterFile(path, Token);
+        }
+        var request = new HistoryRequest(Symbol, Midnight, Midnight.AddMinutes(1), AsOfRecord: 1);
+        var cold = await library.GetTradesAsync(request, Token);
+        Assert.Equal(First, cold.Source.Path);
+        Assert.Equal(1, Assert.Single(cold.Rows).VisibleAt.Record);
+        Assert.Equal(cold.Source.Cursor, (await library.GetTradesAsync(request, Token)).Source.Cursor);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            library.GetTradesAsync(request with { SourcePath = Second }, Token));
+        var empty = await library.GetTradesAsync(request with { SourcePath = Second, AsOfRecord = 0 }, Token);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => library.GetTradesAsync(request with
+        {
+            AsOfRecord = null, AsOf = empty.Source.Cursor with { Record = 1 }
+        }, Token));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutomaticSelectionSkipsEmptyMappingsEvenWithZeroConfirmedOverlap(bool prepared)
+    {
+        var reader = new LocalMarketData(Cache);
+        string empty = Path.Combine(root, "0.dbn.zst");
+        foreach (var path in new[] { empty, First, Second })
+        {
+            ulong time = path == Second ? Edge : Edge - 1;
+            using var file = new SyntheticMboFile(time, symbol: Symbol);
+            file.Row('T', price: 101, size: 2, instrument: path == empty ? 8u : 7u, eventTime: time, receiveTime: time);
+            File.WriteAllBytes(path, file.Compress());
+            reader.RegisterFile(path, Token);
+            if (prepared)
+            {
+                var day = path == Second ? Midnight : Midnight.AddDays(-1);
+                var one = await reader.GetTradesAsync(new(Symbol, day, day.AddDays(1), SourcePath: path), Token);
+                Assert.Empty(one.Source.Coverage);
+            }
+        }
+        var chosen = await reader.GetTradesAsync(Range, Token);
+        Assert.Equal([First, Second], chosen.Rows.Select(t => t.Origin!.Path));
+        var repeated = await new LocalMarketData(Cache).GetTradesAsync(Range, Token);
+        Assert.Equal(chosen.Source.Cursor, repeated.Source.Cursor);
+        Assert.Equal(0, repeated.Source.OriginalBytesRead);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            reader.GetTradesAsync(Range with { SourcePaths = [empty, Second] }, Token));
+        Assert.Contains("No completed events", error.Message);
+    }
+
     private void WriteSecond(int price = 101)
     {
         using var file = new SyntheticMboFile(Edge, symbol: Symbol);
@@ -100,7 +195,7 @@ public sealed class MultiDayHistoryTests : IDisposable
                 Assert.Equal(expected.Bars, actual.Rows.Select(b => b with
                 {
                     CorrectionRecord = b.CorrectionRecord + (b.CorrectionOrigin?.Path == Second ? 1 : 0),
-                    CorrectionOrigin = null
+                    CorrectionOrigin = null, Contributors = null
                 }));
                 Assert.Equal(trades.Source.Coverage, actual.Source.Coverage);
                 if (interval == S15)
@@ -173,7 +268,7 @@ public sealed class MultiDayHistoryTests : IDisposable
             var expected = session.ReadTimeBars(interval, range.StartUtc, range.EndUtc, 2 + local);
             Assert.Equal(expected.Bars, actual.Rows.Select(b => b with
             {
-                CorrectionRecord = b.CorrectionRecord + 2, CorrectionOrigin = null
+                CorrectionRecord = b.CorrectionRecord + 2, CorrectionOrigin = null, Contributors = null
             }));
         }
     }
@@ -568,11 +663,11 @@ public sealed class MultiDayHistoryTests : IDisposable
         Assert.Contains(other, reopened.Message);
         File.Copy(Second, other, overwrite: true);
         File.SetLastWriteTimeUtc(other, stamp.AddMinutes(2));
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            new LocalMarketData(Cache).GetBarsAsync(Range with { CheckIntegrity = check }, M1, Token));
-        Assert.Contains(Second, error.Message);
-        Assert.Contains(other, error.Message);
-        await Assert.ThrowsAsync<InvalidDataException>(() => reader.GetTradesAsync(Range, Token));
+        var overlap = await new LocalMarketData(Cache).GetBarsAsync(Range with { CheckIntegrity = check }, M1, Token);
+        Assert.Equal(before.Rows, overlap.Rows);
+        Assert.Equal(Second, overlap.Source.Path);
+        Assert.Contains("Automatic", overlap.Source.Segments[^1].SelectionReason);
+        Assert.Equal(Second, (await reader.GetTradesAsync(Range, Token)).Source.Path);
 
         File.WriteAllBytes(other, original);
         File.SetLastWriteTimeUtc(other, stamp);
@@ -602,13 +697,13 @@ public sealed class MultiDayHistoryTests : IDisposable
 
         log.Clear();
         var reopened = new LocalMarketData(Cache, log.Add);
-        var check = saved with { CheckIntegrity = true };
+        var check = Range with { CheckIntegrity = true };
         var barError = await Assert.ThrowsAsync<IOException>(() => reopened.GetBarsAsync(check, M1, Token));
         var tradeError = await Assert.ThrowsAsync<IOException>(() => reopened.GetTradesAsync(check, Token));
         Assert.Contains(candidate, barError.Message);
         Assert.Contains(candidate, tradeError.Message);
-        var cachedBars = await reopened.GetBarsAsync(saved, M1, Token);
-        var cachedTrades = await reopened.GetTradesAsync(saved, Token);
+        var cachedBars = await reopened.GetBarsAsync(Range, M1, Token);
+        var cachedTrades = await reopened.GetTradesAsync(Range, Token);
         Assert.Equal(bars.Rows, cachedBars.Rows);
         Assert.Equal(trades.Rows, cachedTrades.Rows);
         foreach (var source in new[] { cachedBars.Source, cachedTrades.Source })
@@ -624,9 +719,11 @@ public sealed class MultiDayHistoryTests : IDisposable
         var isolated = await reopened.GetBarsAsync(selected, M1, Token);
         Assert.Null(isolated.Source.Warning);
         Directory.Move(folder + ".away", folder);
-        var overlap = await Assert.ThrowsAsync<InvalidDataException>(() => reopened.GetTradesAsync(check, Token));
-        Assert.Contains(candidate, overlap.Message);
-        Assert.Contains(Second, overlap.Message);
+        var overlap = await reopened.GetTradesAsync(check, Token);
+        Assert.Contains("Automatic", overlap.Source.Segments[^1].SelectionReason);
+        Assert.Equal(Second, overlap.Source.Path);
+        var exact = await reopened.GetTradesAsync(saved with { CheckIntegrity = true }, Token);
+        Assert.Equal(trades.Rows, exact.Rows);
         Assert.Equal(isolated.Source.Cursor, (await reopened.GetTradesAsync(selected, Token)).Source.Cursor);
     }
 

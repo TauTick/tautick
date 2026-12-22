@@ -23,6 +23,53 @@ if (preparing)
     return;
 }
 
+if (scenario is "shared-day" or "shared-month")
+{
+    int opens = 0;
+    var reader = new LocalMarketData(cache, p =>
+    {
+        if (p.Stage.StartsWith("open-", StringComparison.Ordinal)) Interlocked.Increment(ref opens);
+    });
+    // The same study client builds against the baseline, before MemoryUsage existed.
+    var usage = typeof(LocalMarketData).GetProperty("MemoryUsage");
+    var full = month with { EndUtc = scenario == "shared-day" ? day.AddDays(1) : day.AddDays(30) };
+    for (int run = 0; run <= warm + 1; run++)
+    {
+        opens = 0;
+        var before = usage?.GetValue(reader);
+        long start = Stopwatch.GetTimestamp();
+        async Task<object> Scan(HistoryRequest range)
+        {
+            double? first = null;
+            int count = 0;
+            long volume = 0;
+            HistorySource? last = null;
+            await foreach (var batch in reader.StreamBarsAsync(range, seconds))
+            {
+                first ??= Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                last = batch.Source;
+                foreach (var bar in batch.Rows) volume += bar.Volume ?? 0;
+                count += batch.Rows.Count;
+            }
+            if (count != (range.EndUtc - range.StartUtc) / seconds || last == null ||
+                !last.CacheHit || last.OriginalBytesRead != 0 || last.Cursor.SelectionRevision != cursor!.SelectionRevision
+                || last.Cursor.Record != cursor.Record)
+                throw new InvalidDataException("Unexpected prepared selection.");
+            return new { first, total = Stopwatch.GetElapsedTime(start).TotalMilliseconds, count, volume,
+                last.OriginalBytesRead, seriesBlocks = last.Segments.Sum(s => s.BlocksRead) };
+        }
+        var scans = new List<Task<object>> { Scan(full) };
+        if (run > warm) scans.Add(Scan(full with { StartUtc = day.AddHours(1) }));
+        var results = await Task.WhenAll(scans);
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            scenario, run, results, opens, before, after = usage?.GetValue(reader), peak = process.PeakWorkingSet64
+        }));
+    }
+    return;
+}
+
 if (scenario == "retained")
 {
     // Intrusive, separate from timings. Sample live managed memory while the

@@ -252,7 +252,7 @@ public sealed class LocalHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task TimestampReplacementAndHiddenChangeAreDistinguished()
+    public async Task TimestampReplacementAndInPlaceChangeAreDistinguished()
     {
         var token = TestContext.Current.CancellationToken;
         var library = Register();
@@ -266,17 +266,36 @@ public sealed class LocalHistoryTests : IDisposable
         var replacement = Enumerable.Range(101, 200).Select(Recording).First(b => b.Length == new FileInfo(Original).Length);
         File.WriteAllBytes(Original, replacement);
         File.SetLastWriteTimeUtc(Original, stamp);
-        Assert.Equal(initial.Rows, (await library.GetTradesAsync(Request, token)).Rows);
-        var changed = await library.GetTradesAsync(Request with { CheckIntegrity = true }, token);
+        var changed = await library.GetTradesAsync(Request, token);
+        Assert.True(changed.Source.OriginalBytesRead >= replacement.Length);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(replacement)), changed.Source.Revision);
         Assert.Contains("revision changed", changed.Source.Warning);
         Assert.NotEqual(initial.Source.Revision, changed.Source.Revision);
         Assert.NotEqual(initial.Rows[0], changed.Rows[0]);
         Assert.False(changed.Source.CacheHit);
+        var forced = await library.GetTradesAsync(Request with { CheckIntegrity = true }, token);
+        Assert.Equal(changed.Rows, forced.Rows);
+        Assert.True(forced.Source.OriginalBytesRead >= replacement.Length);
+        Assert.True(forced.Source.CacheHit);
         File.WriteAllBytes(Original, Recording(333));
         File.SetLastWriteTimeUtc(Original, stamp.AddMinutes(1));
         var latest = await library.GetTradesAsync(Request, token);
         Assert.Equal(333_000_000_000, latest.Rows[0].Print.PriceNanos);
         Assert.NotEqual(changed.Source.Revision, latest.Source.Revision);
+    }
+
+    // Rewrite after the metadata check, just before the worker opens the
+    // original. This exercises the independent digest check during decode.
+    private LocalMarketData ReplaceOnPrepare(byte[] replacement)
+    {
+        var stamp = File.GetLastWriteTimeUtc(Original);
+        return new LocalMarketData(Cache, update =>
+        {
+            progress.Add(update);
+            if (update.Stage != "prepare") return;
+            File.WriteAllBytes(Original, replacement);
+            File.SetLastWriteTimeUtc(Original, stamp);
+        });
     }
 
     [Fact]
@@ -285,12 +304,10 @@ public sealed class LocalHistoryTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         var library = Register();
         var initial = await library.GetBarsAsync(Request, M1, token);
-        var stamp = File.GetLastWriteTimeUtc(Original);
         long length = new FileInfo(Original).Length;
         int price = Enumerable.Range(107, 300).First(p => Recording(p).Length == length);
-        File.WriteAllBytes(Original, Recording(price));
-        File.SetLastWriteTimeUtc(Original, stamp);
-        var failed = await Assert.ThrowsAsync<InvalidDataException>(() => library.GetTradesAsync(Request, token));
+        var reader = ReplaceOnPrepare(Recording(price));
+        var failed = await Assert.ThrowsAsync<InvalidDataException>(() => reader.GetTradesAsync(Request, token));
         Assert.Contains("changed during preparation", failed.Message);
 
         File.Move(Original, Original + ".away");
@@ -637,29 +654,28 @@ public sealed class LocalHistoryTests : IDisposable
         var library = Register();
         var original = await library.GetTradesAsync(Request, token);
         Damage("trades", 32);
-        var stamp = File.GetLastWriteTimeUtc(Original);
         var replacement = Enumerable.Range(101, 200).Select(Recording).First(b => b.Length == new FileInfo(Original).Length);
-        File.WriteAllBytes(Original, replacement);
-        File.SetLastWriteTimeUtc(Original, stamp);
-        var failed = await Assert.ThrowsAsync<InvalidDataException>(() => library.GetTradesAsync(Request, token));
+        var reader = ReplaceOnPrepare(replacement);
+        var failed = await Assert.ThrowsAsync<InvalidDataException>(() => reader.GetTradesAsync(Request, token));
         Assert.Contains(original.Source.Revision, failed.Message);
         Assert.Single(progress, p => p.Stage == "repair");
     }
 
     [Fact]
-    public async Task AmbiguousRecordingsRequireSelectionAndNameBothFiles()
+    public async Task AutomaticUsesStableTieAndExplicitSelectionKeepsItsOwnTrades()
     {
         var token = TestContext.Current.CancellationToken;
-        File.WriteAllBytes(Path.Combine(root, "other.dbn.zst"), Recording(110));
+        string other = Path.Combine(root, "other.dbn.zst");
+        File.WriteAllBytes(other, Recording(110));
         var library = Register();
-        await Assert.ThrowsAsync<InvalidDataException>(() => library.GetTradesAsync(Request, token));
-        var overlap = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            library.GetTradesAsync(Request with { EndUtc = Start.AddDays(1).AddTicks(1) }, token));
-        Assert.Contains(Original, overlap.Message);
-        Assert.Contains("other.dbn.zst", overlap.Message);
-        var trades = await library.GetTradesAsync(Request with { SourcePath = Original }, token);
-        Assert.Equal(100_000_000_000, trades.Rows[0].Print.PriceNanos);
+        var automatic = await library.GetTradesAsync(Request, token);
+        Assert.Equal(Original, automatic.Source.Path);
+        Assert.Contains("Automatic trades", Assert.Single(automatic.Source.Segments).SelectionReason);
         Assert.All(progress.Where(p => p.Stage != "register"), p => Assert.Equal(Original, p.Path));
+        var trades = await library.GetTradesAsync(Request with { SourcePath = other }, token);
+        Assert.Equal(110_000_000_000, trades.Rows[0].Print.PriceNanos);
+        Assert.Equal(100_000_000_000, automatic.Rows[0].Print.PriceNanos);
+        Assert.Equal(automatic.Rows, (await library.GetTradesAsync(Request, token)).Rows);
     }
 
     [Fact]
