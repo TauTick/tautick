@@ -11,5 +11,7 @@
     <Compile Include="../../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs" />
     <!-- Exercise the actual internal block codec on synthetic scale without changing the adapter. -->
     <Compile Include="../../src/TauTick.Adapters.Databento/History/IndexedHistoryFile.cs" />
+    <Compile Include="../../src/TauTick.Adapters.Databento/History/HistoryCache.cs" />
+    <Compile Include="../../src/TauTick.Adapters.Databento/History/SourceStamp.cs" />
   </ItemGroup>
 </Project>

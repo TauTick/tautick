@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="TauTick.Adapters.Databento.Tests" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="DatabentoDotNet.Dbn" />
     <PackageReference Include="ZstdSharp.Port" />

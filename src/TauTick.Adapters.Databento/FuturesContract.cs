@@ -182,7 +182,8 @@ public static class FuturesContract
             int firstMatch = definitions.Count;
             try
             {
-                ReadDefinitions(path, contract, knownMonth, recording, definitions, stop);
+                using var input = File.OpenRead(path);
+                ReadDefinitions(input, contract, knownMonth, recording, definitions, stop);
             }
             catch (Exception ex) when (ex is DbnDecodeException or ZstdSharp.ZstdException or InvalidDataException
                 or IOException or UnauthorizedAccessException)
@@ -322,11 +323,10 @@ public static class FuturesContract
         path.EndsWith("definition.dbn.zst", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith("definition.dbn", StringComparison.OrdinalIgnoreCase);
 
-    internal static void ReadDefinitions(string path, RecordedContract contract, DateOnly? knownMonth,
+    internal static void ReadDefinitions(Stream input, RecordedContract contract, DateOnly? knownMonth,
         Interval? recording, List<Definition> matches, CancellationToken stop)
     {
-        using var input = File.OpenRead(path);
-        using var decoder = new DbnDecoder(input);
+        using var decoder = new DbnDecoder(input, leaveOpen: true);
         if (decoder.Metadata?.Dataset != "GLBX.MDP3" || decoder.Metadata.Schema != Schema.Definition) return;
         while (decoder.TryNextRecord(out var record))
         {

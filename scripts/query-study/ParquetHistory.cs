@@ -6,12 +6,19 @@ using TauTick.MarketData;
 // Only two final bar snapshots. Prints carry the closing record for arbitrary earlier seeks.
 // Ordinals are positions in the manifest, never filenames or exchange-time ranks.
 sealed record Segment(HistoryOrigin Origin, long Min, long Max);
-sealed record Projection(int Seconds, Dictionary<long, HistoryOrigin> Corrections);
+sealed record Attribution(long From, BarContributors Contributors);
+sealed record Projection(int Seconds, Dictionary<long, HistoryOrigin> Corrections, Attribution[] Sources);
 sealed record ParquetHistory(HistoryRequest Range, uint Instrument, Segment[] Parts, Projection[] Bars)
 {
     const string Manifest = "history.json";
 
-    public static ParquetHistory Read() => JsonSerializer.Deserialize<ParquetHistory>(File.ReadAllText(Manifest))!;
+    public static ParquetHistory Read()
+    {
+        var history = JsonSerializer.Deserialize<ParquetHistory>(File.ReadAllText(Manifest))!;
+        if (history.Bars.Any(b => b.Sources == null))
+            throw new InvalidDataException("This study export lacks candle source indexes. Export again in fresh scratch.");
+        return history;
+    }
 
     public static async Task Export(LocalMarketData reader, HistoryRequest range, Probe probe)
     {
@@ -24,8 +31,14 @@ sealed record ParquetHistory(HistoryRequest Range, uint Instrument, Segment[] Pa
             var bars = await reader.GetBarsAsync(range, TimeSpan.FromSeconds(width));
             var values = bars.Rows.Select(Candle.From).ToArray();
             Layout<Candle>.Write("pq", $"bars-{width}.parquet", values);
+            // Consecutive priced bars normally come from the same recording.
+            // Keep just the changes in the study manifest, including mixed bars.
+            var sources = new List<Attribution>();
+            foreach (var bar in bars.Rows)
+                if (bar.Contributors is { } contributors && !contributors.Equals(sources.LastOrDefault()?.Contributors))
+                    sources.Add(new(Inputs.Ns(bar.StartUtc), contributors));
             result.Add(new(width, bars.Rows.Where(b => b.CorrectionOrigin != null)
-                .ToDictionary(b => Inputs.Ns(b.StartUtc), b => b.CorrectionOrigin!)));
+                .ToDictionary(b => Inputs.Ns(b.StartUtc), b => b.CorrectionOrigin!), sources.ToArray()));
         }
 
         var parts = new List<Segment>();
@@ -94,15 +107,22 @@ sealed record ParquetHistory(HistoryRequest Range, uint Instrument, Segment[] Pa
         if (source.Cursor != Range.AsOf) throw new NotSupportedException("Final projection at an earlier cursor.");
         var interval = TimeSpan.FromSeconds(width);
         var (from, to) = HistoryProjection.Range(request, interval);
-        var origins = Bars.Single(b => b.Seconds == width).Corrections;
+        var projection = Bars.Single(b => b.Seconds == width);
+        int attribution = -1;
         foreach (var b in Query<Candle>($"bars-{width}", (long)from, (long)to))
         {
+            while (attribution + 1 < projection.Sources.Length && projection.Sources[attribution + 1].From <= b.Time)
+                attribution++;
             var utc = DateTimeOffset.UnixEpoch.AddTicks(b.Time / 100);
             const decimal scale = 1_000_000_000m;
             Bar? values = (b.State & 8) == 0 ? null : new(utc, interval, b.Open / scale, b.High / scale,
                 b.Low / scale, b.Close / scale, b.Volume);
             yield return new(utc, interval, values, (TradeCoverageStatus)(b.State & 3), (b.State & 4) != 0,
-                b.Correction == 0 ? null : b.Correction) { CorrectionOrigin = origins.GetValueOrDefault(b.Time) };
+                b.Correction == 0 ? null : b.Correction)
+            {
+                CorrectionOrigin = projection.Corrections.GetValueOrDefault(b.Time),
+                Contributors = values == null || attribution < 0 ? null : projection.Sources[attribution].Contributors
+            };
         }
     }
 

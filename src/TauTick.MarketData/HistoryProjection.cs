@@ -30,6 +30,8 @@ public static class HistoryProjection
         if (request.StartUtc.Offset != TimeSpan.Zero || request.EndUtc.Offset != TimeSpan.Zero
             || request.StartUtc < DateTimeOffset.UnixEpoch || request.EndUtc <= request.StartUtc
             || request.AsOfRecord < 0 || request.AsOf?.Record < 0
+            || request.SourcePaths != null && (request.SourcePaths.Count == 0 || request.SourcePath != null
+                || request.AsOf != null || request.AsOfRecord != null)
             || request.AsOf != null && request.ThroughDay != null
             || request.ThroughDay < DateOnly.FromDateTime(request.EndUtc.AddTicks(-1).Date)
             || (request.AsOfRecord != null || request.SourcePath != null)
@@ -213,9 +215,11 @@ public static class HistoryProjection
         ulong step = Math.Min(width, Minute);
         var contributions = new Dictionary<ulong, CandleVersion>();
         var corrections = new Dictionary<ulong, (int Segment, long Record)>();
+        var sources = new Dictionary<ulong, BarContributors>();
         for (int i = 0; i < segments.Count; i++)
         {
             var segment = segments[i];
+            BarContributors? single = null;
             // The first event publishes the preceding recording's trailing notice.
             // Only later events can correct a candle closed by that publication.
             ulong afterFirst = Math.Max(watermark, pendingTime);
@@ -226,7 +230,15 @@ public static class HistoryProjection
 
             foreach (var (start, row) in latest)
             {
-                ulong parent = start - start % width;
+                // The first requested edge is the anchor, also for an overnight session.
+                ulong parent = start - (start - from) % width;
+                if (segments.Count > 1)
+                {
+                    if (!sources.TryGetValue(parent, out var previousSources))
+                        sources[parent] = single ??= new([i]);
+                    else if (previousSources.Segments[^1] != i)
+                        sources[parent] = new([.. previousSources.Segments, i]);
+                }
                 // The latest print has the greatest pre-publication watermark. A newer
                 // recording always wins over a higher record number in an older one.
                 ulong preceding = row.Record == segment.Boundary.FirstCompletion ? watermark : afterFirst;
@@ -263,6 +275,7 @@ public static class HistoryProjection
             yield return new(utc, interval, values, SessionTradeHistory.Coverage(ranges, start, start + width),
                 watermark >= start + width, corrected ? correction.Record : null)
             {
+                Contributors = sources.GetValueOrDefault(start),
                 CorrectionOrigin = corrected ? segments[correction.Segment].Origin : null
             };
         }

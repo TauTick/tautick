@@ -2,22 +2,53 @@ namespace TauTick.MarketData;
 
 public sealed record HistoryOrigin(string Path, string Revision);
 
+/// <summary>Ordered, immutable choices for a path-sensitive cursor, including earlier days.</summary>
+public sealed class HistorySelection(IReadOnlyList<HistoryOrigin> origins) : IEquatable<HistorySelection>
+{
+    public IReadOnlyList<HistoryOrigin> Origins { get; } = Array.AsReadOnly(origins.ToArray());
+    public bool Equals(HistorySelection? other) => other != null && Origins.SequenceEqual(other.Origins);
+    public override bool Equals(object? obj) => Equals(obj as HistorySelection);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var origin in Origins) hash.Add(origin);
+        return hash.ToHashCode();
+    }
+}
+
 /// <summary>FirstDay preserves the start of the source selection when narrowing the exchange range.
 /// Returned cursors bind the contract and the entire ordered selection. Omit SelectionRevision
 /// only when specifying a new position against the current catalog. ExplicitSource
 /// retains a single-file choice on a day with overlapping recordings.</summary>
 public sealed record HistoryCursor(HistoryOrigin Origin, long Record, DateOnly? FirstDay = null,
-    string? SelectionRevision = null, bool ExplicitSource = false);
+    string? SelectionRevision = null, bool ExplicitSource = false, HistorySelection? Selection = null);
 
 /// <summary>Exchange-time range. AsOf selects a file-local event in the ordered recordings.
 /// ThroughDay extends browsing to include later publications. AsOfRecord and SourcePath select one day.</summary>
 public sealed record HistoryRequest(string Symbol, DateTimeOffset StartUtc, DateTimeOffset EndUtc,
     long? AsOfRecord = null, bool CheckIntegrity = false, string? SourcePath = null,
-    HistoryCursor? AsOf = null, DateOnly? ThroughDay = null);
+    HistoryCursor? AsOf = null, DateOnly? ThroughDay = null, IReadOnlyList<string>? SourcePaths = null);
 
 public sealed record HistorySegment(HistoryOrigin Origin, ulong DeclaredStart, ulong? DeclaredEnd,
     DateTimeOffset VerifiedUtc, ReplayPosition? AsOf, IReadOnlyList<TradeCoverageRange> Coverage,
-    bool CacheHit, long OriginalBytesRead, string? Warning, int BlocksRead);
+    bool CacheHit, long OriginalBytesRead, string? Warning, int BlocksRead)
+{
+    public string SelectionReason { get; init; } = "";
+    public string Series { get; init; } = "";
+}
+
+public sealed class BarContributors(IReadOnlyList<int> segments) : IEquatable<BarContributors>
+{
+    public IReadOnlyList<int> Segments { get; } = Array.AsReadOnly(segments.ToArray());
+    public bool Equals(BarContributors? other) => other != null && Segments.SequenceEqual(other.Segments);
+    public override bool Equals(object? obj) => Equals(obj as BarContributors);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (int index in Segments) hash.Add(index);
+        return hash.ToHashCode();
+    }
+}
 
 /// <summary>Path, revision, verification and position identify the cursor recording.
 /// Coverage and I/O totals span the request. Segments are in publication order.</summary>
@@ -26,6 +57,10 @@ public sealed record HistorySource(string Path, string Symbol, uint InstrumentId
     bool CacheHit, long OriginalBytesRead, string? Warning)
 {
     public IReadOnlyList<HistorySegment> Segments { get; init; } = [];
+    /// <summary>Recordings that supplied visible prints, independent of coverage or clock progress.</summary>
+    public IEnumerable<HistorySegment> Contributors(TimeBarInterval bar) =>
+        bar.Values == null ? [] : bar.Contributors?.Segments.Select(i => Segments[i]) ?? Segments;
+
     public HistoryCursor Cursor { get; init; } = new(new(Path, Revision), AsOf?.Record ?? 0);
 }
 

@@ -29,20 +29,20 @@ public sealed partial class LocalMarketData
 {
     private Recording[]? pinnedRecordings;
 
-    /// <summary>Capture a browse selection, an exact completed event and its visible volume.
+    /// <summary>Capture an unambiguous selection or a full history cursor and an exact visible event.
     /// Segment ordinal -1 selects the last segment. All selected inputs are freshly verified.</summary>
     public async Task<ResearchReference> CaptureResearchAsync(HistoryRequest selection, int segmentOrdinal,
         long record, string description, CancellationToken cancellation = default, int? declaredContractYear = null)
     {
-        if (selection.AsOf != null || selection.AsOfRecord != null)
-            throw new ArgumentException("Research capture requires a browse selection and a separate exact event.");
-        HistorySource? source = null;
-        await foreach (var batch in StreamBarsAsync(selection with { CheckIntegrity = true }, TimeSpan.FromMinutes(1),
-            cancellation: cancellation)) source = batch.Source;
-        var dataset = BuildDataset(source!, selection, null, declaredContractYear, cancellation);
+        if (selection.AsOfRecord != null || selection.AsOf is { } cursor &&
+            (cursor.Selection == null || string.IsNullOrWhiteSpace(cursor.SelectionRevision) || cursor.FirstDay == null))
+            throw new ArgumentException("Research capture requires an unambiguous selection or a complete history cursor with ordered origins.");
+        var (source, dataset) = await ReadDataset(selection with { CheckIntegrity = true }, null, declaredContractYear, cancellation);
         if (segmentOrdinal == -1) segmentOrdinal = dataset.Segments.Count - 1;
         if (segmentOrdinal < 0 || segmentOrdinal >= dataset.Segments.Count || record <= 0)
             throw new InvalidDataException("Invalid research event position.");
+        if (selection.AsOf != null && segmentOrdinal == dataset.Segments.Count - 1 && record > source.Cursor.Record)
+            throw new InvalidDataException("The selected research event is beyond the inspected history cursor.");
         var recordings = await VerifyInputs(dataset, source!.Segments.Select(s => s.Origin.Path), cancellation);
         var (reader, request) = Bind(dataset, recordings, segmentOrdinal, record);
         var (actual, count, volume) = await Observe(reader, request, cancellation);
@@ -65,26 +65,47 @@ public sealed partial class LocalMarketData
         var recordings = await VerifyInputs(dataset, locations, cancellation);
         var all = new LocalMarketData(root, progress) { pinnedRecordings = recordings };
         var selection = new HistoryRequest(dataset.Symbol, dataset.StartUtc, dataset.EndUtc);
-        HistorySource? source = null;
-        await foreach (var batch in all.StreamBarsAsync(selection, TimeSpan.FromMinutes(1), cancellation: cancellation))
-            source = batch.Source;
-        var rebuilt = all.BuildDataset(source!, selection, dataset.Definitions, dataset.DeclaredContractYear, cancellation);
+        var (_, rebuilt) = await all.ReadDataset(selection, dataset.Definitions, dataset.DeclaredContractYear, cancellation);
         if (rebuilt.ComputeId() != reference.Event.DatasetId)
             throw new InvalidDataException("Verified recordings do not reproduce the saved dataset manifest.");
-        var (reader, request) = Bind(dataset, recordings, reference.Event.SegmentOrdinal, reference.Event.Position.Record);
-        var (actual, count, volume) = await Observe(reader, request, cancellation);
+        RetainAvailableCopies(recordings);
+        var (prepared, inspection) = Bind(dataset, recordings, reference.Event.SegmentOrdinal, reference.Event.Position.Record);
+        var (actual, count, volume) = await Observe(prepared, inspection, cancellation);
         if (actual.AsOf != reference.Event.Position)
             throw new InvalidDataException("Saved position is not the exact completed event in the verified recording.");
         if (count != reference.Observation.VisibleTradeCount || volume != reference.Observation.VisibleTradeVolume)
             throw new InvalidDataException("Saved observation does not match the verified event.");
-        return new(reference, reader, request with { AsOf = actual.Cursor });
+        // Preparation may have read an open file that has since been replaced,
+        // or served every row from cache. Neither proves what a path now names.
+        // Reopen the candidates and hash the live bytes before exporting paths.
+        var candidates = recordings.SelectMany(r => r.VerifiedCopies ?? [r]).Select(r => r.Header.Path);
+        var bound = await VerifyInputs(dataset, candidates, cancellation, bindPaths: true);
+        var (reader, request) = Bind(dataset, bound, reference.Event.SegmentOrdinal, reference.Event.Position.Record);
+        return new(reference, reader, request);
+    }
+
+    // Drop copies rejected during clock or minute preparation before
+    // offering inputs for trade preparation. This is only a provisional choice.
+    private void RetainAvailableCopies(Recording[] recordings)
+    {
+        if (recordings.All(r => r.VerifiedCopies == null)) return;
+        using var catalog = new HistoryCatalog(root);
+        for (int i = 0; i < recordings.Length; i++)
+        {
+            if (recordings[i].VerifiedCopies is not { } copies) continue;
+            var available = copies.Where(copy => catalog.CurrentVerification(copy) != null).ToArray();
+            if (available.Length == 0)
+                throw new InvalidDataException($"Required recording unavailable or changed: segment {i} SHA-256 {recordings[i].Verification!.Revision}");
+            recordings[i] = available[0] with { VerifiedCopies = available };
+        }
     }
 
     private (LocalMarketData, HistoryRequest) Bind(ResearchDataset dataset, Recording[] recordings, int ordinal, long record)
     {
         var prefix = recordings.Take(ordinal + 1).ToArray();
         var reader = new LocalMarketData(root, progress) { pinnedRecordings = prefix };
-        var cursor = new HistoryCursor(new(prefix[^1].Header.Path, prefix[^1].Verification!.Revision), record);
+        var cursor = BindCursor(dataset.Symbol, dataset.InstrumentId, prefix[0].Header.DeclaredStart,
+            prefix.Select(r => new HistoryOrigin(r.Header.Path, r.Verification!.Revision)).ToArray(), record);
         return (reader, new(dataset.Symbol, dataset.StartUtc, dataset.EndUtc, AsOf: cursor));
     }
 
@@ -102,6 +123,23 @@ public sealed partial class LocalMarketData
         return (source!, count, volume);
     }
 
+    // Catalog facts must remain protected after the final batch until the
+    // portable manifest has copied the recording evidence.
+    private async Task<(HistorySource, ResearchDataset)> ReadDataset(HistoryRequest selection,
+        IReadOnlyList<ResearchDefinition>? definitions, int? year, CancellationToken cancellation)
+    {
+        using var lease = new HistoryLease();
+        // A manifest must never rerank an inspected execution selection using
+        // minute preparation costs. Resolve ambiguity before preparing any data.
+        using var plan = new HistoryPlan(root) { RequireUnique = true };
+        HistorySource? source = null;
+        var width = TimeSpan.FromMinutes(1);
+        await foreach (var batch in Stream(selection, width, 1024,
+            (loads, coverage, from, to) => Bars(loads, coverage, from, to, width), cancellation, lease, reservation: plan))
+            source = batch.Source;
+        return (source!, BuildDataset(source!, selection, definitions, year, cancellation));
+    }
+
     private ResearchDataset BuildDataset(HistorySource source, HistoryRequest selection,
         IReadOnlyList<ResearchDefinition>? savedEvidence, int? declaredContractYear, CancellationToken cancellation)
     {
@@ -117,7 +155,8 @@ public sealed partial class LocalMarketData
                 .Select(r => new TradeCoverageRange(Math.Max(from, r.StartNanoseconds), Math.Min(to, r.EndNanoseconds))));
         var segments = source.Segments.Select((s, i) =>
         {
-            var facts = catalog.Find(new(s.Origin.Revision, source.Symbol, source.InstrumentId, "clock"))!.Facts!;
+            var facts = catalog.Find(new(s.Origin.Revision, source.Symbol, source.InstrumentId, "clock"))?.Facts
+                ?? throw new InvalidDataException($"Missing or damaged clock evidence for {s.Origin.Path}.");
             var window = FuturesContract.RecordingWindow(s.DeclaredStart, s.DeclaredEnd,
                 facts.FirstIndex, facts.LastIndex, facts.AllIndexed);
             var resolved = resolver.Resolve(window, facts.FirstActivity, facts.LastActivity, cancellation);
@@ -150,37 +189,60 @@ public sealed partial class LocalMarketData
         Parse(d.Activation), Parse(d.End), d.InvalidLifetime, d.Deleted, d.Tick) { IncompleteFile = d.IncompleteFile };
 
     private async Task<Recording[]> VerifyInputs(ResearchDataset dataset, IEnumerable<string> locations,
-        CancellationToken cancellation)
+        CancellationToken cancellation, bool bindPaths = false)
     {
         var wanted = dataset.Segments.Select(s => s.Revision).ToHashSet(StringComparer.Ordinal);
-        var found = new Dictionary<string, Recording>(StringComparer.Ordinal);
+        var found = new Dictionary<string, List<Recording>>(StringComparer.Ordinal);
         var problems = new List<string>();
+        var bindings = new Dictionary<string, FileSnapshot>(StringComparer.Ordinal);
+        using var catalog = new HistoryCatalog(root);
         foreach (string path in locations.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal))
         {
             cancellation.ThrowIfCancellationRequested();
             try
             {
-                var stamp = SourceStamp.Read(path);
-                using var input = File.OpenRead(path);
+                long observation = catalog.BeginObservation();
+                using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                var opened = FileSnapshot.Read(input.SafeFileHandle);
+                var stamp = opened.Stamp;
+                if (bindPaths) progress?.Invoke(new("research-bind", path, 0));
                 string revision = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellation));
-                if (!wanted.Contains(revision) || found.ContainsKey(revision)) continue;
-                input.Position = 0;
-                var header = ReadHeader(path, input);
-                if (SourceStamp.Read(path) != stamp) throw new IOException($"Input changed during verification: {path}");
+                // A candidate can contradict a live registration even when it
+                // is not part of this reference or a duplicate already matched.
+                catalog.RequireReverification(path, observation, observedRevision: revision);
+                if (!wanted.Contains(revision)) continue;
+                progress?.Invoke(new("research-hashed", path, stamp.Length));
+                var header = catalog.ReadHashedHeader(path, input, opened, observation, cancellation);
                 if (header.UniqueInstrument(dataset.Symbol) != dataset.InstrumentId)
                     throw new InvalidDataException($"Required revision {revision} does not map the saved instrument.");
-                found.Add(revision, new(header, new(stamp, revision, DateTimeOffset.UtcNow), stamp));
-                progress?.Invoke(new("research-verified", path, stamp.Length));
+                var verified = Verification.FromHash(opened, revision, observation);
+                catalog.Register(header, verified);
+                if (!found.TryGetValue(revision, out var copies)) found.Add(revision, copies = []);
+                copies.Add(new(header, verified, opened));
+                if (bindPaths) bindings.Add(path, opened);
+                else progress?.Invoke(new("research-verified", path, stamp.Length));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                or DatabentoDotNet.Dbn.DbnException or ZstdSharp.ZstdException)
             { problems.Add($"{path}: {ex.Message}"); }
         }
-        var missing = dataset.Segments.Where(s => !found.ContainsKey(s.Revision)).ToArray();
+        if (bindPaths)
+        {
+            // A newer catalog observation can supersede an earlier path
+            // while we are still hashing the rest of the selection.
+            foreach (var copies in found.Values)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                copies.RemoveAll(copy => catalog.CurrentVerification(copy, bindings[copy.Header.Path]) == null);
+            }
+        }
+        var missing = dataset.Segments.Where(s => !found.TryGetValue(s.Revision, out var copies) || copies.Count == 0).ToArray();
         if (missing.Length != 0)
             throw new InvalidDataException($"Required recording unavailable or changed: {string.Join(", ", missing.Select(s => $"segment {s.Ordinal} SHA-256 {s.Revision}"))}. {string.Join(" ", problems)}");
-        var result = dataset.Segments.Select(s => found[s.Revision]).ToArray();
-        using var catalog = new HistoryCatalog(root);
-        foreach (var recording in result) catalog.Register(recording.Header, recording.Verification);
-        return result;
+        return dataset.Segments.Select(s =>
+        {
+            var copies = found[s.Revision];
+            return bindPaths || copies.Count == 1 ? copies[0] : copies[0] with { VerifiedCopies = copies.ToArray() };
+        }).ToArray();
     }
 }

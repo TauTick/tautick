@@ -10,6 +10,9 @@ public sealed record TimeBarInterval(DateTimeOffset StartUtc, TimeSpan Interval,
     /// <summary>Qualifies CorrectionRecord when reading multiple recordings.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HistoryOrigin? CorrectionOrigin { get; init; }
+    /// <summary>Zero-based source segment indexes for prices and volume in a multi-recording bar.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BarContributors? Contributors { get; init; }
     public bool IsComplete => IsClosed && Coverage == TradeCoverageStatus.Complete;
     public bool IsKnownQuiet => Values is null && Coverage == TradeCoverageStatus.Complete;
     public long? Volume => Values?.Volume ?? (IsKnownQuiet ? 0L : null);

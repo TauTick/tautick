@@ -37,7 +37,7 @@ static class Analytics
         for (int part = 0; part < Parts; part++)
         {
             var key = Key(part);
-            using var writer = sql ? null : new HistoryWriter(directory, key);
+            using var writer = sql ? null : new HistoryWriter(directory, key, _ => true);
             var ticks = new List<Tick>();
             long record = 0;
             for (int slot = part * Slots; slot < (part + 1) * Slots; slot++)
@@ -59,7 +59,9 @@ static class Analytics
             else
             {
                 var digest = writer!.Finish();
-                File.Move(writer.TemporaryPath, Path.Combine(directory, key.Name));
+                writer.Seal();
+                writer.VerifyStaging(digest, CancellationToken.None);
+                writer.Publish(Path.Combine(directory, key.Name));
                 File.WriteAllBytes($"{directory}/{part:D2}.index", digest);
             }
         }

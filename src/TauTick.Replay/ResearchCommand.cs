@@ -12,12 +12,12 @@ namespace TauTick.Replay;
 internal static class ResearchCommand
 {
     private const string Usage = """
-        TauTick.Replay research save STORE NAME CACHE SYMBOL START_UTC END_UTC SEGMENT RECORD DESCRIPTION [--year YYYY]
+        TauTick.Replay research save STORE NAME CACHE SYMBOL START_UTC END_UTC SEGMENT RECORD DESCRIPTION [--cursor JSON] [--year YYYY]
         TauTick.Replay research inspect STORE NAME
         TauTick.Replay research reopen STORE NAME CACHE LOCATION [LOCATION ...]
         SEGMENT is zero-based; -1 selects the last recording. RECORD must close an event.
         LOCATION is a file or a folder of .dbn.zst recordings. Output is JSON lines.
-        Save binds the browse selection (including next-day midnight publications when present).
+        Supply the full history source.Cursor to bind the inspected recordings. Required for competing sources.
         An explicit year is retained as caller-declared evidence, never inferred from filenames.
         """;
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
@@ -37,13 +37,23 @@ internal static class ResearchCommand
             if (args is ["inspect", _, var name]) { Write(store.Read(name)); return 0; }
             if (args is ["save", _, var saveName, var cache, var symbol, var start, var end, var segment, var record, var description, .. var options])
             {
-                int? year = options switch
+                int? year = null;
+                HistoryCursor? cursor = null;
+                for (int i = 0; i < options.Length; i += 2)
                 {
-                    [] => null,
-                    ["--year", var text] => int.Parse(text, CultureInfo.InvariantCulture),
-                    _ => throw new ArgumentException(Usage)
-                };
-                var reference = await Reader(cache).CaptureResearchAsync(new(symbol, Utc(start), Utc(end)),
+                    if (i + 1 == options.Length) throw new ArgumentException(Usage);
+                    switch (options[i])
+                    {
+                        case "--year" when year == null:
+                            year = int.Parse(options[i + 1], CultureInfo.InvariantCulture);
+                            break;
+                        case "--cursor" when cursor == null:
+                            cursor = HistoryCommand.ParseCursor(options[i + 1]);
+                            break;
+                        default: throw new ArgumentException(Usage);
+                    }
+                }
+                var reference = await Reader(cache).CaptureResearchAsync(new(symbol, Utc(start), Utc(end), AsOf: cursor),
                     int.Parse(segment, CultureInfo.InvariantCulture), long.Parse(record, CultureInfo.InvariantCulture),
                     description, stop.Token, year);
                 store.Save(saveName, reference, stop.Token);

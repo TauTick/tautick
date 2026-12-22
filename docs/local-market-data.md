@@ -2,7 +2,7 @@
 
 **Design proposal.** The library will help [discretionary futures traders](adr/0004-build-an-extensible-research-framework.md) investigate a setup visually, turn it into a rule and test it across sessions. The same C# library will serve interactive research and headless scans. [The trader controls loading and can override the source](adr/0007-load-history-and-choose-its-source.md).
 
-The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades across daily recordings of one contract. It builds 15-second candles from indexed executions and uses saved minutes for M1 and higher timeframes. It [routes late publications](local-history.md#finding-a-late-print) and identifies the verified revision and visible coverage of each segment. The broader workflows below remain proposed.
+The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades across daily recordings of one contract. It builds 15-second candles from indexed executions and uses saved minutes for M1 and higher timeframes. It [routes late publications](local-history.md#finding-a-late-print) and identifies the verified revision and visible coverage of each segment. The same reader now [selects daily MBO inputs](local-history.md#select-and-inspect-recordings), [shares builds and cached data and protects pins](local-history.md#share-reads-and-keep-a-range-offline), and [supports exchange sessions and explicit contract rolls](local-history.md#trading-sessions-and-contract-rolls). The broader desktop, multi-schema and strategy workflows below remain proposed.
 
 Today the workspace [combines daily market-by-order (MBO) recordings for one contract](historical-candle-generation.md#multi-day-workspace-import), hashes each original on every open and reuses cached 15-second intervals. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
@@ -110,13 +110,13 @@ The [Parquet and DuckDB study](history-research-evaluation.md) recommends an opt
 
 | Action | What the library does |
 | --- | --- |
-| First load of a required recording | Compute SHA-256 over the original bytes. Record the digest and verification time in the catalog alongside the file location, size, last modification time and file identity where available. Tie derived data to that content revision. Track which intervals and inputs have verified coverage separately. |
+| First load of a required recording | Compute SHA-256 over the original bytes. Record the digest and verification time in the catalog alongside the file location, size, modification time, change time and file identity. Tie derived data to that content revision. Track which intervals and inputs have verified coverage separately. |
 | Open or restore | Compare inexpensive file metadata with the catalog. If it matches, read compatible cached ranges for the recorded revision without hashing the original again. Continue to check contract, series definition, cache version and coverage. |
 | Original is missing or unreadable | Allow access to compatible ranges from the last verified revision that pass the [cache checks](#checking-the-binary-cache). Show “Original recording unavailable. Using cached data.” Keep the last verification time and identify the recording needed for any uncached detail or fresh verification. |
 | Original is readable but metadata changed or cannot be compared | Rehash the affected file before treating cached results as current. If the digest matches, refresh the metadata and reuse the cache. If it differs, register a new revision and invalidate [dependent results](market-data-engine.md#bars-and-the-month-catalog) for that source. |
 | Check integrity or require a freshly verified rerun | Hash the requested originals even if metadata matches. Compare against the expected revisions and report any mismatch. Never silently substitute a new revision for a [saved experiment](recorded-session-research.md#what-a-saved-experiment-must-retain). |
 
-This assumes archival files normally stay unchanged. A same-size edit with a preserved modification time can escape the metadata check. Show when the contents were last verified and offer **Check integrity** on demand. When building new cache entries from an original, check the bytes consumed during decoding against the accepted revision before publishing. A change during import must leave the previous entry intact.
+This assumes archival files normally stay unchanged. The [indexed reader](local-history.md#verification-and-recovery) uses file identity to detect replacements and change time to detect in-place edits, including after overlapping checks. Show when the contents were last verified and offer **Check integrity** on demand. When building new cache entries from an original, check the bytes consumed during decoding against the accepted revision before publishing. A change during import must leave the previous entry intact.
 
 ## Checking the binary cache
 
@@ -214,7 +214,7 @@ Test two charts requesting the same uncached minute while a scan runs. Count one
 
 Compare a VWAP lookup using loaded M1 bars with an uncached trade-based calculation. Verify that only the second warns in this fixture. Cancel during decoding and warmup in separate runs. Check that the chart still responds to input, measure the wait for cancellation and confirm that a retry sees no partial state.
 
-Automatic RAM sizing, storage of pins smaller than a file and exact eviction order remain open. Windows and physical drive comparisons, ties between equivalent sources and rollover rules also need work.
+The [shared history contract](local-history.md#share-reads-and-keep-a-range-offline) specifies the headless defaults, file-granularity pins, eviction order and automatic selection ties. The first rollover rule uses explicit trading dates. The [headless tests](shared-history-validation.md#headless-tests) cover Linux and Windows. Windows performance, physical drives and integration with strategy workloads need further checks.
 
 With synthetic M1 bars and a compatible MBO recording, verify that a candle-only request reads zero MBO records. Request the M1 chart and heatmap together and verify one shared decode, the displayed source and the reason for choosing it. Override the candle source and confirm that a deliberate gap remains visible. Repeat after changing a source revision to check invalidation.
 

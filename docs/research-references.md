@@ -8,7 +8,7 @@ not include experiments, strategies, arming actions, a bookmark UI or order-book
 
 ## Try save, relocate and reopen
 
-From the repository root in Bash, with the [.NET SDK](development.md#build-test-and-launch),
+From the repository root in Bash, with `jq` and the [.NET SDK](development.md#build-test-and-launch),
 run this example. The input is the repository's invented DBN fixture. All copies,
 outputs and databases are disposable and outside Git. Each CLI invocation is a fresh process.
 
@@ -20,8 +20,11 @@ work=$(mktemp -d)
 mkdir "$work/original"
 cp tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst "$work/original/"
 dotnet "$cli" history register "$work/cache" "$work/original"
+dotnet "$cli" history trades "$work/cache" ESZ2023 2023-11-14T11:59Z 2023-11-14T12:02Z \
+  --summary > "$work/inspected.json"
+cursor=$(jq -c '.source.Cursor' "$work/inspected.json")
 dotnet "$cli" research save "$work/research.sqlite" observation "$work/cache" \
-  ESZ2023 2023-11-14T11:59Z 2023-11-14T12:02Z 0 6 'Visible volume at event 6'
+  ESZ2023 2023-11-14T11:59Z 2023-11-14T12:02Z 0 6 'Visible volume at event 6' --cursor "$cursor"
 dotnet "$cli" research reopen "$work/research.sqlite" observation "$work/cache" \
   "$work/original" > "$work/before.jsonl"
 mv "$work/original" "$work/relocated"
@@ -32,10 +35,25 @@ dotnet "$cli" research reopen "$work/research.sqlite" observation "$work/cache" 
   "$work/relocated" > "$work/after.jsonl"
 ```
 
-`save` accepts `STORE NAME CACHE SYMBOL START_UTC END_UTC SEGMENT RECORD DESCRIPTION`.
-The segment ordinal is zero-based in the ordered browse selection; `-1` chooses its
+`save` accepts `STORE NAME CACHE SYMBOL START_UTC END_UTC SEGMENT RECORD DESCRIPTION`
+with optional `--cursor JSON` and `--year YYYY`. Pass the entire `source.Cursor` from
+the inspected history result to bind its ordered recording paths and revisions.
+If multiple compatible recordings map the same day, the CLI requires this cursor.
+Without one, capture resolves the current unambiguous selection and cannot detect
+which revisions were present during an earlier inspection.
+
+The segment ordinal is zero-based in that ordered selection. Use `-1` for its
 last recording. Obtain positions from `history` results. A record must close an event
-for this instrument: zero, an interior event record and a record past EOF fail.
+for this instrument. Zero, an interior event record and a record past EOF fail.
+The event must be visible at the supplied cursor. A missing input or a changed
+revision on any selected day stops capture before it saves the observation.
+With `--cursor`, the error identifies the affected segment, expected SHA-256
+digest and path from the inspected selection, even if the catalog has since
+registered a different revision or moved that path to an earlier UTC day.
+If the days change order, the reported ordinals still refer to the inspected cursor.
+For example, if the final recording moves before the middle one in a three-file
+selection, capture checks the original paths and reports segment 2. The unchanged
+middle recording is still available. A failed save leaves existing observations intact.
 The selected exchange interval may extend beyond the saved event. Its full input
 selection remains required, including files after that event. Browse selection uses
 the [history range rules](local-history.md#range-and-cursor-contract), including the
@@ -65,8 +83,10 @@ Check the command's exit status before accepting its output as complete.
 [ResearchDataset and ResearchReference](../src/TauTick.MarketData/ResearchReference.cs)
 are provider-file-independent models. The adapter's
 [CaptureResearchAsync and ReopenResearchAsync](../src/TauTick.Adapters.Databento/Research/ResearchHistory.cs)
-use the existing history reader and projections. Capture accepts a browse `HistoryRequest`,
+use the existing history reader and projections. Capture accepts a `HistoryRequest`,
 segment ordinal, completed record and description, plus an optional `declaredContractYear`.
+Set `AsOf` to the inspected `HistorySource.Cursor` with its complete `Selection.Origins`.
+For a new selection, explicit `SourcePath` or `SourcePaths` can resolve competing inputs.
 It verifies every selected source, builds the manifest and counts visible trades in bounded
 batches. It does not retain the entire month of trades in memory.
 
@@ -79,14 +99,48 @@ keep the saved interval and event. Later candles, trades and corrections stay in
 Saved normalized definition evidence travels with the reference; relocation does not
 require reconstructing the original folder's definition inventory.
 
-The returned `LocalCursor` uses the ordinary path-sensitive selection digest. Normal
-history cursors retain their stale-selection checks. Research reads use the exact
-verified selection even if the cache catalog also contains competing recordings. After
-reopening, repeated reads use the ordinary metadata and cached block checks; they do not
-rehash all inputs on every query. Recorded inputs must remain immutable. Explicit reopening
-always performs fresh SHA-256 verification, including against replacements with preserved
-length and modification time. The [history cache contract](local-history.md#verification-and-recovery)
-still governs ordinary cached reads and repairs.
+The returned `LocalCursor` carries the [ordered paths and revisions](local-history.md#select-and-inspect-recordings)
+through the saved event, alongside the path-sensitive selection digest. Export the entire
+cursor for use with `history --cursor`. A competing same-day file cannot replace an
+earlier or final segment. A missing required revision fails explicitly. Automatic
+eviction preserves the durable store. A history pin protects prepared files, while
+portable reopen still requires verified originals. Research reads use the exact
+verified selection even if the cache catalog also contains competing recordings.
+
+Explicit reopen first hashes the supplied files to identify exact compressed
+revisions. A conflicting digest disables metadata-only reuse of that path in the
+shared catalog, even when another copy matches or reopening fails. The catalog
+orders checks of relocated files before their first registration, too. Each matching
+file is registered once verified, even if a different required file is unavailable.
+When several locations contain the same required bytes, preparation can use any
+of those verified copies. If a copy disappears or fails verification, a retry
+starts at the beginning of another copy. A completed decode of an open file
+remains usable after a rename.
+
+Before exporting the local cursor, reopen reads the surviving candidates again
+and checks their SHA-256 digests. It compares each open file’s identity and
+change time with the live path after hashing and checks the bindings again
+after scanning all copies. A file replaced during verification cannot supply
+the cursor path, even if its length and modification time match.
+If a header becomes unreadable after hashing, the reader invalidates that
+copy’s verification and continues checking the remaining candidates.
+Each segment binds to the first surviving verified copy in caller order. If no
+copy remains for a required revision, reopen reports the segment and revision
+and leaves the saved observation intact. A newer verification takes precedence
+over an older scan still in progress.
+
+Keep the recordings immutable after verification. The local cursor requires
+the chosen paths. Subsequent queries use the ordinary [history cache checks](local-history.md#verification-and-recovery)
+without hashing all inputs again. If the file’s change time differs from the
+saved value, the reader verifies it again even if its modification time was restored.
+Each read through an existing `ResearchHistory`
+checks the shared catalog before reusing a verification. If another check invalidates
+the digest or finds different bytes, the reader rechecks the available original
+even when its file identity, length and modification time match. A different
+revision stops the read. If the original is missing, the reader can return
+the exact cached result with a warning. If preparation needs an unavailable recording, the error
+identifies the segment and expected SHA-256 digest. To relocate, reopen the portable
+reference.
 
 ## Canonical dataset v1
 
@@ -146,8 +200,9 @@ dotnet test tests/TauTick.MarketData.Tests -c Release --filter FullyQualifiedNam
 dotnet test tests/TauTick.Adapters.Databento.Tests -c Release --filter FullyQualifiedName~ResearchReferenceTests
 ```
 
-These are headless tests. Windows execution and power-loss behavior on physical storage
-remain unverified; process termination is not a power-loss simulation.
+The [Linux and Windows headless tests](shared-history-validation.md#headless-tests)
+cover replacement, relocation, cursor binding and process termination. Power loss on
+physical storage remains unverified.
 
 ## ESZ6 month validation on Linux
 
