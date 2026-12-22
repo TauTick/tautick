@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DbnException = DatabentoDotNet.Dbn.DbnException;
 using Microsoft.Data.Sqlite;
 using TauTick.MarketData;
+using ZstdSharp;
 
 namespace TauTick.Adapters.Databento;
 
@@ -245,6 +247,8 @@ internal sealed partial class HistoryCatalog : IDisposable
             throw new ArgumentException("Expected a complete ordered cursor selection ending at the cursor recording.");
         var required = saved?.Select(o => o.Path).ToHashSet(StringComparer.Ordinal)
             ?? request.SourcePaths?.Select(Path.GetFullPath).ToHashSet(StringComparer.Ordinal);
+        if (saved != null && required!.Count != saved.Count)
+            throw new ArgumentException("Expected distinct cursor recording paths.");
         // Selection can fail before the per-recording reader gets to verify
         // this path. Preserve the identity supplied by the cursor in that case.
         string Describe(string path)
@@ -289,8 +293,11 @@ internal sealed partial class HistoryCatalog : IDisposable
             """;
         command.Parameters.AddWithValue("$selected", (object?)selected ?? DBNull.Value);
         command.Parameters.AddWithValue("$paths", required == null ? DBNull.Value : JsonSerializer.Serialize(required));
-        command.Parameters.AddWithValue("$first", first);
-        command.Parameters.AddWithValue("$last", last);
+        // A re-registration can move the final path ahead of another inspected
+        // day. Resolve the exact paths before trusting either date bound.
+        bool exact = requireUnique && saved != null;
+        command.Parameters.AddWithValue("$first", exact ? long.MinValue : first);
+        command.Parameters.AddWithValue("$last", exact ? long.MaxValue : last);
         using var rows = command.ExecuteReader();
         using var selection = new HistoryLease();
         var headerKeys = new Dictionary<RecordingHeader, string>();
@@ -310,6 +317,33 @@ internal sealed partial class HistoryCatalog : IDisposable
         if (required != null && !required.SetEquals(candidates.Select(c => c.Header.Path)))
             throw new FileNotFoundException($"Required recording unavailable in selection: {NamesMissing()}");
         string NamesMissing() => string.Join(", ", required!.Except(candidates.Select(c => c.Header.Path)).Select(Describe));
+
+        if (requireUnique && saved != null &&
+            (!saved.Select(o => o.Path).SequenceEqual(candidates.Select(c => c.Header.Path))
+             || candidates.Any(c => (long)Day(c) < first || (long)Day(c) > last)))
+        {
+            // Order alone cannot distinguish the path that moved from the ones
+            // it crossed. Compare by original identity on this failure path.
+            var byPath = candidates.ToDictionary(c => c.Header.Path, StringComparer.Ordinal);
+            for (int i = saved.Count - 1; i >= 0; i--)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var origin = saved[i];
+                var candidate = byPath[origin.Path];
+                long day = (long)Day(candidate);
+                if (candidates[i].Header.Path == origin.Path && day >= first && day <= last)
+                    continue;
+                Recording current;
+                try { current = inspect(candidate).Input; }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DbnException or ZstdException)
+                {
+                    throw new InvalidDataException($"Cannot verify {Describe(origin.Path)}. {ex.Message}", ex);
+                }
+                if (current.Verification!.Revision != origin.Revision)
+                    throw new InvalidDataException($"Required recording changed: {Describe(origin.Path)}.");
+            }
+            throw new InvalidDataException("Cursor recording order or date range does not match the inspected selection.");
+        }
 
         RecordingHeader? Refresh(Recording input)
         {
@@ -400,13 +434,6 @@ internal sealed partial class HistoryCatalog : IDisposable
             return Choose(group.Where(r => !rejected.Contains(r.Header.Path)), request.Symbol, series, window,
                 request.AsOfRecord, inspect, cancellation);
         }).ToList();
-        // A rescan can move a path past another selected day. Capture must
-        // report the original ordinals before pairing revisions by position.
-        if (requireUnique && saved != null && !saved.Select(o => o.Path).SequenceEqual(recordings.Select(r => r.Header.Path)))
-        {
-            var moved = saved.Where((o, i) => i >= recordings.Count || o.Path != recordings[i].Header.Path);
-            throw new InvalidDataException($"Cursor recording order changed: {string.Join(", ", moved.Select(o => Describe(o.Path)))}.");
-        }
         if (request.AsOf != null && recordings[^1].Header.Path != Path.GetFullPath(request.AsOf.Origin.Path))
             throw new InvalidDataException($"Cursor recording does not map {request.Symbol}: {Describe(request.AsOf.Origin.Path)}");
         if (!CompatibleMappings(recordings, request.Symbol))

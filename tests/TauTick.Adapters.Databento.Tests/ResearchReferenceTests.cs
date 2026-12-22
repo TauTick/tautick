@@ -863,23 +863,61 @@ public sealed class ResearchReferenceTests : IDisposable
         Assert.Contains(origin.Path, result.Log);
     }
 
+    private void RegisterDay(LocalMarketData library, string name, ulong time)
+    {
+        using var file = new SyntheticMboFile(time, symbol: "ESZ2023");
+        file.Row('T', price: 99, size: 2, eventTime: time, receiveTime: time);
+        string path = Path.Combine(Inputs, name);
+        File.WriteAllBytes(path, file.Compress());
+        library.RegisterFile(path, Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CliCaptureNamesChangedFinalRecordingWhenItMovesBeforeMiddle(bool existingStore)
+    {
+        var library = Create();
+        RegisterDay(library, "middle.dbn.zst", Edge + 2 * HistoryProjection.Day);
+        RegisterDay(library, "last.dbn.zst", Edge + 3 * HistoryProjection.Day);
+        var query = Selection() with { StartUtc = Midnight, EndUtc = Midnight.AddDays(3).AddMinutes(1) };
+        var cursor = (await library.GetTradesAsync(query, Token)).Source.Cursor;
+        Assert.Equal(3, cursor.Selection!.Origins.Count);
+        var last = cursor.Selection.Origins[2];
+        var middle = cursor.Selection.Origins[1];
+        Assert.Equal(Path.Combine(Inputs, "last.dbn.zst"), last.Path);
+        string[] save = ["save", Store, "original", Cache, query.Symbol, "2023-11-14T00:00Z", "2023-11-17T00:01Z",
+            "0", "4", "late publication", "--cursor", JsonSerializer.Serialize(cursor)];
+        if (existingStore)
+        {
+            var unchanged = await Cli(save);
+            Assert.True(unchanged.Code == 0, unchanged.Log);
+        }
+
+        RegisterDay(library, "last.dbn.zst", Edge + HistoryProjection.Day);
+        save[2] = "changed";
+        var result = await Cli(save);
+        Assert.Equal(1, result.Code);
+        if (existingStore)
+        {
+            var store = new ResearchReferenceStore(Store);
+            Assert.Equal(last.Revision, store.Read("original").Dataset.Segments[2].Revision);
+            Assert.Throws<KeyNotFoundException>(() => store.Read("changed"));
+        }
+        else Assert.False(File.Exists(Store));
+        Assert.Contains($"segment 2 SHA-256 {last.Revision} at {last.Path}", result.Log);
+        Assert.DoesNotContain($"segment 1 SHA-256 {middle.Revision}", result.Log);
+    }
+
     [Fact]
     public async Task CliCaptureUsesInspectedOrdinalsWhenRegistrationReordersDays()
     {
         var library = Create();
-        void WriteDay(string path, ulong time)
-        {
-            using var file = new SyntheticMboFile(time, symbol: "ESZ2023");
-            file.Row('T', price: 99, size: 2, eventTime: time, receiveTime: time);
-            File.WriteAllBytes(path, file.Compress());
-            library.RegisterFile(path, Token);
-        }
-
-        WriteDay(Path.Combine(Inputs, "last.dbn.zst"), Edge + 2 * HistoryProjection.Day);
+        RegisterDay(library, "last.dbn.zst", Edge + 2 * HistoryProjection.Day);
         var query = Selection() with { EndUtc = Midnight.AddDays(2).AddMinutes(1) };
         var cursor = (await library.GetTradesAsync(query, Token)).Source.Cursor;
         var first = cursor.Selection!.Origins[0];
-        WriteDay(first.Path, Edge + HistoryProjection.Day);
+        RegisterDay(library, Path.GetFileName(first.Path), Edge + HistoryProjection.Day);
         var result = await Cli("save", Store, "one", Cache, query.Symbol, "2023-11-13T23:59Z", "2023-11-16T00:01Z",
             "0", "1", "first trade", "--cursor", JsonSerializer.Serialize(cursor));
         Assert.Equal(1, result.Code);

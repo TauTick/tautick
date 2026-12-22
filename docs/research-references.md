@@ -51,6 +51,9 @@ With `--cursor`, the error identifies the affected segment, expected SHA-256
 digest and path from the inspected selection, even if the catalog has since
 registered a different revision or moved that path to an earlier UTC day.
 If the days change order, the reported ordinals still refer to the inspected cursor.
+For example, if the final recording moves before the middle one in a three-file
+selection, capture checks the original paths and reports segment 2. The unchanged
+middle recording is still available. A failed save leaves existing observations intact.
 The selected exchange interval may extend beyond the saved event. Its full input
 selection remains required, including files after that event. Browse selection uses
 the [history range rules](local-history.md#range-and-cursor-contract), including the
