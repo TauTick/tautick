@@ -1,5 +1,7 @@
 # Recorded-session research: longer-term workflow
 
+The [research workspace](research-workspace.md) implements historical observations, paired replay, lead-in and seeking. Strategy experiments, detector warmup and arming remain proposed.
+
 This proposal describes the owner's intended NQ experiment workflow. The desktop already displays historical CSV candles and the standalone Replay Inspector browses and replays intervals from a daily MBO recording. The headless engine now saves [portable interval references with one observation](research-references.md). The interactive experiment workflow, detector warmup, manual arming and configuration comparisons are still proposed. The full experiment needs a suitable NQ recording. [Current platform status](platform-status.md) · [Inspector guide](replay-inspector.md) · [Sample-data guide](sample-data/README.md)
 
 ## Purpose and experience

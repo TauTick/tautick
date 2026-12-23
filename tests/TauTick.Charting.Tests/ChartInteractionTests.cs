@@ -435,6 +435,39 @@ public sealed class ChartInteractionTests
     }
 
     [AvaloniaFact]
+    public void DepthOnlyPriceAxisScalesAndResetsWithoutLosingTimeZoom()
+    {
+        var chart = new BarChart();
+        var start = DateTimeOffset.UnixEpoch;
+        var end = start.AddSeconds(45);
+        var range = new ChartTimeRange(start.Ticks, end.Ticks);
+        chart.SetEmptyTimeRange(range, TimeSpan.FromSeconds(15));
+        using var host = new Host(chart);
+        var book = new DepthSample(DepthStatus.Available, [new(99_000_000_000, 12)], []);
+        chart.SetLiquidity([new(start, end, book, false, book)]);
+        var plot = chart.PreparedLayout!.Plot;
+        var axis = new Point(plot.Right + 10, plot.Center.Y);
+        host.Window.MouseWheel(plot.Center, new(0, 3));
+        var zoom = chart.VisibleTimeRange;
+        Assert.NotEqual(range, zoom);
+        Assert.Null(chart.Dataset);
+        Assert.Single(chart.PreparedLayout!.Prices);
+        Drag(host.Window, axis, new(0, 160));
+        Assert.Equal(new ChartPriceRange(98, 100), chart.ManualPriceRange);
+        Assert.Equal(zoom, chart.VisibleTimeRange);
+        Drag(host.Window, plot.Center, new(0, 40));
+        Assert.True(chart.ManualPriceRange!.Value.Low > 98);
+        DoubleClick(chart, axis);
+        Assert.Null(chart.ManualPriceRange);
+        Assert.Equal(zoom, chart.VisibleTimeRange);
+        Assert.Equal(99m, chart.Viewport!.Low);
+        Assert.Equal(99m, chart.Viewport.High);
+        chart.SetLiquidity([]);
+        Drag(host.Window, axis, new(0, 80));
+        Assert.Null(chart.ManualPriceRange);
+    }
+
+    [AvaloniaFact]
     public void ReplayFramesRetainManualPricesThroughUnpricedAndFlatSnapshots()
     {
         var chart = new BarChart();

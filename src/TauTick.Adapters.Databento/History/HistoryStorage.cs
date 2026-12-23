@@ -11,7 +11,15 @@ public sealed record HistoryCacheUsage(long MemoryBudget, long ResidentBytes, lo
     long IndexReads, long BlockReads, long CatalogDecodes, long SharedWaits);
 
 public sealed record HistoryPin(string Name, string Symbol, uint InstrumentId, DateTimeOffset StartUtc,
-    DateTimeOffset EndUtc, TimeSpan? Interval, HistoryCursor Cursor);
+    DateTimeOffset EndUtc, TimeSpan? Interval, HistoryCursor Cursor)
+{
+    // Older pins carry only a publication cursor. Retain that conservative limit.
+    public bool IncludeTrailingNotices { get; init; }
+    public decimal? TickSize { get; init; }
+
+    public HistoryRequest Request() => new(Symbol, StartUtc, EndUtc, AsOf: Cursor)
+        { PinName = Name, IncludeTrailingNotices = IncludeTrailingNotices };
+}
 public sealed record HistoryDiskUsage(long Bytes, long PinnedBytes, long Budget, long FreeSpaceReserve);
 
 public sealed partial class LocalMarketData
@@ -62,7 +70,7 @@ public sealed partial class LocalMarketData
                 source = batch.Source;
         }
         var pin = new HistoryPin(name, request.Symbol, source!.InstrumentId, request.StartUtc, request.EndUtc,
-            interval, source.Cursor);
+            interval, source.Cursor) { TickSize = source.Contract?.TickSize, IncludeTrailingNotices = !source.IsCursorLimited };
         using var catalog = new HistoryCatalog(root);
         var keys = source.Segments.SelectMany(segment =>
         {
@@ -96,17 +104,31 @@ internal sealed partial class HistoryCatalog
     {
         if (request.CheckIntegrity || request.AsOf is not { SelectionRevision: { } revision } cursor)
             return null;
+        // A live chart must resolve its own definitions, including when it is
+        // about to save a second pin at an already protected MBO cursor.
+        if (request.ResolveContract && request.PinName == null) return null;
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT selection,inputs FROM pinned_ranges WHERE revision=$revision ORDER BY pin";
+        command.CommandText = """
+            SELECT selection,inputs FROM pinned_ranges
+            WHERE revision=$revision AND ($name IS NULL OR pin=$name) ORDER BY pin
+            """;
         command.Parameters.AddWithValue("$revision", revision);
+        command.Parameters.AddWithValue("$name", (object?)request.PinName ?? DBNull.Value);
         using var rows = command.ExecuteReader();
         while (rows.Read())
         {
             var pin = JsonSerializer.Deserialize<HistoryPin>(rows.GetString(0))!;
-            if (pin.Symbol != request.Symbol || pin.Interval != interval || pin.Cursor != cursor) continue;
-            var bounds = HistoryProjection.Range(new(pin.Symbol, pin.StartUtc, pin.EndUtc), pin.Interval);
-            if (from >= bounds.From && to <= bounds.To)
-                return JsonSerializer.Deserialize<Recording[]>(rows.GetString(1));
+            if (pin.Symbol != request.Symbol || pin.Cursor != cursor) continue;
+            // Legacy bare cursors can reuse the protected range and series.
+            // An explicit pin also identifies the inputs for a drill-down.
+            // Preparing any additional series still requires verified originals.
+            if (request.PinName == null)
+            {
+                if (pin.Interval != interval) continue;
+                var bounds = HistoryProjection.Range(new(pin.Symbol, pin.StartUtc, pin.EndUtc), pin.Interval);
+                if (from < bounds.From || to > bounds.To) continue;
+            }
+            return JsonSerializer.Deserialize<Recording[]>(rows.GetString(1));
         }
         return null;
     }

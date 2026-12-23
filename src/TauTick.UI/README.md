@@ -30,7 +30,7 @@ hit testing on Windows. On Linux it distinguishes a double-click from a drag bef
 calling native `BeginMoveDrag`: Avalonia 12.1.5 X11 consumes TitleBar presses before
 managed click recognition. Interactive children use their own roles. Caption buttons retain native
 hit testing, accessible names, tooltips and keyboard invocation. Application menu
-items raise `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
+items raise `ResearchRequested`, `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
 and `ExitRequested`. Desktop owns the dialogs, persistence and chart lifetimes.
 The host retains a normal native Window and its
 close policy. The tab bar instance survives header markup reload. `SetRestoreBounds`

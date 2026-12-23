@@ -27,6 +27,8 @@ dotnet .\samples\TauTick.UI.Gallery\bin\Debug\net10.0\TauTick.UI.Gallery.dll --s
 
 Use `--scene controls|toolbar|settings`, optionally `--compact`. Unknown/missing option values exit with usage and code 2. Closing the native window stops this direct process and its in-process watcher. The default is `controls`; scene changes and Reset create a fresh deterministic sample. Ctrl+1/2/3 selects the three scenes, Ctrl+R resets. The header also offers scene selection, Reset, Compact (560 DIP) and Wide (1040 DIP). Resize normally for other sizes; vertical scrolling is available. There are no runtime design overrides or saved gallery settings.
 
+In the toolbar scene choose **Menu → Research & replay…** to exercise `ResearchRequested`. The scene reports the request and owns no market data.
+
 An ordinary interactive launch uses the user's desktop and identifies its PID/display/scale in the gallery header. An isolated agent launch uses a private virtual display/bus/profile as described below; it does not appear on the user's physical desktop. The gallery never reads/writes the production workspace store.
 
 ## Warm editing and recovery

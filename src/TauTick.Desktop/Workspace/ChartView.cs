@@ -47,9 +47,7 @@ internal sealed partial class ChartView : UserControl
         _toolbar.SeekRequested += text =>
         {
             if (document.Replay is not { CanSeek: true, Selection: { } range } owner) return;
-            if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var clock)
-                && clock >= range.StartUtc && clock <= range.EndUtc)
+            if (UtcEntry.TryParse(text, out var clock) && clock >= range.StartUtc && clock <= range.EndUtc)
             {
                 _invalidSeek = null;
                 RefreshFeedback();
@@ -344,7 +342,7 @@ internal sealed partial class ChartView : UserControl
         if (_pickingPrice) replay = "Click a price · Esc to cancel";
         else if (_detail is not null && _detail == _document.FootprintError) error ??= _detail;
         _toolbar.ShowFeedback(status, error, _document.Notice, replay,
-            _invalidSeek.HasValue ? "Enter a UTC time within the selected interval." : null,
+            _invalidSeek.HasValue ? "Enter a UTC time within the selected interval. " + UtcEntry.Precision : null,
             _coverage, error == _detail ? null : _detail, _document.CanClearSavedReplay);
     }
 }

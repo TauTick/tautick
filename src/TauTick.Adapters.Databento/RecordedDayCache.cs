@@ -18,8 +18,8 @@ public sealed record CachedRecording(RecordedDay Day, ulong? LastFileIndexNanose
 
 public sealed class RecordedDayCache(string directory)
 {
-    // The coverage watermark alone cannot establish the selected contract's lifetime.
-    public const int CalculationVersion = 8;
+    // Initial same-channel notices can move the first crossing and all dependent corrections.
+    public const int CalculationVersion = 9;
 
     public async Task<(RecordedDay Day, bool CacheHit)> OpenAsync(Stream input, string? symbol, CancellationToken stop, uint? instrumentId = null)
     {

@@ -27,12 +27,29 @@ public sealed record HistoryCursor(HistoryOrigin Origin, long Record, DateOnly? 
 /// ThroughDay extends browsing to include later publications. AsOfRecord and SourcePath select one day.</summary>
 public sealed record HistoryRequest(string Symbol, DateTimeOffset StartUtc, DateTimeOffset EndUtc,
     long? AsOfRecord = null, bool CheckIntegrity = false, string? SourcePath = null,
-    HistoryCursor? AsOf = null, DateOnly? ThroughDay = null, IReadOnlyList<string>? SourcePaths = null);
+    HistoryCursor? AsOf = null, DateOnly? ThroughDay = null, IReadOnlyList<string>? SourcePaths = null)
+{
+    /// <summary>Apply sibling contract evidence even to a single outright recording.</summary>
+    public bool ResolveContract { get; init; }
+
+    /// <summary>Reject a conflicting definition when preparing tick-dependent
+    /// detail or verifying a bookmark against freshly resolved recordings.</summary>
+    public decimal? ExpectedTickSize { get; init; }
+
+    /// <summary>Use this local pin's saved contract evidence with its exact cursor.
+    /// The cursor alone identifies recordings, not sibling instrument definitions.</summary>
+    public string? PinName { get; init; }
+
+    /// <summary>AsOf binds a full selection, including any terminal channel loss.
+    /// Only honored at the final completed record of the verified selection.</summary>
+    public bool IncludeTrailingNotices { get; init; }
+}
 
 public sealed record HistorySegment(HistoryOrigin Origin, ulong DeclaredStart, ulong? DeclaredEnd,
     DateTimeOffset VerifiedUtc, ReplayPosition? AsOf, IReadOnlyList<TradeCoverageRange> Coverage,
     bool CacheHit, long OriginalBytesRead, string? Warning, int BlocksRead)
 {
+    public ulong ExchangeWatermark { get; init; }
     public string SelectionReason { get; init; } = "";
     public string Series { get; init; } = "";
 }
@@ -56,6 +73,14 @@ public sealed record HistorySource(string Path, string Symbol, uint InstrumentId
     DateTimeOffset VerifiedUtc, ReplayPosition? AsOf, IReadOnlyList<TradeCoverageRange> Coverage,
     bool CacheHit, long OriginalBytesRead, string? Warning)
 {
+    /// <summary>An explicit publication limit excludes even channel notices after the cursor.
+    /// A complete recording can have a trailing gap after its last completed event.</summary>
+    public bool IsCursorLimited { get; init; }
+    public InstrumentIdentity? Contract { get; init; }
+    /// <summary>A tick verified for part of the selection constrains overrides
+    /// even when the contract tick is unknown for the selection as a whole.</summary>
+    public decimal? TickConstraint { get; init; }
+    public string? PinName { get; init; }
     public IReadOnlyList<HistorySegment> Segments { get; init; } = [];
     /// <summary>Recordings that supplied visible prints, independent of coverage or clock progress.</summary>
     public IEnumerable<HistorySegment> Contributors(TimeBarInterval bar) =>

@@ -18,7 +18,8 @@ public sealed class DatabentoMboReader : IOrderBookSource
     private const ulong NanosecondsPerDay = 86_400_000_000_000;
     private readonly ulong utcDay;
     private readonly bool tsOut;
-    private readonly Dictionary<byte, ReplayPosition> initialChannelGaps = [];
+    private readonly Dictionary<byte, (ReplayPosition First, ReplayPosition Maximum, ReplayPosition? Untimed)> initialChannelGaps = [];
+    private Queue<OrderBookUpdate>? initialUpdates;
     private byte? selectedChannel;
     private int offset;
     private int length;
@@ -69,8 +70,40 @@ public sealed class DatabentoMboReader : IOrderBookSource
         }
     }
 
+    // History needs only the first loss and the constraints on the first event.
+    // For replay, if the channel was identified after a loss, decode that prefix
+    // again from the verified copy with the channel known. This streams every
+    // matching notice without queuing an unknown number of other contracts' rows.
+    internal static IEnumerable<OrderBookUpdate> ReadForReplay(Stream snapshot, string symbol, uint instrumentId,
+        CancellationToken stop)
+    {
+        byte? channel;
+        using (var reader = new DatabentoMboReader(snapshot, symbol, cancellation: stop, instrumentId: instrumentId))
+        {
+            if (!reader.TryRead(out var first)) yield break;
+            if (first.Action != OrderAction.GapNotice)
+            {
+                yield return first;
+                while (reader.TryRead(out var update)) yield return update;
+                yield break;
+            }
+            channel = reader.selectedChannel;
+        }
+        snapshot.Position = 0;
+        using var replay = new DatabentoMboReader(snapshot, symbol, cancellation: stop, instrumentId: instrumentId)
+            { selectedChannel = channel };
+        while (replay.TryRead(out var update)) yield return update;
+    }
+
     public bool TryRead(out OrderBookUpdate update)
     {
+        if (initialUpdates != null)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            update = initialUpdates.Dequeue();
+            if (initialUpdates.Count == 0) initialUpdates = null;
+            return true;
+        }
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -112,15 +145,17 @@ public sealed class DatabentoMboReader : IOrderBookSource
                 if (selectedChannel is null && mbo.Flags.HasFlag(FlagSet.MaybeBadBook))
                 {
                     var gap = Position(mbo, RecordsRead);
-                    if (!initialChannelGaps.TryGetValue(mbo.ChannelId, out var previous)
-                        || CoverageTime(gap) >= CoverageTime(previous))
-                        initialChannelGaps[mbo.ChannelId] = gap;
+                    ReplayPosition? untimed = gap.IsSnapshot || gap.EventNanoseconds == ulong.MaxValue ? gap : null;
+                    if (!initialChannelGaps.TryGetValue(mbo.ChannelId, out var previous))
+                        initialChannelGaps[mbo.ChannelId] = (gap, gap, untimed);
+                    else
+                        initialChannelGaps[mbo.ChannelId] = (previous.First,
+                            CoverageTime(gap) > CoverageTime(previous.Maximum) ? gap : previous.Maximum,
+                            previous.Untimed ?? untimed);
                 }
                 if (mbo.ChannelId == selectedChannel && mbo.Flags.HasFlag(FlagSet.MaybeBadBook))
                 {
-                    MarkCoverageGap(Position(mbo, RecordsRead));
-                    update = new OrderBookUpdate(InstrumentId, Position(mbo, RecordsRead), OrderAction.GapNotice,
-                        OrderSide.None, 0, 0, 0, EndsEvent: false, HasGap: true);
+                    update = Notice(Position(mbo, RecordsRead));
                     return true;
                 }
                 continue;
@@ -129,7 +164,19 @@ public sealed class DatabentoMboReader : IOrderBookSource
             if (selectedChannel is null)
             {
                 if (initialChannelGaps.TryGetValue(mbo.ChannelId, out var gap))
-                    MarkCoverageGap(gap);
+                {
+                    // This row identifies the channel. The first notice invalidates
+                    // carried depth. Keep both publication constraints in wire order:
+                    // the latest exchange time and the extract start for untimed rows.
+                    initialUpdates = new(3);
+                    update = Notice(gap.First);
+                    foreach (var position in new[] { gap.Maximum, gap.Untimed ?? gap.First }.Distinct().OrderBy(p => p.Record))
+                        if (position != gap.First) initialUpdates.Enqueue(Notice(position));
+                    selectedChannel = mbo.ChannelId;
+                    initialChannelGaps.Clear();
+                    initialUpdates.Enqueue(WithTradeCoverage(Normalize(mbo, RecordsRead)));
+                    return true;
+                }
                 initialChannelGaps.Clear();
             }
             selectedChannel = mbo.ChannelId;
@@ -140,6 +187,13 @@ public sealed class DatabentoMboReader : IOrderBookSource
     }
 
     public void Dispose() => input.Dispose();
+
+    private OrderBookUpdate Notice(ReplayPosition position)
+    {
+        MarkCoverageGap(position);
+        return new(InstrumentId, position, OrderAction.GapNotice, OrderSide.None, 0, 0, 0,
+            EndsEvent: false, HasGap: true);
+    }
 
     private OrderBookUpdate WithTradeCoverage(OrderBookUpdate update)
     {

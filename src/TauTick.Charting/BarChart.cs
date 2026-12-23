@@ -10,7 +10,7 @@ using TauTick.Charting.Studies;
 namespace TauTick.Charting;
 
 /// <summary>Candles, time and price navigation and exact inspection of an immutable bar snapshot.</summary>
-public sealed class BarChart : Control
+public sealed partial class BarChart : Control
 {
     private BarDataset? _dataset;
     private IReadOnlyList<StudyVisual> _studies = Array.Empty<StudyVisual>();
@@ -96,12 +96,25 @@ public sealed class BarChart : Control
         InvalidateVisual();
     }
 
+    public (DateTimeOffset Time, decimal Price)? PriceMarker => _priceMarker;
+
     public void SetPriceMarker((DateTimeOffset Time, decimal Price)? marker)
     {
         VerifyAccess();
         if (_priceMarker == marker) return;
         _priceMarker = marker;
         InvalidateVisual();
+    }
+
+    internal Point? MarkerPoint(ChartLayout layout)
+    {
+        if (_priceMarker is not { } marker) return null;
+        var map = layout.Coordinates;
+        var viewport = map.Viewport;
+        if (!HasPrices && !viewport.IsPriceManual ||
+            viewport.Low == viewport.High && marker.Price != viewport.Low) return null;
+        var point = new Point(map.X(marker.Time.UtcTicks), map.Y(marker.Price));
+        return layout.Plot.Contains(point) ? point : null;
     }
 
     private FootprintSeries? _footprints;
@@ -132,6 +145,7 @@ public sealed class BarChart : Control
     private DragArea _dragArea;
     private Rect _dragPlot;
     private bool _dragStartedWithPrices;
+    private bool HasPrices => _dataset is not null || hasDepthPrices;
     private static readonly Cursor TimeCursor = new(StandardCursorType.SizeWestEast);
     private static readonly Cursor PriceCursor = new(StandardCursorType.SizeNorthSouth);
     private Point? _inspectionPosition;
@@ -271,6 +285,9 @@ public sealed class BarChart : Control
     private void ReplaceDataset(BarDataset? dataset, ChartViewport? viewport, TimeSpan interval, bool preserveNavigation = false,
         IReadOnlyList<StudyVisual>? studies = null)
     {
+        candleFit = viewport;
+        liquidity = [];
+        hasDepthPrices = false;
         if (preserveNavigation && viewport is not null && _viewport is { } current && _interval == interval
             && _fittedViewport?.StartTicks == viewport.StartTicks && _fittedViewport.EndTicks == viewport.EndTicks)
         {
@@ -342,7 +359,8 @@ public sealed class BarChart : Control
         if (!_layoutValid || size != _layoutSize || scaling != _layoutScaling)
         {
             _layout = _viewport is not null
-                ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling, _fittedViewport) : null;
+                ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling,
+                    _fittedViewport, hasDepthPrices) : null;
             var prior = _footprintLayout;
             _footprintLayout = _allowFootprints && _layout is not null
                 ? FootprintLayout.Create(_layout, _dataset, _interval, _footprints, _intervals, prior.CloseZoom, prior.Showing)
@@ -435,7 +453,7 @@ public sealed class BarChart : Control
         _dragOrigin = position;
         _dragPlot = layout.Plot;
         _dragViewport = _viewport;
-        _dragStartedWithPrices = _dataset is not null;
+        _dragStartedWithPrices = HasPrices;
         _dragArea = area;
         _dragPointer = e.Pointer;
         e.Pointer.Capture(this);
@@ -527,7 +545,7 @@ public sealed class BarChart : Control
     {
         var plot = layout.Plot;
         if (InsidePlot(layout, position)) return DragArea.Plot;
-        if (_dataset is not null && position.X >= plot.Right && position.X < Bounds.Width
+        if (HasPrices && position.X >= plot.Right && position.X < Bounds.Width
             && position.Y >= plot.Top && position.Y < plot.Bottom) return DragArea.PriceAxis;
         if (position.X >= plot.Left && position.X < plot.Right && position.Y >= plot.Bottom
             && position.Y < Bounds.Height - ReservedHeight) return DragArea.TimeAxis;
@@ -545,7 +563,7 @@ public sealed class BarChart : Control
     {
         if (area == DragArea.Plot && PickingPrice)
         {
-            if ((_dataset is not null || layout.Coordinates.Viewport.IsPriceManual) &&
+            if ((HasPrices || layout.Coordinates.Viewport.IsPriceManual) &&
                 layout.Coordinates.PriceAt(position.Y, _dataset?.Instrument.TickSize) is { } price)
                 PricePicked?.Invoke(price);
             return;
@@ -616,7 +634,7 @@ public sealed class BarChart : Control
         {
             case DragArea.None: return;
             case DragArea.PriceAxis:
-                if (_dataset is null) return;
+                if (!HasPrices) return;
                 view = ChartNavigation.ScalePrice(start, DragScale(delta.Y));
                 break;
             case DragArea.TimeAxis:
@@ -625,7 +643,7 @@ public sealed class BarChart : Control
                 break;
             case DragArea.Plot:
                 view = ChartNavigation.Pan(start, fit, -delta.X / _dragPlot.Width);
-                view = _dragStartedWithPrices && _dataset is not null
+                view = _dragStartedWithPrices && HasPrices
                     ? ChartNavigation.PanPrice(view, delta.Y / (_dragPlot.Height * ChartCoordinates.PriceHeightFraction))
                     : view.WithPrices(ManualPriceRange, fit);
                 break;
@@ -715,6 +733,7 @@ public sealed class BarChart : Control
                 context.DrawLine(ChartPalette.Grid, new(layout.Plot.Left, label.Coordinate), new(layout.Plot.Right, label.Coordinate));
             foreach (var label in layout.Times)
                 context.DrawLine(ChartPalette.Grid, new(label.Coordinate, layout.Plot.Top), new(label.Coordinate, layout.Plot.Bottom));
+            DrawLiquidity(context, layout);
             if (_selection is { } selected)
             {
                 double left = layout.Coordinates.X(selected.StartUtcTicks);
@@ -731,11 +750,8 @@ public sealed class BarChart : Control
             }
             _footprintLayout.Draw(context);
             DrawWatchedPrice(context, layout);
-            if (_priceMarker is { } marker)
-            {
-                var point = new Point(layout.Coordinates.X(marker.Time.UtcTicks), layout.Coordinates.Y(marker.Price));
+            if (MarkerPoint(layout) is { } point)
                 context.DrawEllipse(ChartPalette.Doji, ChartPalette.Grid, point, 5, 5);
-            }
         }
         foreach (var label in layout.Prices) context.DrawText(label.Text, label.Origin);
         foreach (var label in layout.Times) context.DrawText(label.Text, label.Origin);
@@ -748,7 +764,7 @@ public sealed class BarChart : Control
     {
         var viewport = layout.Coordinates.Viewport;
         if (WatchedPrice is not { } price || _watchedPriceLabel is not { } label ||
-            _dataset is null && !viewport.IsPriceManual || viewport.Low == viewport.High && price != viewport.Low) return;
+            !HasPrices && !viewport.IsPriceManual || viewport.Low == viewport.High && price != viewport.Low) return;
         var plot = layout.Plot;
         var y = layout.Coordinates.Y(price);
         if (y < plot.Top || y > plot.Bottom) return;

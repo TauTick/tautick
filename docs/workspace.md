@@ -1,5 +1,7 @@
 # Workspace windows and content tabs
 
+Use **Menu → Research & replay…** for the [historical library, drill-down, journal and multi-day replay](research-workspace.md). The regular chart panes described below retain their own source selection, named groups and layout persistence.
+
 TauTick has one active **workspace**: the complete arrangement of its native
 windows and their contents. Each window owns an ordered strip of **content tabs**.
 A content tab is empty or contains independently configured charts, chart tab groups
@@ -190,7 +192,9 @@ add a numeric suffix to distinguish them. Saved names and memberships are preser
 
 The named group shares Play, Pause, Stop, **Step event**, **Seek UTC**, range selection
 and **Group Overview**. Enter an ISO UTC time inside the displayed half-open interval
-(the exclusive end is also a valid seek destination). Seek reconstructs off the UI
+(the exclusive end is also a valid seek destination). [UTC entry](research-workspace.md#entering-utc-times)
+requires an exact multiple of 100 ns. The group rejects finer timestamps so the
+seek cannot silently include or skip events at the boundary. Seek reconstructs off the UI
 thread, retains the preceding coherent frame while preparing, and finishes paused.
 An invalid UTC entry shows a prompt beneath the Seek controls. A rejected join
 still shows its reason, and correcting the time clears only the Seek prompt.

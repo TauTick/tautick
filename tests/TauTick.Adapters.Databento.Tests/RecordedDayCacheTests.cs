@@ -6,6 +6,51 @@ namespace TauTick.Adapters.Databento.Tests;
 public sealed class RecordedDayCacheTests
 {
     [Fact]
+    public async Task InitialChannelNoticeInvalidatesVersionEightReplayBoundaries()
+    {
+        const ulong start = 1_699_920_000_000_000_000;
+        var stop = TestContext.Current.CancellationToken;
+        using var fixture = new SyntheticMboFile(start);
+        fixture.Row('N', flags: SyntheticMboFile.Gap | SyntheticMboFile.Last, instrument: 8,
+            eventTime: start + HistoryProjection.Minute, receiveTime: start + HistoryProjection.Minute);
+        fixture.Row('R', eventTime: start + 1, receiveTime: start + HistoryProjection.Minute + 1);
+        fixture.Row('T', 'B', price: 99, size: 2, eventTime: start + 2, receiveTime: start + HistoryProjection.Minute + 2);
+        using var input = new MemoryStream(fixture.Compress());
+        var revision = await RecordedDayCache.IdentifyAsync(input, stop);
+        using var source = new DatabentoMboReader(input, "SYN");
+        var previous = new List<OrderBookUpdate>();
+        while (source.TryRead(out var update))
+            if (update.Action != OrderAction.GapNotice) previous.Add(update);
+        var legacy = RecordedDay.Import(new InMemoryOrderBookSource("SYN", 7, previous), source.DayStartUtc, revision, stop);
+        Assert.Equal(3, legacy.BoundaryRecords[4]);
+        Assert.False(ChartTimeframe.M1.Project(legacy)[0].IsClosed);
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            string key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("SYN"u8));
+            string oldPath = Path.Combine(directory.FullName, $"v8-{revision}-{key}.json");
+            var old = new CachedRecording(legacy, source.LastFileIndexNanoseconds)
+            {
+                FirstSelectedEventNanoseconds = source.FirstSelectedEventNanoseconds,
+                LastSelectedEventNanoseconds = source.LastSelectedEventNanoseconds
+            };
+            await File.WriteAllTextAsync(oldPath, System.Text.Json.JsonSerializer.Serialize(old), stop);
+            foreach (bool expectedHit in new[] { false, true })
+            {
+                var (day, hit) = await new RecordedDayCache(directory.FullName).OpenAsync(input, "SYN", stop);
+                Assert.Equal(expectedHit, hit);
+                Assert.Equal(0, day.BoundaryRecords[4]);
+                Assert.Equal(2, day.ClosingRecords[4]);
+                var first = ChartTimeframe.M1.Project(day)[0];
+                Assert.True(first.IsClosed);
+                Assert.Equal(3, first.CorrectionRecord);
+            }
+            Assert.True(File.Exists(oldPath));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task ChangedBytesBetweenIdentificationAndDecodeCannotPublishUnderTheOldRevision()
     {
         using var first = new SyntheticMboFile(singleContract: true);

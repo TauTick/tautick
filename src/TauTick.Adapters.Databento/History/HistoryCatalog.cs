@@ -31,6 +31,8 @@ internal sealed record Verification(SourceStamp? Stamp, string Revision, DateTim
 internal sealed record Recording(RecordingHeader Header, Verification? Verification, FileSnapshot? RegisteredStamp = null,
     string Reason = "Verified research selection")
 {
+    public InstrumentIdentity? PinnedContract { get; init; }
+    public decimal? PinnedTickConstraint { get; init; }
     internal bool HasAlternative { get; init; }
     // Only during portable reopen. All paths supplied here have already
     // been hashed and map this identical compressed revision.
@@ -624,8 +626,12 @@ internal sealed partial class HistoryCatalog : IDisposable
             var facts = JsonSerializer.Deserialize<RecordingFacts>(coverage);
             return new(digest, facts, Damaged: key.Series == "clock" && facts?.Boundary == null, Generation: generation);
         }
-        return Cache.Acquire((key, generation, Convert.ToHexString(hash), Convert.ToHexString(digest)), Decode,
+        var entry = Cache.Acquire((key, generation, Convert.ToHexString(hash), Convert.ToHexString(digest)), Decode,
             _ => 512 + 4L * coverage.Length, lease ?? held, "entry");
+        // A pre-upgrade clock starting after record one may have skipped a
+        // channel notice. Rebuild that clock once, keeping the pin and series.
+        return key.Series == "clock" && entry.Facts?.Boundary is { FirstCompletion: > 1, FirstWatermark: null }
+            ? null : entry;
     }
 
     public void Quarantine(FileKey key)
