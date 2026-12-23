@@ -125,8 +125,9 @@ public sealed class ReplayGroupTests
                     (ulong)(Start.AddHours(-1) - DateTimeOffset.UnixEpoch).Ticks * 100, 250_000_000);
             var peer = workspace.AddChart(picker: new Picker(fixture.Copy));
             await peer.Session.OpenAsync();
-            Assert.Null(peer.Source!.Instrument.ContractMonth);
-            Assert.False(peer.Source.MissingContractYearOnly);
+            Assert.Null(peer.Source);
+            Assert.Contains("maturity", peer.Session.Error);
+            Assert.Contains(fixture.Copy, peer.Session.Error);
             peer.JoinReplayGroup(group);
             workspace.CreateReplayGroup(peer, sameRecordingOnly: true);
             Assert.Null(peer.Replay);

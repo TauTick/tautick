@@ -46,15 +46,14 @@ without closing documents. The native picker is the default. Tests can supply
 an `ICsvFilePicker` or pass an explicit reader to `MainWindow`.
 
 For one file, `CsvFile` wraps the selected storage handle, display name and
-stream opener. The session keeps the handle until reading ends. Production
-loading verifies and decodes a private snapshot of a local file.
+stream opener. CSV loading verifies and decodes a private snapshot. For
+multiple files, the picker collects local paths and releases the handles.
 
-For multiple files, the native picker collects local paths and releases all
-storage handles before returning the selection. Workers open and dispose their
-own streams. They verify the compressed revisions, reuse matching daily caches
-and check the contract against each recording, including on restore. The session
-publishes one combined overview only after all days pass.
-[Multi-day import and cache](historical-candle-generation.md#multi-day-workspace-import)
+For one or more MBO files, a worker registers the selected paths, verifies
+the compressed revisions and checks the contract against each recording.
+The session publishes one complete overview after all inputs pass. The
+[shared history reader](local-history.md#regular-chart-overviews) supplies
+candles and, for one file, the boundaries used by range replay.
 
 `MainWindow.Chart` remains a first-chart seam for legacy development hosts. Features
 use `MainWindow.ChartHost` and stable document IDs. Each `BarChart` receives the exact accepted
@@ -76,9 +75,10 @@ are not logged with local paths or file contents.
 ## Focused and native validation
 
 [Multi-file tests](../tests/TauTick.Desktop.Tests/RecordingSelectionTests.cs)
-cover daily projections, contract definitions, cancellation, failures, cache
-reuse and restoration. See the [native checks and timings](workspace-validation.md#multi-day-historical-candles)
-for the Windows and Linux environments and remaining checks.
+and [shared history tests](../tests/TauTick.Desktop.Tests/RecordingSelectionTests.History.cs)
+cover corrections, contract definitions, cancellation, failures, reuse and
+restoration. See the [native checks](workspace-validation.md#shared-history-in-regular-charts)
+for the environments and remaining checks.
 
 `tests/TauTick.Desktop.Tests` includes production-composition integration checks
 using invented CSV bytes and the actual parser/chart, plus controlled readers and

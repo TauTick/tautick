@@ -8,7 +8,7 @@ For research replay, the first selected row identifies the instrument’s channe
 
 On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Version 7 added the crossing event for each boundary. Version 8 added the earliest and latest non-snapshot exchange times from the selected instrument, excluding channel notices from other instruments. Version 9 includes initial same-channel gap notices in the exchange watermark at the first completed event. The first open rebuilds older entries under a new key. [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
 
-For [multi-day historical charts](../../docs/historical-candle-generation.md#multi-day-workspace-import), each selected file has its own verified revision. On a miss, the cache compares a second SHA-256 over the bytes consumed during decoding with the initial lookup digest before publishing. A saved revision mismatch stops the load before decoding. A possible maturity boundary can rule out combining abbreviated symbols without assigning a full year.
+For [regular historical charts](../../docs/local-history.md#regular-chart-overviews), [ReadChartHistory](History/ChartHistory.cs) checks the selected paths, revisions and contract against the shared history catalog. Saved revision mismatches stop preparation of the changed recording. A single file also supplies range boundaries from its indexed clock. The workspace keeps sequential replay and on-demand footprint preparation on the verified recording.
 
 ## Local history
 
@@ -42,13 +42,13 @@ if (result is BarReadResult.Success accepted)
 }
 ```
 
-The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Conflicting matching years leave the decade unresolved. The recording date and the contract month are independent.
+The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Regular MBO charts reject conflicting definitions, including on a single file. An abbreviated year can remain unresolved when matching evidence is absent. The recording date and the contract month are independent.
 
 The local contract resolver also reports when a short outright has only its year
 missing. Desktop uses this distinction for explicit same-recording replay groups.
 Conflicting applicable maturities and unreadable definition files do not qualify.
 
-For a multi-file selection, `FuturesContract.HistoryDefinitions` collects the
+For regular MBO overviews, `FuturesContract.HistoryDefinitions` collects the
 chosen contract’s matching updates across all selected directories once per
 open or restore. It applies the recording window separately for each day, so
 an update received after that window cannot change the earlier day’s result.

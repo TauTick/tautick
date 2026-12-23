@@ -1,0 +1,421 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Avalonia.Headless.XUnit;
+using TauTick.Adapters.Databento;
+using TauTick.Adapters.Databento.Tests;
+using TauTick.Desktop.Studies;
+using TauTick.Desktop.Workspace;
+using TauTick.MarketData;
+using TauTick.Runtime;
+using TauTick.Studies;
+
+namespace TauTick.Desktop.Tests;
+
+public sealed partial class RecordingSelectionTests
+{
+    private string NextDayWithCorrection(bool includeCorrection = true)
+    {
+        ulong edge = HistoryProjection.Nanos(Start.AddDays(1));
+        using var recording = new SyntheticMboFile(edge, true, edge + Day, "ESZ3");
+        recording.Row('T', price: 110, size: 2, eventTime: edge, receiveTime: edge);
+        if (includeCorrection) recording.Row('T', price: 105, size: 3, eventTime: edge - 1, receiveTime: edge + 100);
+        recording.Row('N', eventTime: edge + 2 * HistoryProjection.Minute, receiveTime: edge + 2 * HistoryProjection.Minute);
+        var path = Path.Combine(folder.FullName, "correction.dbn.zst");
+        File.WriteAllBytes(path, recording.Compress());
+        return path;
+    }
+
+    [AvaloniaFact]
+    public async Task ExplicitFilesMatchResearchAndReuseOnePreparationPerRevisionAcrossPanesAndRestore()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var prepared = new ConcurrentQueue<string>();
+        LocalMarketData Library() => new(Cache, p => { if (p.Stage == "prepared") prepared.Enqueue(p.Path); });
+        var library = Library();
+        var competing = Path.Combine(folder.FullName, "alternative.dbn.zst");
+        File.Move(Write(0, price: 999), competing);
+        var omitted = Write(2, price: 888);
+        library.RegisterFile(competing, stop);
+        library.RegisterFile(omitted, stop);
+        var first = Write(0);
+        var second = NextDayWithCorrection();
+        var last = Write(3);
+        picker.Paths = [last, second, first];
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: library);
+        var peer = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: Library());
+        var restored = new ChartDocument(Guid.NewGuid(), historyCache: Library());
+        try
+        {
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.Equal(new[] { first, second, last }, prepared.ToArray());
+            Assert.Equal(ChartTimeframe.M5, chart.Source!.Timeframe);
+            Assert.Equal(ChartTimeframe.M5.Width(), chart.Dataset!.Interval);
+            var request = new HistoryRequest("ESZ3", Start, Start.AddDays(4), SourcePaths: picker.Paths);
+            var research = new HistoryWorkspace(Library());
+            foreach (var width in ChartTimeframes.Choices)
+            {
+                chart.SetTimeframe(width);
+                var view = await research.Browse(request, width.Width(), stop).LastAsync(stop);
+                Assert.False(view.Provisional);
+                Assert.True(view.Input.Source!.CacheHit);
+                Assert.Equal(view.Input.Instrument, chart.Dataset!.Instrument);
+                Assert.Equal(view.Input.Source.Segments.Select(s => s.Origin.Revision.ToLowerInvariant()),
+                    chart.Session.InputReference!.Recordings!.Select(r => r.Sha256));
+                Assert.Equal(view.Rows.Where(b => b.StartUtc.Date != Start.AddDays(2).Date), chart.Source!.Intervals);
+                Assert.Equal(view.Rows.Select(b => b.Values).OfType<Bar>(), chart.Dataset.Bars);
+                Assert.Equal(17, chart.Dataset.Bars.Sum(b => b.Volume));
+                Assert.DoesNotContain(chart.Dataset.Bars, b => b.High >= 888);
+            }
+            chart.SetTimeframe(ChartTimeframe.M1);
+            var edge = Start.AddDays(1);
+            var rows = chart.Source!.Intervals;
+            Assert.True(rows[1].IsKnownQuiet);
+            Assert.Equal(0, rows[1].Volume);
+            Assert.Null(rows[1].Values);
+            var corrected = rows[1439];
+            Assert.Equal(new Bar(edge.AddMinutes(-1), TimeSpan.FromMinutes(1), 99, 105, 99, 105, 4), corrected.Values);
+            Assert.Equal(2, corrected.CorrectionRecord);
+            Assert.Equal(second, corrected.CorrectionOrigin!.Path);
+            Assert.Equal(TradeCoverageStatus.Partial, corrected.Coverage);
+            Assert.Equal(110, rows[1440].Values!.Open);
+            Assert.Equal(2, rows[1440].Volume);
+            Assert.Equal(TradeCoverageStatus.Missing, rows[1442].Coverage);
+            Assert.Null(rows[1442].Volume);
+            await peer.OpenInputAsync();
+            Assert.Null(peer.Session.Error);
+            await restored.RestoreAsync(chart.Capture());
+            Assert.Equal(chart.Dataset.Bars, restored.Dataset!.Bars);
+            Assert.Equal(3, prepared.Count);
+            Assert.Empty(Directory.GetFiles(Cache, "*.json"));
+            Assert.Empty(Directory.GetFiles(Cache, "*.trades.bin"));
+        }
+        finally { chart.Close(); peer.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifiedLegacyAnchorMigratesAcrossMidnightAndReopensWithoutRebindingUnrelatedStudies(bool changeWidthAndResolveYear)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        picker.Paths = [NextDayWithCorrection(), Write(0)];
+        var chart = Chart();
+        var restored = Chart();
+        var reopened = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            chart.SetTimeframe(ChartTimeframe.M1);
+            chart.SetViewport(new(Start.Ticks, Start.AddHours(3).Ticks), new(95, 115));
+            var data = chart.Dataset!;
+            // Before migration each day discarded prints outside its receive date.
+            var old = new BarDataset(data.Instrument, data.Source, [
+                new(Start, data.Interval, 100, 101, 100, 101, 5),
+                new(Start.AddDays(1).AddMinutes(-1), data.Interval, 99, 99, 99, 99, 1),
+                new(Start.AddDays(1), data.Interval, 110, 110, 110, 110, 2)]);
+            var binding = ChartStudies.Fingerprint(old, stop);
+            var settings = new VwapSettings(VwapPrice.Close, Start.Ticks);
+            SavedStudy Study(string digest) => new(new(Guid.NewGuid(), VwapDefinition.Id, 1,
+                JsonSerializer.SerializeToElement(settings)), new(), digest);
+            var state = chart.Capture();
+            state = state with { Input = state.Input! with { UsesSharedHistory = false } };
+            state.Settings["indicators"] = new(1, JsonSerializer.SerializeToElement(new[] { Study(binding), Study("foreign") }));
+            if (changeWidthAndResolveYear)
+            {
+                state = state with { Timeframe = ChartTimeframe.H4, TimeRange = null };
+                SyntheticDefinition.Write(Path.Combine(folder.FullName, "ES.definition.dbn"), "ESZ3", 7,
+                    2023, 12, HistoryProjection.Nanos(Start.AddHours(-1)), 250_000_000);
+            }
+            await restored.RestoreAsync(JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(state))!);
+            // Capture before the chart view or the anchor's original width is shown.
+            await reopened.RestoreAsync(restored.Capture());
+            Assert.Equal(restored.VisibleTimeRange, reopened.VisibleTimeRange);
+            Assert.Equal(chart.ManualPriceRange, reopened.ManualPriceRange);
+            if (changeWidthAndResolveYear)
+            {
+                Assert.Equal(new DateOnly(2023, 12, 1), reopened.Source!.Instrument.ContractMonth);
+                await reopened.Studies.Pending;
+                Assert.Equal(StudyStatus.Error, reopened.Studies.Instances[0].Status);
+                reopened.SetTimeframe(ChartTimeframe.M1);
+            }
+            await reopened.Studies.Pending;
+            var migrated = reopened.Studies.Instances[0];
+            Assert.Equal(ChartStudies.Fingerprint(reopened.Dataset!, stop), migrated.Saved.AnchorInput);
+            Assert.Equal(StudyStatus.Error, reopened.Studies.Instances[1].Status);
+            Assert.Equal((101m * 5 + 105m * 4 + 110m * 2) / 11, Assert.IsType<VwapResult>(migrated.Result).Values[^1]);
+            Assert.Equal(ChartTimeframe.M1, reopened.Source!.Timeframe);
+        }
+        finally { chart.Close(); restored.Close(); reopened.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ReplacementWithMidnightCorrectionCannotRebindAnIncompatibleAnchorOnRestart()
+    {
+        picker.Paths = [Write(0), NextDayWithCorrection(false)];
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            chart.SetTimeframe(ChartTimeframe.M1);
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            chart.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(VwapPrice.Close, Start.Ticks)),
+                new(), bindAnchor: true);
+            await chart.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, study.Status);
+            var original = study.Saved.AnchorInput;
+            NextDayWithCorrection();
+            await chart.OpenInputAsync();
+            chart.SetTimeframe(ChartTimeframe.M1);
+            await chart.Studies.Pending;
+            Assert.Equal(StudyStatus.Error, study.Status);
+            await restored.RestoreAsync(JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(chart.Capture()))!);
+            await restored.Studies.Pending;
+            Assert.Equal(StudyStatus.Error, restored.Studies.Instances.Single().Status);
+            Assert.Equal(original, restored.Studies.Instances.Single().Saved.AnchorInput);
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FitAndRestoreIncludeTheLastHeaderWithoutAnEndOrReceiveIndex(bool lateTrade)
+    {
+        var path = Path.Combine(folder.FullName, "unindexed.dbn.zst");
+        var midnight = Start.AddDays(1);
+        ulong edge = HistoryProjection.Nanos(midnight);
+        using (var file = new SyntheticMboFile(edge, true, symbol: "ESZ3"))
+        {
+            if (lateTrade) file.Row('T', price: 105, size: 2, eventTime: edge - 1, receiveTime: ulong.MaxValue);
+            else file.Row('N', eventTime: edge, receiveTime: ulong.MaxValue);
+            File.WriteAllBytes(path, file.Compress());
+        }
+        picker.Paths = [path, Write(0)];
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.Null(chart.Source!.ExclusiveEnd);
+            Assert.Null(chart.Source.LastIndexedRecord);
+            var state = chart.Capture();
+            var legacy = state with
+            {
+                Input = state.Input! with { UsesSharedHistory = false },
+                TimeRange = new(midnight.AddMinutes(-15).Ticks, midnight.AddMinutes(5).Ticks)
+            };
+            await restored.RestoreAsync(legacy);
+            Assert.Null(restored.Session.Error);
+            Assert.NotNull(restored.Source);
+            Assert.Equal(legacy.TimeRange, restored.VisibleTimeRange);
+            Assert.Null(restored.Notice);
+            foreach (var width in ChartTimeframes.Choices)
+            {
+                chart.SetTimeframe(width);
+                Assert.Equal((midnight + width.Width()).Ticks, chart.VisibleTimeRange!.EndUtcTicks);
+                Assert.Equal(midnight, chart.Source!.Intervals[^1].StartUtc);
+                Assert.Null(chart.Source.Intervals[^1].Values);
+            }
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ConfirmedQuietCoverageCanExtendOntoADateWithoutASelectedFile()
+    {
+        var path = Path.Combine(folder.FullName, "quiet.dbn.zst");
+        ulong start = HistoryProjection.Nanos(Start);
+        using (var file = new SyntheticMboFile(start, true, start + Day, "ESZ3"))
+        {
+            file.Row('T', price: 99, size: 2, eventTime: start, receiveTime: start);
+            file.Row('N', eventTime: start + Day + HistoryProjection.Minute, receiveTime: ulong.MaxValue);
+            File.WriteAllBytes(path, file.Compress());
+        }
+        picker.Paths = [path, Write(2)];
+        var chart = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            var request = new HistoryRequest("ESZ3", Start, Start.AddDays(3), SourcePaths: picker.Paths);
+            var shared = await new LocalMarketData(Cache).GetBarsAsync(request, ChartTimeframe.M1.Width(),
+                TestContext.Current.CancellationToken);
+            chart.SetTimeframe(ChartTimeframe.M1);
+            Assert.True(shared.Rows[1440].IsKnownQuiet);
+            Assert.Equal(shared.Rows[1440], chart.Source!.Intervals[1440]);
+            Assert.Equal(0, chart.Source.Intervals[1440].Volume);
+            Assert.Null(chart.Source.Intervals[1440].Values);
+            Assert.Equal(TradeCoverageStatus.Missing, chart.Source.Intervals[1441].Coverage);
+        }
+        finally { chart.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task DamageDuringContractPromptIdentifiesTheFailedRecording()
+    {
+        var damaged = Write(1, multiple: true);
+        picker.Paths = [Write(0), damaged];
+        var session = new CsvViewerSession(picker, () => null, (choices, _) =>
+        {
+            File.WriteAllBytes(damaged, [1, 2, 3]);
+            return Task.FromResult<RecordedContract?>(choices.Single(c => c.Symbol == "ESZ3"));
+        }, new(Cache));
+        try
+        {
+            await session.OpenAsync();
+            Assert.Null(session.Source);
+            Assert.Contains(damaged, session.Error);
+            Assert.DoesNotContain(picker.Paths[0], session.Error);
+        }
+        finally { session.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerifiedSingleRecordingRetainsItsSavedYearButRejectsContradictoryDefinitions(bool empty)
+    {
+        picker.Paths = [Write(0, empty: empty)];
+        var definition = Path.Combine(folder.FullName, "ES.definition.dbn");
+        void Define(ushort year) => SyntheticDefinition.Write(definition, "ESZ3", 7,
+            year, 12, HistoryProjection.Nanos(Start.AddHours(-1)), 250_000_000);
+        var chart = Chart();
+        var restored = Chart();
+        var conflict = Chart();
+        try
+        {
+            Define(2023);
+            await chart.OpenInputAsync();
+            var state = chart.Capture();
+            Assert.Equal(2023, state.InputContractYear);
+            File.Delete(definition);
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Session.Error);
+            Assert.Equal(chart.Source!.Instrument, restored.Source!.Instrument);
+            Define(2033);
+            await conflict.RestoreAsync(state);
+            Assert.Null(conflict.Source);
+            Assert.Contains(picker.Paths[0], conflict.Session.Error);
+            Assert.Same(state.Input, conflict.Capture().Input);
+        }
+        finally { chart.Close(); restored.Close(); conflict.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task SingleFileClockPreservesEveryReplayBoundaryAndSwitchesWidthsWithoutTheOriginal()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        ulong start = HistoryProjection.Nanos(Start);
+        var path = Path.Combine(folder.FullName, "blocks.dbn.zst");
+        using (var file = new SyntheticMboFile(start, true, start + Day, "ESZ3"))
+        {
+            file.Row('T', price: 99, size: 2, eventTime: start, receiveTime: start);
+            for (ulong i = 1; i < 4096; i++)
+                file.Row('N', eventTime: start + i, receiveTime: start + i);
+            // The first event of block two crosses several boundaries at once.
+            ulong next = start + 2 * HistoryProjection.Minute;
+            file.Row('T', price: 101, size: 3, eventTime: next, receiveTime: next);
+            file.Row('T', price: 100, size: 5, eventTime: next - 1, receiveTime: next + 1);
+            File.WriteAllBytes(path, file.Compress());
+        }
+        picker.Paths = [path];
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            var timeline = chart.Source!.Day!;
+            var state = chart.Capture();
+            using (var stream = File.OpenRead(path))
+            {
+                var sequential = RecordedDay.Import(new DatabentoMboReader(stream), Start, state.Input!.Sha256, stop);
+                for (int i = 0; i < RecordedDay.IntervalCount; i++)
+                {
+                    var from = Start + i * RecordedDay.Width;
+                    Assert.Equal(sequential.SelectRange(from, from + RecordedDay.Width),
+                        timeline.SelectRange(from, from + RecordedDay.Width));
+                }
+            }
+            Assert.Equal(4096, timeline.SelectRange(Start, Start.AddMinutes(2)).ThroughRecord);
+            File.Delete(path);
+            new LocalMarketData(Cache).RegisterFile(Write(0, price: 999), stop);
+            foreach (var width in ChartTimeframes.Choices)
+            {
+                chart.SetTimeframe(width);
+                Assert.Equal(width.Width(), chart.Dataset!.Interval);
+                Assert.Equal(10, chart.Dataset.Bars.Sum(b => b.Volume));
+                Assert.Equal(101, chart.Dataset.Bars.Max(b => b.High));
+            }
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Source);
+            Assert.Contains(path, restored.Session.Error);
+            Assert.Equal(state.Input, restored.Capture().Input);
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawingOnePaneDuringSharedPreparationLeavesPeerAndAcceptedStudiesIntact(bool close)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var path = Write(3);
+        int prepared = 0;
+        var library = new LocalMarketData(Cache, progress =>
+        {
+            if (progress.Path != path) return;
+            if (progress.Stage == "prepared") Interlocked.Increment(ref prepared);
+            if (progress.Stage != "decode") return;
+            reached.TrySetResult();
+            if (!resume.Wait(timeout, stop)) throw new TimeoutException();
+        });
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: library);
+        var peer = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: library);
+        try
+        {
+            picker.Paths = [Write(0), Write(1)];
+            await chart.OpenInputAsync();
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            var original = chart.Source;
+            var result = Assert.IsType<VwapResult>(study.Result);
+            picker.Paths = [path];
+            var pending = chart.OpenInputAsync();
+            await reached.Task.WaitAsync(timeout, stop);
+            var other = peer.OpenInputAsync();
+            try
+            {
+                await Task.Run(() => Assert.True(SpinWait.SpinUntil(() => library.MemoryUsage.SharedWaits > 0, timeout)), stop);
+                if (close) chart.Close();
+                else chart.Session.CancelImport();
+                await pending.WaitAsync(timeout, stop);
+            }
+            finally { resume.Set(); }
+            await other.WaitAsync(timeout, stop);
+            Assert.Equal(1, prepared);
+            Assert.True(peer.CanPick);
+            Assert.Equal(path, peer.Session.InputReference!.Path);
+            if (close) Assert.Null(chart.Source);
+            else
+            {
+                Assert.Same(original, chart.Source);
+                Assert.Same(result, study.Result);
+                picker.Paths = [path, Write(4, partial: true)];
+                await chart.OpenInputAsync();
+                Assert.NotNull(chart.Session.Error);
+                Assert.Same(original, chart.Source);
+                Assert.Same(result, study.Result);
+            }
+        }
+        finally { resume.Set(); chart.Close(); peer.Close(); }
+    }
+}

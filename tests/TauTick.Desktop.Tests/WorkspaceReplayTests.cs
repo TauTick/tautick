@@ -193,8 +193,11 @@ public sealed partial class WorkspaceReplayTests
             var study = chart.Studies.Add(VwapDefinition.Id);
             await chart.Studies.Pending;
             chart.BeginPick(RangePick.First);
-            chart.Pick(chart.Dataset!.Bars[1]);
-            chart.Pick(chart.Dataset.Bars[^1]);
+            var overview = chart.Dataset!;
+            Assert.Equal(103m, overview.Bars[1].Close);
+            Assert.Equal(6L, overview.Bars[1].Volume);
+            chart.Pick(overview.Bars[1]);
+            chart.Pick(overview.Bars[^1]);
             var owner = chart.Replay!;
             var close = new VwapSettings(VwapPrice.Close, Start.Ticks);
             ChartDocument? peer = null;
@@ -282,6 +285,11 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal(VwapPrice.Close, ((VwapResult)study.Result!).Price);
             Assert.Same(chart.Frame!.Vwaps[new VwapSettings(VwapPrice.Close)].Result, study.Result);
             Assert.Equal(beforeEdit, Plot());
+            chart.Overview();
+            await chart.Studies.Pending;
+            Assert.Same(overview, chart.Dataset);
+            Assert.Equal(VwapDefinition.Calculate(overview, new(VwapPrice.Close), token).Values,
+                Assert.IsType<VwapResult>(study.Result).Values);
 
             async Task Step(int record)
             {
@@ -856,6 +864,26 @@ public sealed partial class WorkspaceReplayTests
         finally { document.Close(); dir.Delete(true); }
     }
 
+    private static async Task<WorkspaceSource> LoadRecording(string path,
+        Func<IReadOnlyList<RecordedContract>, Task<RecordedContract?>>? choose = null)
+    {
+        var result = await RecordingSelection.LoadAsync([path], null, null, choose ?? (_ => throw new InvalidOperationException()),
+            new Progress<string>(), TestContext.Current.CancellationToken);
+        return Assert.IsType<WorkspaceSource>(result.Source);
+    }
+
+    private static async Task<WorkspaceSource> LoadRecording(byte[] bytes, uint? instrument = null)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "synthetic.mbo.dbn.zst");
+            File.WriteAllBytes(path, bytes);
+            return await LoadRecording(path, choices => Task.FromResult<RecordedContract?>(choices.Single(c => c.Id == instrument)));
+        }
+        finally { dir.Delete(true); }
+    }
+
     [AvaloniaFact]
     public async Task MidnightArrivalKeepsItsExchangeDateAndDoesNotInflateTheOpeningCandle()
     {
@@ -866,10 +894,7 @@ public sealed partial class WorkspaceReplayTests
         fixture.Row('T', price: 100, size: 1, eventTime: start - 25, receiveTime: start + 100);
         fixture.Row('T', price: 110, size: 3, eventTime: start + 1_000, receiveTime: start + 1_100);
         using var input = new MemoryStream(fixture.Compress());
-        using var file = new CsvFile("midnight.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
-            localPath: Path.Combine(Path.GetTempPath(), "midnight.mbo.dbn.zst"));
-        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
-            TestContext.Current.CancellationToken);
+        var source = await LoadRecording(input.ToArray());
         var candle = Assert.Single(source!.Overview!.Bars);
         Assert.Equal((midnight, 3L, 110m), (candle.StartUtc, candle.Volume, candle.Close));
         input.Position = 0;
@@ -892,10 +917,7 @@ public sealed partial class WorkspaceReplayTests
         ulong tradeTime = hasEnd ? boundary - 1 : boundary;
         fixture.Row('T', price: 100, size: 1, eventTime: tradeTime, receiveTime: tradeTime);
         using var input = new MemoryStream(fixture.Compress());
-        using var file = new CsvFile("boundary.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
-            localPath: Path.Combine(Path.GetTempPath(), "boundary.mbo.dbn.zst"));
-        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
-            TestContext.Current.CancellationToken);
+        var source = await LoadRecording(input.ToArray());
         Assert.Contains(coverageText, source!.Summary(source.Intervals));
         Assert.Equal(Start.AddMinutes(fittedMinutes).Ticks, source.Extent.EndUtcTicks);
         Assert.Equal(Start.AddMinutes(fittedMinutes - 5), Assert.Single(source.Overview!.Bars).StartUtc);
@@ -910,13 +932,9 @@ public sealed partial class WorkspaceReplayTests
         fixture.Row('T', price: 100, size: 1, eventTime: start, receiveTime: start);
         fixture.Row('T', price: 150, size: 7, instrument: 8, eventTime: last - 1, receiveTime: last);
         using var input = new MemoryStream(fixture.Compress());
-        using var file = new CsvFile("multi.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
-            localPath: Path.Combine(Path.GetTempPath(), "multi.mbo.dbn.zst"));
         foreach (uint selected in new uint[] { 7, 8, 7 })
         {
-            input.Position = 0;
-            var source = await WorkspaceSource.LoadAsync(input, file, null, null,
-                choices => Task.FromResult<RecordedContract?>(choices.Single(c => c.Id == selected)), TestContext.Current.CancellationToken);
+            var source = await LoadRecording(input.ToArray(), selected);
             Assert.Null(source!.ExclusiveEnd);
             Assert.Equal(Start.AddHours(1), source.LastIndexedRecord?.ToDateTimeOffset());
             Assert.Equal(Start.AddMinutes(65).Ticks, source.Extent.EndUtcTicks);
@@ -934,10 +952,7 @@ public sealed partial class WorkspaceReplayTests
         using var fixture = new SyntheticMboFile(start, singleContract: true);
         fixture.Row('T', price: 100, size: 2, eventTime: start + Second, receiveTime: ulong.MaxValue);
         using var input = new MemoryStream(fixture.Compress());
-        using var file = new CsvFile("unindexed.mbo.dbn.zst", () => Task.FromResult<Stream>(input),
-            localPath: Path.Combine(Path.GetTempPath(), "unindexed.mbo.dbn.zst"));
-        var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(),
-            TestContext.Current.CancellationToken);
+        var source = await LoadRecording(input.ToArray());
         Assert.Null(source!.ExclusiveEnd);
         Assert.Null(source.LastIndexedRecord);
         Assert.Contains("end unknown", source.Summary(source.Intervals));
@@ -972,10 +987,15 @@ public sealed partial class WorkspaceReplayTests
             await File.WriteAllBytesAsync(path, fixture.Compress(), stop);
             for (int open = 0; open < 2; open++)
             {
-                using var input = File.OpenRead(path);
-                using var file = new CsvFile(Path.GetFileName(path), () => Task.FromResult<Stream>(input), localPath: path);
-                var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
-                Assert.Equal(verified ? 0.25m : (decimal?)null, source!.Overview!.Instrument.TickSize);
+                if (!verified)
+                {
+                    var error = await Assert.ThrowsAsync<InvalidDataException>(() => LoadRecording(path));
+                    Assert.Contains("Conflicting tick sizes", error.Message);
+                    Assert.Contains(path, error.Message);
+                    continue;
+                }
+                var source = await LoadRecording(path);
+                Assert.Equal(0.25m, source.Overview!.Instrument.TickSize);
                 Assert.Equal(new Bar(Start, FiveMinuteBars.Width, 100, 105, 100, 105, 6), Assert.Single(source.Overview.Bars));
             }
         }
@@ -1073,13 +1093,11 @@ public sealed partial class WorkspaceReplayTests
         var other = new ChartDocument(Guid.NewGuid());
         try
         {
-            using var stream = new MemoryStream(bytes);
-            var choice = await WorkspaceSource.LoadAsync(stream, new CsvFile("invented.dbn.zst", () => Task.FromResult<Stream>(stream),
-                localPath: path), null, null, options =>
+            var choice = await LoadRecording(path, options =>
                 {
                     Assert.Equal([new("SYN", 7), new RecordedContract("OTHER", 8)], options);
                     return Task.FromResult<RecordedContract?>(options[1]);
-                }, stop);
+                });
             Assert.Equal(250, choice!.Overview!.Bars.Single().Close);
             await first.RestoreAsync(first.Capture() with { Input = reference with { Symbol = "SYN", InstrumentId = 7 } });
             await other.RestoreAsync(other.Capture() with { Input = reference with { Symbol = "OTHER", InstrumentId = 8 } });
@@ -1149,7 +1167,7 @@ public sealed partial class WorkspaceReplayTests
                 """), stop);
             using var input = File.OpenRead(path);
             using var file = new CsvFile(Path.GetFileName(path), () => Task.FromResult<Stream>(input), localPath: path);
-            var source = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
+            var source = await WorkspaceSource.LoadCsvAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
             Assert.Null(source!.Instrument.ContractMonth);
             Assert.Equal(hasProductFallback ? 0.25m : (decimal?)null, source.Overview!.Instrument.TickSize);
 
@@ -1157,7 +1175,7 @@ public sealed partial class WorkspaceReplayTests
             SyntheticDefinition.Write(Path.Combine(dir.FullName, "current.definition.dbn"), symbol, 7,
                 2023, 12, current - Second, 10_000_000, expiration: current + 86_400 * Second);
             input.Position = 0;
-            var reopened = await WorkspaceSource.LoadAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
+            var reopened = await WorkspaceSource.LoadCsvAsync(input, file, null, null, _ => throw new InvalidOperationException(), stop);
             Assert.Equal(new DateOnly(2023, 12, 1), reopened!.Instrument.ContractMonth);
             Assert.Equal(0.01m, reopened.Overview!.Instrument.TickSize);
         }
@@ -1180,7 +1198,7 @@ public sealed partial class WorkspaceReplayTests
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(csv));
             var file = new CsvFile("invented.csv", () => Task.FromResult<Stream>(input));
-            var source = await WorkspaceSource.LoadAsync(input, file, null, null,
+            var source = await WorkspaceSource.LoadCsvAsync(input, file, null, null,
                 choices => Task.FromResult<RecordedContract?>(choices.Single(c => c.Id == id)), TestContext.Current.CancellationToken);
             Assert.NotNull(source);
             Assert.Contains("Databento · ohlcv-1m · invented.csv", source.Summary(source.Intervals));
@@ -1203,7 +1221,7 @@ public sealed partial class WorkspaceReplayTests
             """;
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(csv));
         var file = new CsvFile("invented.csv", () => Task.FromResult<Stream>(input));
-        var selected = await WorkspaceSource.LoadAsync(input, file, null, null, choices =>
+        var selected = await WorkspaceSource.LoadCsvAsync(input, file, null, null, choices =>
         {
             Assert.Equal([new("ESZ6", 7), new RecordedContract("NQH2027", 8)], choices);
             return Task.FromResult<RecordedContract?>(choices[1]);

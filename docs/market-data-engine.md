@@ -4,7 +4,7 @@ The [research workspace](research-workspace.md#clock-and-navigation) implements 
 
 The headless .NET market data session publishes trades, bars and resting depth at completed source positions. The [Replay Inspector](replay-inspector.md) consumes these outputs for recorded replay and a simulated live feed. The [time-bar contract](time-bars.md) defines clock, coverage and correction behavior.
 
-The workspace and Inspector share a recorded-day cache. The [history reader](local-history.md) serves Research and the command line. It shares indexed bars and trades across daily recordings and supports [exchange sessions and dated contract rolls](local-history.md#trading-sessions-and-contract-rolls). The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
+The Inspector uses a recorded-day cache. The [history reader](local-history.md) serves regular workspace overviews, Research and the command line. It shares indexed bars and trades across daily recordings and supports [exchange sessions and dated contract rolls](local-history.md#trading-sessions-and-contract-rolls). The [backtest preflight](#backtest-preflight-and-missing-data) and wider catalog below describe agreed behavior for future work. [What works in each host](platform-status.md)
 
 ## Starting point
 
@@ -145,7 +145,7 @@ Keep trade and depth coverage separate. If the heatmap lacks [valid depth](local
 
 ## Bars and the month catalog
 
-The workspace and Inspector already share a streaming import that caches one UTC day's 15-second intervals, coverage and replay boundaries. The [workspace](workspace.md#browse-several-daily-recordings) now combines projections of selected days for historical candles. The separate [headless catalog](local-history.md) persists M1 and trades by recording, builds 15-second candles from indexed trades and combines visible contributions across UTC days. Its [Linux measurements](local-history.md#linux-validation-and-timings) cover range requests. Earlier measurements cover one production-day cache miss and a 26-file prototype. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
+The [local catalog](local-history.md) persists M1 and trades by recording, builds 15-second candles from indexed trades and combines visible contributions across UTC days. Both [regular overviews](local-history.md#regular-chart-overviews) and Research use the catalog. The [Linux measurements](local-history.md#linux-validation-and-timings) cover range requests. The Inspector retains its own 15-second day import and replay boundaries. [Day import and replay](replay-inspector.md#browse-a-recording) · [Historical candle benchmark](historical-candle-generation.md)
 
 In the headless reader, [registering a folder](local-market-data.md#registering-a-folder) reads file metadata and provider headers only. Keep the declared ranges, verified content revisions and observed market coverage distinct. An explicit load or strategy run triggers [verification and preparation](local-market-data.md#when-to-verify-a-recording) for the required recordings.
 
@@ -243,7 +243,7 @@ For 2028-02-29 with seed 34, record 4 trades five at 100. The event closes at re
 
 ## Delivery order and acceptance
 
-Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. The [headless reader](local-history.md) delivers the month catalog and trade lookup in row 4. Inspector integration, general seeking and workspace adoption remain proposed. Their order is a design suggestion.
+Rows 1–3 describe the delivered session, time bars and Inspector and their original acceptance scenarios. Consult the [Inspector validation record](replay-inspector.md#day-comparison-and-measurements) for the actual checks. A single recorded-day cache and sequential preparation of a selected interval now exist. The [headless reader](local-history.md) delivers the month catalog and trade lookup in row 4. Regular charts use this catalog for Overview. Inspector integration and general seeking remain proposed. Their order is a design suggestion.
 
 | Order | Deliverable | Acceptance check |
 | --- | --- | --- |

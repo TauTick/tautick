@@ -85,6 +85,11 @@ raw symbol and instrument ID against each UTC day's mappings. A single
 available contract is selected automatically. File order and month boundaries
 do not matter. Select one file per UTC day and leave missing days out.
 
+Opening one or more recordings adds just those files to the [local history
+library](local-history.md#regular-chart-overviews) shared with Research.
+You can start with an empty library. Other registered files for the same
+date or for days between your selections stay out of this chart.
+
 The chart shows progress and **Cancel** while it prepares the selection.
 Cancellation or an error keeps the previous chart. Open the status message
 to identify files to replace or remove, then select the complete set again.
@@ -95,12 +100,14 @@ in any selected folder apply across the selection, including on restore.
 
 The first view fits the entire selection at M5. Change to M1, M30, H1 or H4
 without reading the files again. Zoom to see individual candles and choose
-**Fit** to return to the whole selection. Missing days stay blank. Hover to
+**Fit** to return to the whole selection. A late trade in a selected file
+counts once in its exchange minute, even across midnight. Intervals without
+prices stay blank and retain their elapsed time. Hover to
 distinguish unavailable coverage from a known quiet interval with zero volume.
 Open the symbol or status for details. For replay, resting liquidity or
 Bid × Ask footprints, open one recording on its own.
 
-[Daily import and cache](historical-candle-generation.md#multi-day-workspace-import) · [Native checks](workspace-validation.md#multi-day-historical-candles)
+[Source checks and cache](historical-candle-generation.md#multi-day-workspace-import) · [Native checks](workspace-validation.md#shared-history-in-regular-charts)
 
 ## Chart toolbar
 
@@ -150,7 +157,7 @@ named snapshots unchanged.
 
 ## Replay a recorded range
 
-Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol year or a matching local instrument definition supplies the contract month. Short symbols can open with an unresolved decade. The overview and MBO replay share the selected contract’s tick. At close zoom, ES and NQ outrights with a quarter-point tick show quarter-point price labels. See the [adapter’s tick sources](../src/TauTick.Adapters.Databento/README.md#price-increments). In Overview, choose **M1**, **M5**, **M30**, **H1** or **H4** in the **Timeframe** selector. M5 is the default. Changing timeframe fits the intervals spanned by the recording. It keeps both UTC endpoints of a completed selection and cancels an unfinished range pick. The selector becomes available again on return to Overview. MBO file bounds use Databento’s receive-time index. When metadata omits the exclusive end, the summary labels the latest receive timestamp across all contracts as **Last indexed record**. The chart includes the selected timeframe’s interval containing that record in its fit. Tooltips report trade coverage for the selected instrument. Candle membership uses exchange time, so a trade received just after midnight can belong to the previous exchange date. A CSV chart fits from the earliest supplied minute across all contracts through the M5 interval containing the last minute. Its candles aggregate only the selected contract’s minute bars on their source timestamp convention. Missing minutes leave partial coverage, and a completely missing M5 interval leaves a gap. Event replay requires MBO input.
+Each chart opens one recorded symbol and instrument ID. A four-digit raw-symbol year or a matching local instrument definition supplies the contract month. Short symbols can open with an unresolved decade. The overview and MBO replay share the selected contract’s tick. At close zoom, ES and NQ outrights with a quarter-point tick show quarter-point price labels. See the [adapter’s tick sources](../src/TauTick.Adapters.Databento/README.md#price-increments). In Overview, choose **M1**, **M5**, **M30**, **H1** or **H4** in the **Timeframe** selector. M5 is the default. Changing timeframe fits the intervals spanned by the recording. It keeps both UTC endpoints of a completed selection and cancels an unfinished range pick. The selector becomes available again on return to Overview. MBO file bounds use Databento’s receive-time index. When metadata omits the exclusive end, the summary labels the latest receive timestamp across all contracts as **Last indexed record**. The chart includes the selected timeframe’s interval containing that record in its fit. If the last file has neither an end nor an indexed record, Fit includes at least the interval containing that file’s declared start. Tooltips report trade coverage for the selected instrument. Candle membership uses exchange time, so a trade received just after midnight can belong to the previous exchange date. A CSV chart fits from the earliest supplied minute across all contracts through the M5 interval containing the last minute. Its candles aggregate only the selected contract’s minute bars on their source timestamp convention. Missing minutes leave partial coverage, and a completely missing M5 interval leaves a gap. Event replay requires MBO input.
 
 1. Open a daily recording and use **Select range** (or **[ ]**). If a range already exists, open the interval or clock and choose **Select range** there. Click the first and last priced candles in the selected timeframe. The highlight covers both, and the UTC readout shows the exclusive right edge. On M5, clicking 16:50 and 16:55 selects [16:50, 17:00). Choose **Play** after the first click for a single candle.
 2. Open the interval for both UTC dates and its exclusive end. Use **Adjust start** or **Adjust end** and click the replacement candle. Drag to pan, use the wheel to zoom or choose **Fit**. The selected UTC times stay anchored to the recording. While replay advances, manually positioned prices stay fixed. Switch to a second chart, adjust its view and return to the first to recover its own time and price ranges.
@@ -374,11 +381,15 @@ a same-directory temporary file and atomic replacement; the prior file becomes
 explanation; a named load failure keeps the current arrangement.
 
 Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview with the saved time and manual price ranges. The chart stores its MBO timeframe preference. Older charts default to M5. Layouts saved before manual price navigation use automatic price fitting. Replay selections and precise completed-event positions are saved, including the clock between events. Saved replays reconstruct paused; Overview stays historical. Version 1 and 2 charts migrate as independent. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
-Single-file verification and parsing use the same private temporary snapshot on a worker.
+CSV verification and parsing share a private temporary snapshot on a worker.
+For MBO, restore hashes each original and checks the shared history against its revision.
+A missing or changed recording leaves the saved reference available for recovery.
 For multiple recordings the input also stores every path, byte length and SHA-256
 in UTC order. The outer digest covers the ordered daily digests and the length
 is the total. An older reader cannot verify just the first file against that digest.
 Restore rechecks every member and the selected contract before publishing any bars.
+New multi-file references carry a `UsesSharedHistory` flag so only older
+layouts need the [previous VWAP binding check](indicators.md).
 A changed or missing day leaves the full saved reference available for recovery.
 Missing/changed inputs retain the saved reference, accepted year and range for
 recovery. Opening the file explicitly accepts replacement input. Unknown study settings are

@@ -7,7 +7,7 @@
         <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=38;fontColor=#182331;fontStyle=1;" value="TauTick platform architecture" vertex="1">
           <mxGeometry height="52" width="1250" x="40" y="24" as="geometry" />
         </mxCell>
-        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=20;fontColor=#465666;fontStyle=0;" value="Native Windows and Linux targets · snapshot 2026-12-22" vertex="1">
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=20;fontColor=#465666;fontStyle=0;" value="Native Windows and Linux targets · snapshot 2026-12-23" vertex="1">
           <mxGeometry height="28" width="1250" x="42" y="82" as="geometry" />
         </mxCell>
         <mxCell id="project-heading" parent="1" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=28;fontColor=#182331;fontStyle=1;" value="Production project dependencies" vertex="1">
@@ -49,7 +49,7 @@
         <mxCell id="adapters" parent="runtime" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;container=1;collapsible=0;recursiveResize=0;rounded=1;absoluteArcSize=1;arcSize=24;strokeWidth=1.6;strokeColor=#74C0FC;fillColor=#F5FBFF;" value="" vertex="1">
           <mxGeometry height="224" width="332" x="698" y="68" as="geometry" />
         </mxCell>
-        <mxCell id="adapter" parent="adapters" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=19;" value="&lt;b&gt;TauTick.Adapters.Databento&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;Decode + recorded-day cache&lt;/div&gt;" vertex="1">
+        <mxCell id="adapter" parent="adapters" style="html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;align=center;verticalAlign=middle;spacing=5;rounded=1;absoluteArcSize=1;arcSize=14;strokeColor=#1971C2;fillColor=#E7F5FF;strokeWidth=2;fontSize=19;" value="&lt;b&gt;TauTick.Adapters.Databento&lt;/b&gt;&lt;div style=&quot;font-size:18px;margin-top:6px;line-height:1.3;color:#465666&quot;&gt;History and day caches&lt;/div&gt;" vertex="1">
           <mxGeometry height="114" width="302" x="16" y="62" as="geometry" />
         </mxCell>
         <mxCell id="adapters-title" parent="adapters" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacing=0;fontSize=16;fontColor=#1971C2;fontStyle=1;" value="SOURCE&lt;br&gt;ADAPTERS" vertex="1">
@@ -166,7 +166,7 @@
         <mxCell id="owner-to-drawing" edge="1" parent="replay" source="owner" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;jettySize=auto;endArrow=block;endFill=1;endSize=8;strokeWidth=2.2;strokeColor=#1971C2;fontFamily=Arial;fontSize=17;fontColor=#B34B09;labelBackgroundColor=#FFFFFF;" target="drawing" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="overview" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Desktop overview&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;Research browses shared MBO history or minute CSV. The overview stays visible during replay.&lt;/div&gt;" vertex="1">
+        <mxCell id="overview" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Desktop overview&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;Regular charts and Research share MBO history. A regular chart shows the final candles until the first replay frame arrives.&lt;/div&gt;" vertex="1">
           <mxGeometry height="234" width="343" x="364" y="114" as="geometry" />
         </mxCell>
         <mxCell id="groups" parent="replay" style="text;html=1;whiteSpace=wrap;fontFamily=Arial;fontColor=#182331;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacing=0;fontSize=22;" value="&lt;b&gt;Replay groups&lt;/b&gt;&lt;div style=&quot;margin-top:12px;line-height:1.45;font-size:19px;color:#465666&quot;&gt;One verified selection, book, clock and event cursor serve the group. Each chart keeps its own timeframe and viewport.&lt;/div&gt;" vertex="1">

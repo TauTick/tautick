@@ -42,7 +42,7 @@ public sealed class WorkspaceStore(string path)
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 64 };
     public string Path { get; } = System.IO.Path.GetFullPath(path);
     public static WorkspaceStore Default() => new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "workspace-v1.json"));
+        DesktopStorage.Root, "workspace-v1.json"));
 
     internal async Task<(WorkspaceState? State, string? Error)> LoadAsync()
     {

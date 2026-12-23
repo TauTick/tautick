@@ -11,6 +11,9 @@ public sealed record HistoryProgress(string Stage, string Path, long Count, stri
 internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCatalog catalog,
     Action<HistoryProgress>? progress, CancellationToken cancellation, (int Ordinal, string Revision)? researchInput = null)
 {
+    // A regular chart accepts a local file, never an offline catalog substitute.
+    public bool VerifyOriginal { get; init; }
+    public long OriginalLength => verified.Stamp!.Length;
     private long bytes;
     private int blocksRead;
     private bool offline;
@@ -66,6 +69,14 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             verified = live ?? recording.Verification!;
             offline = live == null;
             if (offline) Warn($"Original revision unavailable. Using pinned data. {path}");
+        }
+        else if (VerifyOriginal)
+        {
+            try { Header = Resolve(recording); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DbnException or ZstdException)
+            {
+                throw new InvalidDataException($"Cannot verify {path}. Check the daily recording and select it again. {ex.Message}", ex);
+            }
         }
         else
             Header = WithResearchContext(() => Resolve(recording));
@@ -144,6 +155,10 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         }
         return true;
     }
+
+    public RecordingTimeline Timeline(DateTimeOffset midnight) =>
+        ReadClock(null, (file, _) => new RecordingTimeline(Origin.Revision.ToLowerInvariant(), request.Symbol,
+            Instrument, midnight, file.ReplayBoundaries(midnight, cancellation)));
 
     private T ReadClock<T>(Entry? entry, Func<IndexedHistoryFile, RecordingFacts, T> read)
     {
@@ -313,7 +328,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             // A research reader keeps its binding across requests. Its saved
             // stamp cannot override a newer digest or an invalidated stamp.
             var registered = researchInput == null || request.CheckIntegrity ? old : catalog.RegisteredVerification(path);
-            if (!request.CheckIntegrity && registered?.Matches(live) == true && registered.Revision == old?.Revision)
+            if (!VerifyOriginal && !request.CheckIntegrity && registered?.Matches(live) == true && registered.Revision == old?.Revision)
             {
                 verified = registered;
                 return recording.Header;
@@ -322,7 +337,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             // different open files can have identical metadata after a rename.
             // Their preparations still share work once the digest is known.
             bool owner = true;
-            var result = request.CheckIntegrity ? Verify(cancellation) :
+            var result = VerifyOriginal || request.CheckIntegrity ? Verify(cancellation) :
                 catalog.Cache.Share(("verify", path, live, catalog.LatestObservation(path)), Verify, cancellation, out owner);
             if (owner) bytes += result.Bytes;
             current = result.Verified;
@@ -359,7 +374,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (old == null || request.CheckIntegrity
+            if (old == null || VerifyOriginal || request.CheckIntegrity
                 || ex is VerificationReadException failure && failure.Revision != old.Revision)
                 throw new IOException($"Original recording unavailable for verification: {path}", ex);
             offline = true;

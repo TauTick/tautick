@@ -1,3 +1,74 @@
+# Shared history in regular charts
+
+Checked 2026-12-23 for TAU-54 on `8aa607e` with working changes. See the
+[workspace walkthrough](workspace.md#browse-several-daily-recordings) and
+[shared reader](local-history.md#regular-chart-overviews). The TAU-39 timings
+below describe the previous importer.
+
+## Native Linux walkthrough
+
+Ubuntu 22.04.5 under WSL2, .NET SDK 10.0.114, Release, Xvfb 1740 × 1120,
+Openbox, private D-Bus and temporary XDG directories. Checks used AT-SPI
+for controls, native pointer and keyboard input and inspected screenshots.
+The inputs were synthetic ESZ2023, instrument 7. The first pane opened
+`replay-price-history.mbo.dbn.zst`. The second selected 14 and 15 November
+2023 in reverse filename order. Each daily file had one two-lot print per
+minute. The second file also published seven lots at 139 for the nanosecond
+before midnight.
+
+- Saved both panes at M1 on the base build with zoom and anchored VWAP
+  on the multi-file chart.
+  Removed the disposable profile’s recorded-day cache before opening the
+  workspace with the changed build. Both panes, timeframes, viewports and
+  the anchored study returned. The 23:59 candle changed from high 111 and
+  volume 2 to open 111, high 139, low 111, close 139 and volume 9. Both the
+  regular chart and Research with the exact two paths showed partial
+  coverage and the same corrected values.
+- Checked **Fit**, wheel zoom, pan, both axis drags and candle hover. In
+  the first pane, inspected footprint rows and selected 12:00–12:01 UTC.
+  Played, paused and stepped. At record 22 the forming candle showed close
+  101 and volume 8. **Overview** returned to close 99 and volume 21.
+- Canceled a replacement in the second pane during loading. Both charts
+  and the study remained available. Saved a named layout, reopened both
+  selections with **Ctrl+O** at M5, switched the multi-file chart to M1
+  and restored the layout. After a restart at paused record 5, inspecting
+  price 99 showed bid 12 and offer 0. Stepping to record 6 showed 0 on both sides.
+- The empty shared cache produced three clock files and three M1 files.
+  Their sizes and modification times stayed unchanged through Research,
+  warm opens and restart. No recorded-day cache was created.
+
+## Native Windows check
+
+On Windows 11 Pro 10.0.26300, a disposable .NET 10.0.302 Release host ran
+the production application and Win32 window on a private desktop at 100%.
+It loaded a temporary copy of the pre-migration workspace with only the
+fixture paths relocated. Both UTC viewports matched the saved ticks.
+Window render captures showed the single-file footprint and multi-file
+VWAP. The host checked the corrected 23:59 candle, switched through all
+five widths, returned to the M1 anchor and stepped the single-file range
+to record 22. Volume was 8, VWAP matched the displayed bars and **Overview**
+restored the full dataset with volume 21. The host called chart commands
+directly. The Linux walkthrough covered the native picker and pointer input.
+
+## Shared history tests and limits
+
+[Selection tests](../tests/TauTick.Desktop.Tests/RecordingSelectionTests.History.cs)
+count one preparation per selected revision across two panes, a final
+Research read and restore. They compare all five widths with competing
+and omitted sources in the catalog, verify independent OHLCV and coverage
+expectations, withdraw a shared reader and check replay boundaries against
+sequential import. Additional cases cover quiet coverage spilling onto an
+omitted date, a final file with no end or receive timestamps, damaged
+input during contract selection and saving a migrated anchor before
+returning to its original width. A deliberate replacement keeps an
+incompatible anchor unbound after restart. [Workspace replay tests](../tests/TauTick.Desktop.Tests/WorkspaceReplayTests.cs)
+check cursor-limited candles and VWAP. Linked charts were checked by
+[automated group tests](../tests/TauTick.Desktop.Tests/ReplayGroupTests.cs).
+
+The full Release suites passed on Linux and Windows with 17 adapter tests
+skipped on Windows. Windows pointer input, physical display scaling and
+performance on private recordings were outside this check.
+
 # Multi-day historical candles
 
 Checked 2026-12-19 for TAU-39 on `1ff77f9` plus working changes.

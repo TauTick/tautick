@@ -7,7 +7,7 @@ using TauTick.MarketData;
 
 namespace TauTick.Desktop.Tests;
 
-public sealed class RecordingSelectionTests : IDisposable
+public sealed partial class RecordingSelectionTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2023, 11, 1, 0, 0, 0, TimeSpan.Zero);
     private const ulong Day = 86_400_000_000_000;
@@ -16,7 +16,7 @@ public sealed class RecordingSelectionTests : IDisposable
     private string Cache => Path.Combine(folder.FullName, "cache");
 
     [AvaloniaFact]
-    public async Task ReverseOrderMonthMatchesIndependentDaysAcrossMidnightAndRestoresWithoutReimport()
+    public async Task ReverseOrderMonthMatchesSharedHistoryAcrossMidnightAndRestoresWithoutReimport()
     {
         int[] offsets = [.. Enumerable.Range(0, 22).Except([8])];
         picker.Paths = offsets.Reverse().Select(i => Write(i)).ToArray();
@@ -38,20 +38,17 @@ public sealed class RecordingSelectionTests : IDisposable
             Assert.Equal(picker.Paths.Reverse(), input.Recordings!.Select(f => f.Path));
             Assert.False(input.MatchesContent(input.Recordings![0]));
             Assert.False((input with { Recordings = input.Recordings[..1] }).IsValid);
-            var singles = new List<RecordedDay>();
-            foreach (var file in input.Recordings)
-            {
-                using var stream = File.OpenRead(file.Path);
-                var reader = new DatabentoMboReader(stream);
-                singles.Add(RecordedDay.Import(reader, reader.DayStartUtc, file.Sha256, TestContext.Current.CancellationToken));
-            }
+            var library = new LocalMarketData(Cache);
+            var request = new HistoryRequest("ESZ3", Start, Start.AddDays(22), SourcePaths: picker.Paths);
             var writes = CacheStamps();
             Assert.Equal(offsets.Length, writes.Count);
             foreach (var timeframe in ChartTimeframes.Choices)
             {
                 chart.SetTimeframe(timeframe);
                 var intervals = chart.Source!.Intervals;
-                Assert.Equal(singles.SelectMany(day => timeframe.Project(day)), intervals);
+                var shared = await library.GetBarsAsync(request, timeframe.Width(), TestContext.Current.CancellationToken);
+                Assert.True(shared.Source.CacheHit);
+                Assert.Equal(shared.Rows.Where(i => i.StartUtc.Date != Start.AddDays(8).Date), intervals);
                 Assert.DoesNotContain(intervals, i => i.StartUtc.Date == Start.AddDays(8).Date);
                 Assert.Contains(intervals, i => i.IsKnownQuiet && i.Volume == 0);
                 Assert.Equal(6L * offsets.Length, chart.Dataset!.Bars.Sum(b => b.Volume));
@@ -498,8 +495,8 @@ public sealed class RecordingSelectionTests : IDisposable
             await chart.OpenInputAsync();
             var errors = Assert.IsType<string>(chart.Session.Error).Split('\n');
             Assert.Collection(errors,
-                first => Assert.StartsWith("day-0.dbn.zst", first),
-                last => Assert.StartsWith("day-2.dbn.zst", last));
+                first => Assert.StartsWith(picker.Paths[2], first),
+                last => Assert.StartsWith(picker.Paths[0], last));
             Assert.Null(chart.Source);
             Assert.Null(chart.Session.InputReference);
         }
@@ -683,7 +680,7 @@ public sealed class RecordingSelectionTests : IDisposable
 
     private ChartDocument Chart() => new(Guid.NewGuid(), picker: picker, historyCache: new(Cache));
     private Dictionary<string, DateTime> CacheStamps() =>
-        Directory.GetFiles(Cache, "*.json").ToDictionary(p => p, File.GetLastWriteTimeUtc);
+        Directory.GetFiles(Cache, "*.m1.bin").ToDictionary(p => p, File.GetLastWriteTimeUtc);
 
     private string Write(int offset, string symbol = "ESZ3", decimal price = 100, bool partial = false, bool multiple = false, bool empty = false)
     {

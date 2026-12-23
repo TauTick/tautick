@@ -1,6 +1,14 @@
 # Read candles and trades across daily recordings
 
-Use the headless `history` command with one dated contract and daily Databento GLBX.MDP3 MBO files. No desktop session or network connection is needed after building. The [desktop Research window](research-workspace.md) uses this reader and shares its cache within the application. Regular workspace panes and Inspector continue to use their separate [v9 recorded-day cache](../src/TauTick.Adapters.Databento/README.md).
+The headless `history` command, [Research window](research-workspace.md) and regular charts use the same local reader for daily Databento GLBX.MDP3 MBO recordings. The command needs no desktop session or network connection after building. The [Inspector](replay-inspector.md#browse-a-recording) retains its separate v9 recorded-day cache.
+
+## Regular chart overviews
+
+[Open Databento file](workspace.md#browse-several-daily-recordings) registers each selected file individually in `TauTick/history` under local application data. Research can use those registrations. A regular chart passes the exact paths as `HistoryRequest.SourcePaths` and verifies the compressed bytes on every open and restore. Missing originals and changed saved revisions require recovery, even when a prepared copy or another recording for that date is available. For a single verified recording, the saved year can still resolve an abbreviated symbol if a sibling definition disappears. A conflicting definition blocks restore.
+
+[ReadChartHistory](../src/TauTick.Adapters.Databento/History/ChartHistory.cs) holds one selection while it reads the shared clock and M1 series. For each exchange day it uses the final version of each selected recording’s minute contribution. The same projection as the final history read combines prices, coverage, closure and corrections. Opening another pane or restarting can reuse compatible series. Each chart retains M1, M5, M30, H1 and H4 in memory, so a timeframe change needs no file access. Only the complete result replaces the current chart.
+
+A single recording also supplies the completed record before each 15-second boundary. This requires reading the indexed clock on open, including on a cache hit. [Range replay and footprint detail](workspace.md#replay-a-recorded-range) verify the original revision again when requested. Neither a regular overview nor its timeline builds the Inspector cache. [Validation and limits](workspace-validation.md#shared-history-in-regular-charts)
 
 ## Try the bundled synthetic recording
 
