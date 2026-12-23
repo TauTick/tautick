@@ -279,11 +279,19 @@
           "TauTick.Adapters.Databento": "[1.0.0, )",
           "TauTick.Charting": "[1.0.0, )",
           "TauTick.MarketData": "[1.0.0, )",
+          "TauTick.Runtime": "[1.0.0, )",
           "TauTick.UI": "[1.0.0, )"
         }
       },
       "tautick.marketdata": {
         "type": "Project"
+      },
+      "tautick.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "TauTick.Adapters.Databento": "[1.0.0, )",
+          "TauTick.MarketData": "[1.0.0, )"
+        }
       },
       "tautick.studies": {
         "type": "Project",

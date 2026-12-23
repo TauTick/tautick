@@ -1474,6 +1474,44 @@ public sealed class SharedHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyClockWithPossibleInitialNoticeRebuildsOnceAndKeepsPinnedSeries()
+    {
+        using var file = new SyntheticMboFile(Edge, symbol: Symbol, end: Edge + 6 * Minute);
+        file.Row('N', flags: Gap | Last, instrument: 8, eventTime: Edge + Minute, receiveTime: Edge + Minute);
+        file.Row('R', eventTime: Edge + 1, receiveTime: Edge + Minute + 1);
+        file.Row('T', price: 105, size: 1, eventTime: Edge + 2, receiveTime: Edge + Minute + 2);
+        File.WriteAllBytes(Original, file.Compress());
+        var library = new LocalMarketData(Cache);
+        library.RegisterFile(Original, Token);
+        var pin = await library.PinAsync("gap", Request, M1, Token);
+        var minuteFile = Assert.Single(Directory.GetFiles(Cache, "*.m1.bin"));
+        var written = File.GetLastWriteTimeUtc(minuteFile);
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(Cache, "history.sqlite"), Pooling = false }.ToString()))
+        {
+            db.Open();
+            db.CreateFunction("digest", (string data) => SHA256.HashData(Encoding.UTF8.GetBytes(data)));
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                UPDATE entries SET coverage=json_remove(coverage,'$.Boundary.FirstWatermark') WHERE series='clock';
+                UPDATE entries SET coverage_hash=digest(coverage) WHERE series='clock';
+                """;
+            command.ExecuteNonQuery();
+        }
+        var query = Request with { AsOf = pin.Cursor };
+        var upgraded = await new LocalMarketData(Cache).GetBarsAsync(query, M1, Token);
+        Assert.False(upgraded.Source.CacheHit);
+        Assert.Equal(3, upgraded.Rows[0].CorrectionRecord);
+        Assert.True(upgraded.Rows[0].IsClosed);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(minuteFile));
+        File.Delete(Original);
+        var offline = await new LocalMarketData(Cache).GetBarsAsync(query, M1, Token);
+        Assert.True(offline.Source.CacheHit);
+        Assert.Equal(upgraded.Rows, offline.Rows);
+        Assert.Equal(library.DiskUsage().Bytes, library.DiskUsage().PinnedBytes);
+    }
+
+    [Fact]
     public async Task ReplacedSeriesWithUnchangedLengthAndTimestampCannotReuseWarmBlocks()
     {
         Write(Original, 101);

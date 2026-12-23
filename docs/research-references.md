@@ -4,7 +4,11 @@ The headless engine can save one selected interval, an exact completed event and
 observation of its visible trade count and volume. The reference stays readable when
 recordings or the disposable history catalog are unavailable. This is the portable
 reference portion of the [experiment proposal](recorded-session-research.md); it does
-not include experiments, strategies, arming actions, a bookmark UI or order-book seeking.
+not include experiments, strategies or arming actions.
+
+The [desktop journal](research-workspace.md#from-registration-to-a-bookmark) adds an append-only, checksummed bookmark table in the durable store. A chart point or interval carries a verified dataset manifest and optional price and note. If the chart came from a cursor-limited pin, the bookmark also retains the final recording’s publication limit. This bound applies after reopening, including at a timestamp shared by later records. An exact MBO capture also carries the event and observation described below. It stores the inspected replay interval, paused UTC clock and publication position separately. The observation counts prints from the earliest whole candle displayed through the saved event, within the replay end. The paused clock may round up to a later candle boundary. Older exact captures without a separate clock use their saved start. If a channel notice invalidated the displayed book after that event, the journal retains the notice’s segment and original position separately. Replay verifies that position before presenting the restored frame. Consecutive notices with the same timestamp and completed event are distinct capture positions. Stepping from the restored notice continues in source order. A capture without a notice resumes at the publication itself, even when the new replay range includes another recording at the same clock time. The bookmark can retain a user-supplied tick size in whole billionths for an instrument with an unknown tick. This display setting stays separate from the verified instrument identity. Reopening verifies the full dataset for continued replay, including recordings after an exact event. When saving a second observation from that replay, the reader checks the symbol, instrument ID and ordered revisions again. It rebuilds the observation with the original definition evidence, so moving a recording without its sibling definitions retains a verified tick size. Candle-only observations bind the CSV digest and contract instead. Their time is a chart instant.
+
+The desktop verifies the stored name, version and checksum of each observation and validates its payload before listing it. Journal names any damaged or unsupported entries and leaves their bytes in place. Other observations remain usable. A failure to read the entire journal produces a separate warning. The independent market data catalog can still open and refresh.
 
 ## Try save, relocate and reopen
 
@@ -96,8 +100,12 @@ batches. It does not retain the entire month of trades in memory.
 source selection. It rebuilds missing series, checks the manifest, both event clocks and
 saved count/volume, then returns `ResearchHistory`. Its snapshot and streaming methods
 keep the saved interval and event. Later candles, trades and corrections stay invisible.
-Saved normalized definition evidence travels with the reference; relocation does not
-require reconstructing the original folder's definition inventory.
+Saved normalized definition evidence travels with the reference. After moving one or
+more recordings, you can reopen the bookmark and capture another exact event without
+copying the original definition files. The reader checks the symbol, instrument ID and
+ordered revisions before resolving every segment against the saved evidence. Definitions
+beside the relocated files apply to fresh chart loads. They cannot change the tick or
+maturity of a capture made from the reopened replay.
 
 The returned `LocalCursor` carries the [ordered paths and revisions](local-history.md#select-and-inspect-recordings)
 through the saved event, alongside the path-sensitive selection digest. Export the entire
@@ -180,7 +188,7 @@ own version, dataset manifest, dataset ID, event segment and full `ReplayPositio
 ## Durability and validation
 
 The durable SQLite database belongs outside the disposable cache directory. It contains
-only named, append-only reference payloads, versions and checksums. Duplicate names fail;
+named, append-only reference and bookmark payloads, versions and checksums. Duplicate names fail;
 saving another name preserves the earlier observation. There is no experiment schema,
 background write queue or analytical dependency. `Save` returns only after a transaction
 commits with rollback journaling and `synchronous=EXTRA`. A canceled or failed transaction

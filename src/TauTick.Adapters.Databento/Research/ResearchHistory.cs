@@ -32,12 +32,13 @@ public sealed partial class LocalMarketData
     /// <summary>Capture an unambiguous selection or a full history cursor and an exact visible event.
     /// Segment ordinal -1 selects the last segment. All selected inputs are freshly verified.</summary>
     public async Task<ResearchReference> CaptureResearchAsync(HistoryRequest selection, int segmentOrdinal,
-        long record, string description, CancellationToken cancellation = default, int? declaredContractYear = null)
+        long record, string description, CancellationToken cancellation = default, int? declaredContractYear = null,
+        ResearchDataset? previous = null)
     {
         if (selection.AsOfRecord != null || selection.AsOf is { } cursor &&
             (cursor.Selection == null || string.IsNullOrWhiteSpace(cursor.SelectionRevision) || cursor.FirstDay == null))
             throw new ArgumentException("Research capture requires an unambiguous selection or a complete history cursor with ordered origins.");
-        var (source, dataset) = await ReadDataset(selection with { CheckIntegrity = true }, null, declaredContractYear, cancellation);
+        var (source, dataset) = await ReadDataset(selection with { CheckIntegrity = true }, previous, declaredContractYear, cancellation);
         if (segmentOrdinal == -1) segmentOrdinal = dataset.Segments.Count - 1;
         if (segmentOrdinal < 0 || segmentOrdinal >= dataset.Segments.Count || record <= 0)
             throw new InvalidDataException("Invalid research event position.");
@@ -65,7 +66,7 @@ public sealed partial class LocalMarketData
         var recordings = await VerifyInputs(dataset, locations, cancellation);
         var all = new LocalMarketData(root, progress) { pinnedRecordings = recordings };
         var selection = new HistoryRequest(dataset.Symbol, dataset.StartUtc, dataset.EndUtc);
-        var (_, rebuilt) = await all.ReadDataset(selection, dataset.Definitions, dataset.DeclaredContractYear, cancellation);
+        var (_, rebuilt) = await all.ReadDataset(selection, dataset, dataset.DeclaredContractYear, cancellation);
         if (rebuilt.ComputeId() != reference.Event.DatasetId)
             throw new InvalidDataException("Verified recordings do not reproduce the saved dataset manifest.");
         RetainAvailableCopies(recordings);
@@ -126,21 +127,31 @@ public sealed partial class LocalMarketData
     // Catalog facts must remain protected after the final batch until the
     // portable manifest has copied the recording evidence.
     private async Task<(HistorySource, ResearchDataset)> ReadDataset(HistoryRequest selection,
-        IReadOnlyList<ResearchDefinition>? definitions, int? year, CancellationToken cancellation)
+        ResearchDataset? previous, int? year, CancellationToken cancellation)
     {
         using var lease = new HistoryLease();
         // A manifest must never rerank an inspected execution selection using
         // minute preparation costs. Resolve ambiguity before preparing any data.
-        using var plan = new HistoryPlan(root) { RequireUnique = true };
+        using var plan = new HistoryPlan(root) { RequireUnique = true, ResolveFromManifest = previous != null };
         HistorySource? source = null;
         var width = TimeSpan.FromMinutes(1);
         await foreach (var batch in Stream(selection, width, 1024,
             (loads, coverage, from, to) => Bars(loads, coverage, from, to, width), cancellation, lease, reservation: plan))
             source = batch.Source;
-        return (source!, BuildDataset(source!, selection, definitions, year, cancellation));
+        if (previous != null)
+        {
+            // A verified recording can move without its sibling definitions.
+            // Bind that evidence to the same ordered revisions before reusing it.
+            previous.Validate();
+            if (source!.Symbol != previous.Symbol || source.InstrumentId != previous.InstrumentId ||
+                !source.Segments.Select(s => s.Origin.Revision).SequenceEqual(previous.Segments.Select(s => s.Revision)))
+                throw new InvalidDataException("Definition evidence belongs to a different recording selection.");
+            year ??= previous.DeclaredContractYear;
+        }
+        return BuildDataset(source!, selection, previous?.Definitions, year, cancellation);
     }
 
-    private ResearchDataset BuildDataset(HistorySource source, HistoryRequest selection,
+    private (HistorySource, ResearchDataset) BuildDataset(HistorySource source, HistoryRequest selection,
         IReadOnlyList<ResearchDefinition>? savedEvidence, int? declaredContractYear, CancellationToken cancellation)
     {
         using var catalog = new HistoryCatalog(root);
@@ -153,6 +164,7 @@ public sealed partial class LocalMarketData
         IReadOnlyList<TradeCoverageRange> Clip(IEnumerable<TradeCoverageRange> ranges) => HistoryProjection.MergeCoverage(
             ranges.Where(r => r.StartNanoseconds < to && r.EndNanoseconds > from)
                 .Select(r => new TradeCoverageRange(Math.Max(from, r.StartNanoseconds), Math.Min(to, r.EndNanoseconds))));
+        var identities = new List<(InstrumentIdentity Instrument, decimal? ApplicableTick)>();
         var segments = source.Segments.Select((s, i) =>
         {
             var facts = catalog.Find(new(s.Origin.Revision, source.Symbol, source.InstrumentId, "clock"))?.Facts
@@ -160,6 +172,7 @@ public sealed partial class LocalMarketData
             var window = FuturesContract.RecordingWindow(s.DeclaredStart, s.DeclaredEnd,
                 facts.FirstIndex, facts.LastIndex, facts.AllIndexed);
             var resolved = resolver.Resolve(window, facts.FirstActivity, facts.LastActivity, cancellation);
+            identities.Add(resolved);
             if (resolved.Instrument.Kind != InstrumentKind.DatedContract)
                 throw new InvalidDataException($"A portable reference requires a verified contract year for {source.Symbol}. Supply instrument definitions.");
             return new ResearchSegment(i, s.Origin.Revision, s.DeclaredStart, s.DeclaredEnd,
@@ -178,7 +191,8 @@ public sealed partial class LocalMarketData
             source.Symbol, source.InstrumentId, declaredContractYear, selection.StartUtc.ToUniversalTime(), selection.EndUtc.ToUniversalTime(),
             evidence, segments, coverage, gaps.AsReadOnly());
         result.Validate();
-        return result;
+        var (instrument, tick) = SelectionContract(selection, identities);
+        return (source with { Contract = instrument, TickConstraint = tick }, result);
     }
 
     private static ResearchDefinition ToPortable(FuturesContract.Definition d) => new(Format(d.Received), d.Month,

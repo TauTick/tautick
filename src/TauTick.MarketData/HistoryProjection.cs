@@ -12,7 +12,11 @@ public readonly record struct CandleVersion(ulong Start, long Record, ulong Prev
     long Open, long High, long Low, long Close, long Volume, ulong FirstTime, ulong LastTime);
 
 /// <summary>A trailing channel notice only advances exchange time at the next completed event.</summary>
-public sealed record HistoryBoundary(long FirstCompletion, ulong TrailingNoticeTime);
+public sealed record HistoryBoundary(long FirstCompletion, ulong TrailingNoticeTime)
+{
+    // Missing on earlier clocks that could omit channel notices before the first event.
+    public ulong? FirstWatermark { get; init; }
+}
 
 public sealed record CandleSegment(HistoryOrigin? Origin, HistoryClock Clock, HistoryBoundary Boundary,
     IEnumerable<CandleVersion> Versions);
@@ -23,7 +27,10 @@ public static class HistoryProjection
     public const ulong Minute = 60_000_000_000;
     public const ulong FifteenSeconds = Minute / 4;
     public const ulong Day = 1440 * Minute;
-    public static ulong Nanos(DateTimeOffset utc) => checked((ulong)(utc.Ticks - DateTimeOffset.UnixEpoch.Ticks) * 100);
+    public static ulong Nanos(DateTimeOffset utc) => checked((ulong)(utc.UtcTicks - DateTimeOffset.UnixEpoch.Ticks) * 100);
+
+    public static ulong ExchangeClock(ReplayPosition position) =>
+        position.IsSnapshot || position.EventNanoseconds == ulong.MaxValue ? 0 : position.EventNanoseconds;
 
     public static (ulong From, ulong To) Range(HistoryRequest request, TimeSpan? interval)
     {
@@ -64,7 +71,7 @@ public static class HistoryProjection
         var minutes = new Dictionary<ulong, Candle>();
         var coverage = new List<TradeCoverageRange>();
         long firstCompletion = 0;
-        ulong watermark = 0, pendingTime = 0, confirmed = 0;
+        ulong watermark = 0, pendingTime = 0, confirmed = 0, firstWatermark = 0;
         while (source.TryRead(out var update))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -74,8 +81,7 @@ public static class HistoryProjection
                     throw new InvalidDataException("Too many trades in one unfinished event.");
                 pending.Add(print);
             }
-            if (!update.Position.IsSnapshot && update.Position.EventNanoseconds != ulong.MaxValue)
-                pendingTime = Math.Max(pendingTime, update.Position.EventNanoseconds);
+            pendingTime = Math.Max(pendingTime, ExchangeClock(update.Position));
             if (!cursor.Advance(update))
             {
                 if (update.TradeCoverage != null)
@@ -101,6 +107,7 @@ public static class HistoryProjection
                 confirmed = range.EndNanoseconds;
             }
             watermark = Math.Max(watermark, Math.Max(pendingTime, confirmed));
+            if (update.Position.Record == firstCompletion) firstWatermark = watermark;
             pendingTime = 0;
             clock?.Invoke(new(update.Position, watermark, confirmed));
             foreach (var item in pending)
@@ -131,10 +138,10 @@ public static class HistoryProjection
         }
         if (cursor.InsideEvent)
             throw new InvalidDataException("Recording ends inside an unfinished event.");
-        return (coverage.AsReadOnly(), new(firstCompletion, pendingTime));
+        return (coverage.AsReadOnly(), new(firstCompletion, pendingTime) { FirstWatermark = firstWatermark });
     }
 
-    private sealed class Candle
+    internal sealed class Candle
     {
         private ulong first = ulong.MaxValue, last;
         private long open, high = long.MinValue, low = long.MaxValue, close, volume;
@@ -222,7 +229,8 @@ public static class HistoryProjection
             BarContributors? single = null;
             // The first event publishes the preceding recording's trailing notice.
             // Only later events can correct a candle closed by that publication.
-            ulong afterFirst = Math.Max(watermark, pendingTime);
+            // Older minute files may predate the clock's initial channel notices.
+            ulong afterFirst = Math.Max(Math.Max(watermark, pendingTime), segment.Boundary.FirstWatermark ?? 0);
             var latest = new Dictionary<ulong, CandleVersion>();
             foreach (var row in segment.Versions)
                 if (row.Record <= segment.Clock.Position.Record && row.Start >= from && row.Start < to)

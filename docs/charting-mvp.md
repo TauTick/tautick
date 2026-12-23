@@ -10,7 +10,7 @@ The public ESZ5 sample supplies 960 minute bars from part of a session. The view
 
 A candle and a Bid × Ask footprint represent the same bar in the desktop workspace. Both use the same time and price transforms, inspection and selection. Zoom reveals executed volume at its original prices when the rows and columns are legible. The workspace reads a UTC minute basis on demand in Overview and uses the published replay frame during playback. CSV supplies candles. [Delivered zoom rule](chart-control.md#bid--ask-footprints) · [Calculation and synthetic fixture](time-bars.md#footprint-for-one-time-bar)
 
-ATAS documents automatic candle/footprint transitions and separately configurable price-level grouping. TauTick delivers exact-price Bid × Ask. Grouping, manual overrides and other footprint content remain possible extensions. [ATAS chart modes](https://help.atas.net/en/support/solutions/articles/72000602349-chart-display-modes) · [ATAS scale function](https://help.atas.net/en/support/solutions/articles/72000602462-scale-function)
+ATAS documents automatic candle/footprint transitions and separately configurable price-level grouping. Regular panes use exact-price Bid × Ask. The [Research window](research-workspace.md#display-and-bar-rules) also supports grouped rows and explicit display toggling. [ATAS chart modes](https://help.atas.net/en/support/solutions/articles/72000602349-chart-display-modes) · [ATAS scale function](https://help.atas.net/en/support/solutions/articles/72000602462-scale-function)
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.
 
@@ -18,7 +18,7 @@ For the [proposed library](local-market-data.md#from-a-year-of-candles-to-one-mi
 
 ## Replay navigation
 
-The workspace already supports [Seek UTC](workspace.md#replay-groups). For manual backtesting, let traders [move the playhead directly](adr/0012-move-the-replay-playhead-and-read-ahead.md) in both directions. Use the same controls on a bare candle chart, a chart with studies and a linked heatmap. Smooth positioning takes priority over very high playback speeds. A maximum of 10× for interactive playback is a proposal.
+The [Research window](research-workspace.md#clock-and-navigation) uses a whole-interval slider with explicit confirmation. The workspace already supports [Seek UTC](workspace.md#replay-groups). For manual backtesting, let traders [move the playhead directly](adr/0012-move-the-replay-playhead-and-read-ahead.md) in both directions. Use the same controls on a bare candle chart, a chart with studies and a linked heatmap. Smooth positioning takes priority over very high playback speeds. A maximum of 10× for interactive playback is a proposal.
 
 While dragging, preview the target time without loading data or moving the replay session to intermediate positions. Let the trader reach a time beyond the visible chart within the selected replay interval. Keep the target time distinct from the current replay position until the [seek completes](market-data-engine.md#read-ahead-and-seeking).
 

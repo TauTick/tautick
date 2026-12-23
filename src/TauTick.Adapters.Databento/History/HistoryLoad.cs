@@ -19,7 +19,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private bool needsData;
     private bool protectedData;
     private Entry? selectedClock;
-    private bool complete;
+    public bool Complete { get; private set; }
     private readonly HashSet<FileKey> repairs = [];
     private string? warning;
     private string selectionReason = "";
@@ -37,12 +37,14 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     public uint Instrument { get; private set; }
     public long OriginalBytesRead => bytes;
     public InstrumentIdentity Contract { get; set; } = null!; // Assigned by cross-recording identity validation.
+    public decimal? ApplicableTick { get; set; }
     public IReadOnlyList<TradeCoverageRange> Coverage { get; private set; } = [];
     public HistorySegment Segment => new(Origin, Header.DeclaredStart, Header.DeclaredEnd, verified.VerifiedUtc,
         Clock.Position.Record == 0 ? null : Clock.Position, Coverage, !prepared, bytes, warning, blocksRead)
-        { SelectionReason = selectionReason, Series = needsData ? dataKey.Series : "clock" };
+        { SelectionReason = selectionReason, Series = needsData ? dataKey.Series : "clock", ExchangeWatermark = Clock.Watermark };
 
-    public Recording PinInput => new(Header, verified, Reason: "Pinned selection");
+    public Recording PinInput => new(Header, verified, Reason: "Pinned selection")
+        { PinnedContract = Contract, PinnedTickConstraint = ApplicableTick };
 
     // Resolve the revision before consulting any coverage or preparation
     // evidence. The same inspected input can then be bound to the winning read.
@@ -55,6 +57,11 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             // The path can now identify a different revision. Never refresh the
             // live registration or use replacement bytes to rebuild this pin.
             Header = recording.Header;
+            if (pinned && recording.PinnedContract != null)
+            {
+                Contract = recording.PinnedContract;
+                ApplicableTick = recording.PinnedTickConstraint ?? Contract.TickSize;
+            }
             var live = catalog.CurrentVerification(recording);
             verified = live ?? recording.Verification!;
             offline = live == null;
@@ -123,7 +130,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             retry = tryAlternative && (!HasEvents || limit > file.LastRecord);
             if (retry) return default;
             var clock = file.At(limit);
-            complete = clock.Position.Record == file.LastRecord;
+            Complete = clock.Position.Record == file.LastRecord;
             return clock;
         });
         if (retry) return false;
@@ -190,7 +197,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         IEnumerable<T> Read(Entry current)
         {
             using var file = Open(dataKey, current);
-            foreach (var row in file.Rows(from, to, decode, Block, cancellation, complete ? current.Minutes : null))
+            foreach (var row in file.Rows(from, to, decode, Block, cancellation, Complete ? current.Minutes : null))
                 yield return row;
         }
 

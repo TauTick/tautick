@@ -8,6 +8,7 @@
           <MenuItem x:Name="SaveWorkspace" Header="_Save workspace…" AutomationProperties.AutomationId="SaveWorkspace" />
           <MenuItem x:Name="LoadWorkspace" Header="_Load workspace…" AutomationProperties.AutomationId="LoadWorkspace" />
           <Separator />
+          <MenuItem x:Name="Research" Header="_Research &amp; replay…" AutomationProperties.AutomationId="ResearchWorkspace" />
           <MenuItem x:Name="AddChart" Header="_Add chart" AutomationProperties.AutomationId="AddChart" />
           <Separator />
           <MenuItem x:Name="ExitApplication" Header="E_xit application" AutomationProperties.AutomationId="ExitApplication" />

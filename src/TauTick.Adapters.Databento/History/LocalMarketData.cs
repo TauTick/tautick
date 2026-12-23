@@ -104,6 +104,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         public HistoryLoad[] Loads { get; set; } = [];
         public bool OfflinePin { get; set; }
         public bool RequireUnique { get; init; }
+        public bool ResolveFromManifest { get; init; }
         public HistoryWindow? ReservedWindow { get; init; }
         public long ComparisonBytes { get; set; }
 
@@ -188,7 +189,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         using var plan = reservation ?? new HistoryPlan(root);
         var catalog = plan.Catalog;
         long selectionBytes = 0;
-        var (loads, captured) = await Task.Run(() =>
+        var (loads, captured, identity) = await Task.Run(() =>
         {
             while (true)
             {
@@ -199,7 +200,7 @@ public sealed partial class LocalMarketData : IHistoryReader
             }
         }, cancellation).ConfigureAwait(false);
 
-        (HistoryLoad[] Loads, HistoryCursor Cursor)? TryLoad()
+        (HistoryLoad[] Loads, HistoryCursor Cursor, (InstrumentIdentity? Contract, decimal? TickConstraint) Identity)? TryLoad()
         {
             var result = plan.Loads;
             long? limit = request.AsOf?.Record ?? request.AsOfRecord;
@@ -227,10 +228,22 @@ public sealed partial class LocalMarketData : IHistoryReader
                     return null;
                 }
             }
-            if ((result.Length > 1 || contractYear != null) && pinnedRecordings == null && (!plan.OfflinePin || contractYear != null))
-                ValidateContract(catalog, request, result, contractYear, window, cancellation);
+            cursor = cursor with { Record = result[^1].Clock.Position.Record };
+            // ReadDataset checks the ordered revisions and resolves every segment
+            // from the saved evidence. The destination folder may describe other ticks.
+            if (plan.ResolveFromManifest) return (result, cursor, default);
+
+            // A research chart needs definition evidence for a single outright,
+            // including on a cache hit.
+            bool resolveSingle = result.Length == 1 && (request.ResolveContract || request.ExpectedTickSize != null) && !plan.RequireUnique &&
+                (!plan.OfflinePin || result[0].Contract == null && !result[0].Offline) &&
+                FuturesContract.TryResolve(request.Symbol, null, out _);
+            bool validateSelection = contractYear != null || result.Length > 1 && !plan.OfflinePin;
+            var selection = pinnedRecordings == null && (validateSelection || resolveSingle)
+                ? ValidateContract(catalog, request, result, contractYear, window, cancellation)
+                : SelectionContract(request, result.Select(l => (l.Contract, l.ApplicableTick)));
             capture?.AddRange(result.Select(l => l.PinInput));
-            return (result, cursor with { Record = result[^1].Clock.Position.Record });
+            return (result, cursor, selection);
         }
 
         var coverage = HistoryProjection.MergeCoverage(loads.SelectMany(l => l.Coverage));
@@ -243,7 +256,13 @@ public sealed partial class LocalMarketData : IHistoryReader
                 cursor.VerifiedUtc, cursor.AsOf, coverage, segments.All(s => s.CacheHit),
                 selectionBytes + plan.ComparisonBytes + catalog.HeaderBytesRead + segments.Sum(s => s.OriginalBytesRead),
                 warnings.Length == 0 ? null : string.Join(" ", warnings))
-                { Segments = Array.AsReadOnly(segments), Cursor = captured };
+                {
+                    Segments = Array.AsReadOnly(segments), Cursor = captured,
+                    Contract = identity.Contract, TickConstraint = identity.TickConstraint,
+                    PinName = plan.OfflinePin ? request.PinName : null,
+                    IsCursorLimited = request.AsOfRecord != null || request.AsOf != null &&
+                        !(request.IncludeTrailingNotices && request.AsOf.Selection != null && loads[^1].Complete)
+                };
         }
 
         HistorySource? last = null;
@@ -260,7 +279,28 @@ public sealed partial class LocalMarketData : IHistoryReader
             yield return new(final, Array.Empty<T>());
     }
 
-    private static void ValidateContract(HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads,
+    // A definition received on day two cannot certify day one. A chart using
+    // one grouping across both days must still agree with day two.
+    private static (InstrumentIdentity? Contract, decimal? TickConstraint) SelectionContract(HistoryRequest request,
+        IEnumerable<(InstrumentIdentity Instrument, decimal? ApplicableTick)> identities)
+    {
+        InstrumentIdentity? contract = null;
+        decimal? tick = null;
+        foreach (var (instrument, applicable) in identities)
+        {
+            if (contract == null || instrument?.TickSize == null) contract = instrument;
+            if (applicable == null) continue;
+            if (tick != null && tick != applicable)
+                throw new InvalidDataException($"Conflicting tick sizes for {request.Symbol}.");
+            tick = applicable;
+        }
+        if (tick != null && request.ExpectedTickSize is { } expected && tick != expected)
+            throw new InvalidDataException($"Tick size conflicts with the verified definition for {request.Symbol}. Reload the chart.");
+        return (contract, tick);
+    }
+
+    private static (InstrumentIdentity? Contract, decimal? TickConstraint) ValidateContract(
+        HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads,
         int? contractYear, HistoryWindow window, CancellationToken cancellation)
     {
         string symbol = request.Symbol;
@@ -271,7 +311,8 @@ public sealed partial class LocalMarketData : IHistoryReader
         bool hasEvents = loads.Any(l => l.HasEvents);
         foreach (var load in loads)
         {
-            if (!load.HasEvents && (!hasEvents || window.DeclaredOverlap(load.Header) > 0))
+            if ((loads.Length > 1 || contractYear != null) && !load.HasEvents &&
+                (!hasEvents || window.DeclaredOverlap(load.Header) > 0))
                 throw new InvalidDataException($"No completed events for {symbol} in {load.Origin.Path}.");
         }
         try
@@ -297,10 +338,9 @@ public sealed partial class LocalMarketData : IHistoryReader
                 || identities[0].Instrument.ContractMonth == null && FuturesContract.CrossesPossibleMaturity(symbol,
                     DbnTime.ToInstant(earliest), DbnTime.ToInstant(latest)))
                 throw new InvalidDataException($"Cannot verify one maturity for {symbol}.");
-            if (identities.Where(d => d.ApplicableTick.HasValue).Select(d => d.ApplicableTick).Distinct().Count() > 1)
-                throw new InvalidDataException($"Conflicting tick sizes for {symbol}.");
             for (int i = 0; i < loads.Length; i++)
-                loads[i].Contract = identities[i].Instrument;
+                (loads[i].Contract, loads[i].ApplicableTick) = identities[i];
+            return SelectionContract(request, identities);
         }
         catch (InvalidDataException ex)
         {

@@ -11,7 +11,21 @@ public sealed class RestingOrderBook(uint instrumentId)
     private readonly SortedDictionary<long, long> bids = new(Comparer<long>.Create((a, b) => b.CompareTo(a)));
     private readonly SortedDictionary<long, long> asks = [];
     private DepthStatus validity = DepthStatus.MissingInitialization;
-    private readonly SourceEventCursor cursor = new(instrumentId);
+    private SourceEventCursor cursor = new(instrumentId);
+
+    internal void NextRecording(bool continuous)
+    {
+        if (cursor.InsideEvent) throw new InvalidDataException("Recording ends inside an event.");
+        cursor = new(InstrumentId);
+        if (!continuous) Reset(DepthStatus.Gap);
+    }
+
+    public DepthSample Sample(int levels = 10)
+    {
+        BookLevel[] Top(SortedDictionary<long, long> values) =>
+            values.Take(levels).Select(pair => new BookLevel(pair.Key, pair.Value)).ToArray();
+        return Status != DepthStatus.Available ? new(Status, [], []) : new(Status, Top(bids), Top(asks));
+    }
 
     public uint InstrumentId { get; } = instrumentId;
     public ReplayPosition? LastComplete => cursor.LastComplete;

@@ -30,6 +30,8 @@ Choose **+ → New Widget → Chart** to add a chart on the right, or **+ → Ne
 
 On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch, zoom into the Bid × Ask footprint, or link charts to follow the same event across timeframes. For a [multi-day candle chart](docs/workspace.md#browse-several-daily-recordings), select daily MBO files together. The workspace also accepts a single minute CSV. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
 
+For a historical investigation, choose **Menu → Research & replay…**. Register the desktop fixtures folder or your own daily recordings, load a month of one-minute candles and drill into a selection. Save a note or an exact event and open it paused on synchronized charts. [Research walkthrough](docs/research-workspace.md)
+
 ## Replay Inspector
 
 Replay Inspector is a standalone tool for testing TauTick’s replay engine. Step through a recording one completed market event at a time to check how the engine updates the order book, the latest trade, and the forming candle.

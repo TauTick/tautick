@@ -145,6 +145,7 @@ public partial class ToolbarScene : UserControl
             _left.Add("chart");
             Select("chart");
         };
+        _header.ResearchRequested += () => (DataContext as GalleryState)?.Report("Research workspace requested.");
         _header.SaveWorkspaceRequested += () => (DataContext as GalleryState)?.Report("Save workspace requested.");
         _header.LoadWorkspaceRequested += () => (DataContext as GalleryState)?.Report("Load workspace requested.");
         _header.ExitRequested += () => (TopLevel.GetTopLevel(this) as Window)?.Close();

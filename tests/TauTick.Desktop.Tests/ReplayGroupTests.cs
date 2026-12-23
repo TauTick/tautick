@@ -2444,6 +2444,11 @@ public sealed class ReplayGroupTests
             bool Shows(string text) => Control<Button>(view, "ChartStatus").IsVisible &&
                 AutomationProperties.GetName(Control<Button>(view, "ChartStatus"))!.Contains(text, StringComparison.Ordinal);
             const string prompt = "Enter a UTC time within the selected interval.";
+            input.Text = "2023-11-14T12:00:34.999999999Z";
+            seek.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(Shows("100 ns"));
+            Assert.Equal(PlaybackState.Paused, chart.Frame?.State);
+            Assert.Equal(1, chart.Frame?.Cursor?.Record);
             input.Text = "";
             seek.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(Shows(prompt));

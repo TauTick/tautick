@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:TauTick.Charting" x:Class="TauTick.Desktop.Research.ReplayWindow"
+        Title="TauTick — Replay group" Width="1140" Height="820" MinWidth="940" MinHeight="600"
+        FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*,Auto,Auto,Auto" Margin="12" RowSpacing="6">
+    <TextBlock x:Name="TitleText" AutomationProperties.AutomationId="TitleText" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="54"/>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
+      <Button x:Name="Play" AutomationProperties.AutomationId="Play" Classes="tau" Content="Play"/>
+      <Button x:Name="Pause" AutomationProperties.AutomationId="Pause" Classes="tau" Content="Pause"/>
+      <ComboBox x:Name="Speed" AutomationProperties.AutomationId="Speed" Width="82"/>
+      <Button x:Name="Step" AutomationProperties.AutomationId="Step" Classes="tau" Content="Event"/>
+      <Button x:Name="Trade" AutomationProperties.AutomationId="Trade" Classes="tau" Content="Next trade"/>
+      <Button x:Name="Candle" AutomationProperties.AutomationId="Candle" Classes="tau" Content="Next candle"/>
+      <TextBox x:Name="Destination" AutomationProperties.AutomationId="Destination" Width="212"/>
+      <Button x:Name="Seek" AutomationProperties.AutomationId="Seek" Classes="tau" Content="Seek UTC"/>
+      <Button x:Name="CancelSeek" AutomationProperties.AutomationId="CancelSeek" Classes="tau" Content="Cancel"/>
+    </StackPanel>
+    <TextBlock x:Name="Clock" AutomationProperties.AutomationId="Clock" Grid.Row="2" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <c:BarChart x:Name="Fast" Grid.Row="3" AutomationProperties.AutomationId="ReplayFastChart"/>
+    <TextBlock x:Name="Book" AutomationProperties.AutomationId="Book" Grid.Row="4" TextWrapping="Wrap"/>
+    <c:BarChart x:Name="Slow" Grid.Row="5" AutomationProperties.AutomationId="ReplaySlowChart"/>
+    <Grid Grid.Row="6" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <Slider x:Name="Playhead" AutomationProperties.AutomationId="Playhead" Minimum="0" Maximum="1" SmallChange="0.001" LargeChange="0.01"/>
+      <TextBlock x:Name="Preview" AutomationProperties.AutomationId="Preview" Grid.Column="1" VerticalAlignment="Center"/>
+      <Button x:Name="Confirm" AutomationProperties.AutomationId="Confirm" Classes="tau" Grid.Column="2" Content="Seek preview"/>
+    </Grid>
+    <StackPanel Grid.Row="7" x:Name="CaptureFields" Orientation="Horizontal" Spacing="6">
+      <TextBox x:Name="NameEntry" AutomationProperties.AutomationId="NameEntry" Width="180" PlaceholderText="Bookmark name"/>
+      <TextBox x:Name="NoteEntry" AutomationProperties.AutomationId="NoteEntry" Width="330" PlaceholderText="Observation"/>
+      <TextBox x:Name="PriceEntry" AutomationProperties.AutomationId="PriceEntry" Width="130" PlaceholderText="Price (optional)"/>
+      <Button x:Name="Capture" AutomationProperties.AutomationId="Capture" Classes="tau" Content="Save exact event"/>
+    </StackPanel>
+    <TextBlock x:Name="Feedback" AutomationProperties.AutomationId="Feedback" Grid.Row="8" TextWrapping="Wrap" MaxHeight="58"/>
+  </Grid>
+</Window>

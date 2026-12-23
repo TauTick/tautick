@@ -8,7 +8,7 @@ namespace TauTick.Adapters.Databento;
 
 /// <summary>Append-only observations, separate from the disposable history catalog.
 /// Save returns only after SQLite's synchronous transaction commit completes.</summary>
-public sealed class ResearchReferenceStore
+public sealed partial class ResearchReferenceStore
 {
     private readonly string path;
     internal static readonly JsonSerializerOptions Json = new()
@@ -79,6 +79,8 @@ public sealed class ResearchReferenceStore
                 command.CommandText = """
                     PRAGMA journal_mode=DELETE;
                     PRAGMA synchronous=EXTRA;
+                    CREATE TABLE IF NOT EXISTS research_bookmarks (
+                        name TEXT PRIMARY KEY, version INTEGER NOT NULL, payload BLOB NOT NULL, digest BLOB NOT NULL);
                     CREATE TABLE IF NOT EXISTS research_references (
                         name TEXT PRIMARY KEY, version INTEGER NOT NULL, payload BLOB NOT NULL, digest BLOB NOT NULL);
                     """;

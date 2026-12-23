@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../TauTick.MarketData/TauTick.MarketData.csproj" />
+    <ProjectReference Include="../TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
+  </ItemGroup>
+</Project>

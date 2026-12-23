@@ -7,18 +7,21 @@ public sealed class PriceLevels
 {
     private static readonly IComparer<FootprintLevel> ByPrice = Comparer<FootprintLevel>.Create(
         (left, right) => left.PriceNanos.CompareTo(right.PriceNanos));
-    public static PriceLevels Empty { get; } = new(ImmutableList<FootprintLevel>.Empty, null, 0, 0);
+    public static PriceLevels Empty { get; } = new(ImmutableList<FootprintLevel>.Empty, null, 0, 0, 1);
     private readonly ImmutableList<FootprintLevel> rows;
     public IReadOnlyList<FootprintLevel> Rows => rows;
     public decimal? MinimumSpacing { get; }
     public long MaximumSideVolume { get; }
     public long MaximumUnknown { get; }
+    /// <summary>One for exact prices, otherwise each row represents a half-open price band.</summary>
+    public long RowNanos { get; }
 
-    private PriceLevels(ImmutableList<FootprintLevel> rows, decimal? spacing, long side, long unknown) =>
-        (this.rows, MinimumSpacing, MaximumSideVolume, MaximumUnknown) = (rows, spacing, side, unknown);
+    private PriceLevels(ImmutableList<FootprintLevel> rows, decimal? spacing, long side, long unknown, long rowNanos) =>
+        (this.rows, MinimumSpacing, MaximumSideVolume, MaximumUnknown, RowNanos) = (rows, spacing, side, unknown, rowNanos);
 
-    internal PriceLevels Add(FootprintLevel addition)
+    internal PriceLevels Add(FootprintLevel addition, long rowNanos = 1)
     {
+        if (rows.Count != 0 && RowNanos != rowNanos) throw new ArgumentException("Cannot mix price groupings within a bar.");
         int index = rows.BinarySearch(addition, ByPrice);
         var level = addition;
         var spacing = MinimumSpacing;
@@ -38,7 +41,7 @@ public sealed class PriceLevels
             next = rows.Insert(index, level);
         }
         return new(next, spacing, Math.Max(MaximumSideVolume, Math.Max(level.BuyVolume, level.SellVolume)),
-            Math.Max(MaximumUnknown, level.UnknownVolume));
+            Math.Max(MaximumUnknown, level.UnknownVolume), rowNanos);
 
         void IncludeSpacing(long low, long high) =>
             spacing = Math.Min(spacing ?? decimal.MaxValue, ((decimal)high - low) / 1_000_000_000m);
@@ -83,7 +86,7 @@ public sealed class FootprintSeries(string revision, string symbol, uint instrum
             {
                 stop.ThrowIfCancellationRequested();
                 foreach (var level in minute.Rows)
-                    combined = combined.Add(level);
+                    combined = combined.Add(level, minute.RowNanos);
             }
             result.Add(combined);
         }

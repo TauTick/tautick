@@ -51,7 +51,8 @@ internal sealed class ChartLayout
     public IPen FallingPen { get; }
     public IPen DojiPen { get; }
 
-    public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling, ChartViewport? fitted = null)
+    public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling,
+        ChartViewport? fitted = null, bool hasDepthPrices = false)
     {
         if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width < 120 || size.Height < 100)
             return null;
@@ -67,11 +68,12 @@ internal sealed class ChartLayout
         // Keep the gutter stable during price navigation, including fixed decimal places.
         fitted ??= viewport;
         double LabelWidth(decimal price) => ChartPalette.Text(PriceText(price)).Width;
-        var gutter = dataset is null ? 80 : Math.Max(80, Math.Max(LabelWidth(fitted.Low), LabelWidth(fitted.High)) + 32);
+        bool priced = dataset != null || hasDepthPrices;
+        var gutter = priced ? Math.Max(80, Math.Max(LabelWidth(fitted.Low), LabelWidth(fitted.High)) + 32) : 80;
         var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 66);
         if (plot.Width < 70) return null;
         var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
-        var prices = dataset is null ? [] : CreatePriceLabels(coordinates, plot, gutter, tick, PriceText);
+        var prices = priced ? CreatePriceLabels(coordinates, plot, gutter, tick, PriceText) : [];
         var times = CreateTimeLabels(viewport, coordinates, plot);
         if (times.Length == 0) return null; // Show the small-control message instead of an unreadable time axis.
         var bars = dataset?.Bars ?? Array.Empty<Bar>();
