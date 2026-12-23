@@ -118,12 +118,19 @@ internal sealed partial class HistoryCatalog : IDisposable
     // No database lock is held during the hash, decode or a progress callback.
     public long BeginObservation()
     {
+        // With concurrent pane restores, an implicit commit during disposal
+        // of the RETURNING reader can fail with SQLITE_BUSY. Commit explicitly
+        // so the provider's normal busy retry applies outside reader disposal.
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO recording_observations VALUES ('',1)
             ON CONFLICT(path) DO UPDATE SET version=version+1 RETURNING version
             """;
-        return (long)command.ExecuteScalar()!;
+        long version = (long)command.ExecuteScalar()!;
+        transaction.Commit();
+        return version;
     }
 
     // Include rejections, even on a header-only registration with no prior

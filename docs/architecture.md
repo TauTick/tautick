@@ -5,7 +5,7 @@ This reference owns production responsibilities, direct project dependencies and
 [![TauTick production project dependencies and Desktop recorded MBO replay](assets/architecture.png)](assets/architecture.png)
 
 The diagram shows production project dependencies and recorded MBO replay as of
-2026-12-22. [Open the full-size PNG](assets/architecture.png) or edit the
+2026-12-23. [Open the full-size PNG](assets/architecture.png) or edit the
 [Draw.io source](assets/architecture.drawio).
 
 <details>
@@ -31,11 +31,11 @@ arrow represents the local minute CSV and daily MBO inputs. The adapter uses
 DatabentoDotNet.Dbn and ZstdSharp.Port to decode the compressed order stream.
 Both input paths work offline.
 
-For [multi-day historical charts](workspace.md#browse-several-daily-recordings),
-Desktop coordinates bounded daily imports and verifies the selection as a unit.
-The Databento adapter verifies revisions and supplies cached days. MarketData
-projects each day independently. Desktop passes ordered intervals and priced
-bars to Charting without starting the replay path shown in the right panel.
+For [regular MBO charts](local-history.md#regular-chart-overviews), Desktop registers the selected files
+and requests one verified selection from the same LocalMarketData library as Research.
+MarketData combines visible contributions across recordings by exchange time.
+Desktop publishes all five timeframes together and passes prepared intervals and
+priced bars to Charting. Only a single recording supplies a replay timeline.
 
 In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
 Purple components use Avalonia. Blue and green components build independently of Avalonia.
@@ -71,7 +71,7 @@ The first step applies earlier publications to reconstruct the opening state. St
 
 A request canceled before processing or rejected for an invalid clock leaves the reader usable. Once an MBO advance starts consuming records, failure or cancellation closes the reader and releases its read-ahead reservation. A retry on that instance throws `ObjectDisposedException`. The last accepted frame remains valid. Desktop resumes by rebuilding a reader from its clock, exact cursor and channel notice. This also preserves event order when several publications have the same timestamp. Candle-only replay computes each frame from the supplied minutes and can retry a canceled projection directly.
 
-Desktop verifies the local input and builds the initial candle overview from minute CSV bars or a cached MBO day on a worker. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. A workspace replay owner holds one verified snapshot, reader, book and clock for independent replay or a named group. MarketData applies each event once and updates supported timeframe aggregates. At each eligible event the replay worker updates the requested bar-based VWAP calculations in Studies. The owner publishes candles, footprints and VWAP results with the same generation and completed cursor to member chart documents. Charting draws their prepared data. The [indicator contract](indicators.md) describes how corrections and per-chart anchors work.
+Desktop verifies the local input and builds the initial candle overview from minute CSV bars or the selected MBO history on a worker. For a single recording the adapter also derives range boundaries from the indexed publication clock. For a zoomed MBO chart it prepares one verified day of minute price levels off the UI thread and reuses them across timeframe changes. Range replay warms a fresh MarketData session from the verified recording. A workspace replay owner holds one verified snapshot, reader, book and clock for independent replay or a named group. MarketData applies each event once and updates supported timeframe aggregates. At each eligible event the replay worker updates the requested bar-based VWAP calculations in Studies. The owner publishes candles, footprints and VWAP results with the same generation and completed cursor to member chart documents. Charting draws their prepared data. The [indicator contract](indicators.md) describes how corrections and per-chart anchors work.
 MarketData seeds a pinned price from the opening book, observes both sides at each completed event and sums that event's published trades by price. Desktop holds the current quantities and bounded history in the same frame as the candles. A price added during playback uses an independent read offset in the verified temporary file. Once its reconstructed cursor reaches the foreground's committed record, that worker takes over the price at the next event. Linked charts share the foreground reader and book. [Selected-price contract](workspace.md#inspect-resting-liquidity)
 
 The chart keeps its historical overview while Desktop prepares the first replay frame.

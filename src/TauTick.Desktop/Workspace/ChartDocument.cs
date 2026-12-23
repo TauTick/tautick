@@ -27,8 +27,8 @@ public sealed partial class ChartDocument : IChartDocument
     private string _year = "";
 
     internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null,
-        Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>>? prepareFootprints = null,
-        RecordedDayCache? historyCache = null)
+        Func<RecordingTimeline, string, CancellationToken, Task<FootprintSeries>>? prepareFootprints = null,
+        LocalMarketData? historyCache = null)
     {
         Id = id;
         this.prepareFootprints = prepareFootprints ?? ReadFootprintsAsync;
@@ -158,7 +158,8 @@ public sealed partial class ChartDocument : IChartDocument
     {
         VerifyAccess();
         // Materialize legacy study bindings even when a restored chart has no attached view yet.
-        if (Session.Source?.LegacyBinding is not null && _settings.ContainsKey("indicators")) _ = Studies;
+        if (_settings.ContainsKey("indicators") && (Source?.LegacyBinding is not null ||
+            Source?.History?.Values.Any(view => view.Binding is not null) == true)) _ = Studies;
         foreach (var (key, participant) in _participants)
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         var setup = Replay is { GroupId: not null } group
@@ -217,10 +218,11 @@ public sealed partial class ChartDocument : IChartDocument
             return null;
         }
         string? memberError = null;
+        bool restoreAnchors = _settings.TryGetValue("indicators", out var indicators) && ChartStudies.HasAnchors(indicators);
         if (state.Replay is { } member && groupSetup is not null && !member.SameSavedSetup(groupSetup) && state.UnreadableReplay is null)
             await Session.RestoreAsync(state.Input, (source, snapshot, stop) =>
-                memberError = ChartReplay.VerifyMemberCopy(member, source, snapshot, stop));
-        else await Session.RestoreAsync(state.Input);
+                memberError = ChartReplay.VerifyMemberCopy(member, source, snapshot, stop), restoreAnchors);
+        else await Session.RestoreAsync(state.Input, null, restoreAnchors);
         IsRestoring = false;
         if (IsClosed) return null;
         if (Extent is { } extent)
@@ -285,7 +287,7 @@ public sealed partial class ChartDocument : IChartDocument
             Frame = IsRestoring ? PendingRestoreFrame() : null;
             Picking = RangePick.None;
             RetireFootprints();
-            if (!IsRestoring && Session.Source?.IsMultiDay == true) TimeframePreference = ChartTimeframe.M5;
+            if (!IsRestoring && Session.Source?.History is not null) TimeframePreference = ChartTimeframe.M5;
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
             if (!IsRestoring) { ClearReplayReference(); PinnedPriceNanos = null; }

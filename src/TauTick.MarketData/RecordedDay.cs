@@ -25,25 +25,21 @@ public sealed class RecordedDay
         IReadOnlyList<TimeBarInterval> bars, IReadOnlyList<long> boundaryRecords,
         ulong? exchangeWatermark = null, IReadOnlyList<long?>? fiveMinuteCorrections = null, IReadOnlyList<long?>? closingRecords = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(revision);
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        if (startUtc.Offset != TimeSpan.Zero || startUtc.TimeOfDay != TimeSpan.Zero ||
-            bars?.Count != IntervalCount || boundaryRecords?.Count != IntervalCount + 1)
+        Timeline = new(revision, symbol, instrumentId, startUtc, boundaryRecords);
+        if (bars?.Count != IntervalCount)
             throw new ArgumentException("Expected one complete 15-second UTC day grid.");
         var intervals = bars.ToArray();
-        var records = boundaryRecords.ToArray();
         for (int i = 0; i < intervals.Length; i++)
         {
             var bar = intervals[i];
             if (bar is null || bar.StartUtc != startUtc + i * Width || bar.StartUtc.Offset != TimeSpan.Zero ||
                 bar.Interval != Width || !Enum.IsDefined(bar.Coverage) ||
-                bar.Values is { } values && (values.StartUtc != bar.StartUtc || values.Interval != Width) ||
-                records[i] < 0 || records[i] > records[i + 1])
-                throw new ArgumentException($"Invalid day interval or cursor at index {i}.");
+                bar.Values is { } values && (values.StartUtc != bar.StartUtc || values.Interval != Width))
+                throw new ArgumentException($"Invalid day interval at index {i}.");
         }
         (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
         Bars = Array.AsReadOnly(intervals);
-        BoundaryRecords = Array.AsReadOnly(records);
+        BoundaryRecords = Timeline.BoundaryRecords;
         if (closingRecords is not null && closingRecords.Count != IntervalCount + 1)
             throw new ArgumentException("Expected one crossing cursor per day boundary.");
         ClosingRecords = Array.AsReadOnly(closingRecords?.ToArray() ?? new long?[IntervalCount + 1]);
@@ -94,22 +90,10 @@ public sealed class RecordedDay
         return new(revision, symbol, instrumentId, midnight, bars, records, publication.Watermark, corrections, closingRecords);
     }
 
-    /// <summary>Second streaming pass on the verified recording. Only minute aggregates survive the read.</summary>
-    public FootprintSeries PrepareFootprints(IOrderBookSource source, string revision, CancellationToken stop)
-    {
-        using var recording = source;
-        if (Revision != revision || Symbol != source.Symbol || InstrumentId != source.InstrumentId)
-            throw new InvalidDataException("Footprint input differs from the accepted recording or contract.");
-        var width = TimeSpan.FromMinutes(1);
-        ulong start = checked((ulong)(StartUtc - DateTimeOffset.UnixEpoch).Ticks * 100);
-        var minutes = new CursorCandleIndex(width, start, checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true);
-        var publication = new SessionTradeHistory(Symbol, InstrumentId, minutes);
-        var cursor = StreamEvents(source, publication, stop);
-        var levels = Enumerable.Range(0, 1440).Select(i => minutes.ReadLevels(StartUtc + i * width)).ToImmutableArray();
-        return new(Revision, Symbol, InstrumentId, StartUtc, width, cursor, levels);
-    }
+    public FootprintSeries PrepareFootprints(IOrderBookSource source, string revision, CancellationToken stop) =>
+        Timeline.PrepareFootprints(source, revision, stop);
 
-    private static ReplayPosition? StreamEvents(IOrderBookSource recording, SessionTradeHistory publication,
+    internal static ReplayPosition? StreamEvents(IOrderBookSource recording, SessionTradeHistory publication,
         CancellationToken stop, Action<ReplayPosition>? completed = null)
     {
         var cursor = new SourceEventCursor(recording.InstrumentId);
@@ -139,14 +123,59 @@ public sealed class RecordedDay
         return SelectRange(start, start + Width);
     }
 
+    private RecordingTimeline Timeline { get; }
+
+    public RecordedInterval SelectRange(DateTimeOffset start, DateTimeOffset end) => Timeline.SelectRange(start, end);
+}
+
+/// <summary>Single-recording replay and footprint input, independent of historical candles.</summary>
+public sealed class RecordingTimeline
+{
+    public string Revision { get; }
+    public string Symbol { get; }
+    public uint InstrumentId { get; }
+    public DateTimeOffset StartUtc { get; }
+    internal IReadOnlyList<long> BoundaryRecords { get; }
+
+    public RecordingTimeline(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
+        IReadOnlyList<long> boundaryRecords)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(revision);
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (startUtc.Offset != TimeSpan.Zero || startUtc.TimeOfDay != TimeSpan.Zero ||
+            boundaryRecords?.Count != RecordedDay.IntervalCount + 1)
+            throw new ArgumentException("Expected one complete 15-second UTC day grid.");
+        var records = boundaryRecords.ToArray();
+        for (int i = 0; i < records.Length - 1; i++)
+            if (records[i] < 0 || records[i] > records[i + 1])
+                throw new ArgumentException($"Invalid day cursor at index {i}.");
+        (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
+        BoundaryRecords = Array.AsReadOnly(records);
+    }
+
+    /// <summary>Second streaming pass on the verified recording. Only minute aggregates survive the read.</summary>
+    public FootprintSeries PrepareFootprints(IOrderBookSource source, string revision, CancellationToken stop)
+    {
+        using var recording = source;
+        if (Revision != revision || Symbol != source.Symbol || InstrumentId != source.InstrumentId)
+            throw new InvalidDataException("Footprint input differs from the accepted recording or contract.");
+        var width = TimeSpan.FromMinutes(1);
+        ulong start = checked((ulong)(StartUtc - DateTimeOffset.UnixEpoch).Ticks * 100);
+        var minutes = new CursorCandleIndex(width, start, checked(start + (ulong)TimeSpan.TicksPerDay * 100), footprints: true);
+        var publication = new SessionTradeHistory(Symbol, InstrumentId, minutes);
+        var cursor = RecordedDay.StreamEvents(source, publication, stop);
+        var levels = Enumerable.Range(0, 1440).Select(i => minutes.ReadLevels(StartUtc + i * width)).ToImmutableArray();
+        return new(Revision, Symbol, InstrumentId, StartUtc, width, cursor, levels);
+    }
+
     public RecordedInterval SelectRange(DateTimeOffset start, DateTimeOffset end)
     {
         if (start.Offset != TimeSpan.Zero || end.Offset != TimeSpan.Zero ||
             start < StartUtc || end > StartUtc.AddDays(1) || start >= end ||
-            start.Ticks % Width.Ticks != 0 || end.Ticks % Width.Ticks != 0)
+            start.Ticks % RecordedDay.Width.Ticks != 0 || end.Ticks % RecordedDay.Width.Ticks != 0)
             throw new ArgumentOutOfRangeException(nameof(start), "Select aligned boundaries inside the recorded day.");
-        int first = (int)((start - StartUtc).Ticks / Width.Ticks);
-        int after = (int)((end - StartUtc).Ticks / Width.Ticks);
+        int first = (int)((start - StartUtc).Ticks / RecordedDay.Width.Ticks);
+        int after = (int)((end - StartUtc).Ticks / RecordedDay.Width.Ticks);
         return new(Revision, InstrumentId, start, end, BoundaryRecords[first], BoundaryRecords[after]);
     }
 }

@@ -5,7 +5,7 @@ namespace TauTick.Desktop.Workspace;
 
 public sealed partial class ChartDocument
 {
-    private readonly Func<RecordedDay, string, CancellationToken, Task<FootprintSeries>> prepareFootprints;
+    private readonly Func<RecordingTimeline, string, CancellationToken, Task<FootprintSeries>> prepareFootprints;
     private CancellationTokenSource? detailLifetime;
     private readonly Dictionary<ChartTimeframe, Task<FootprintSeries>> projections = [];
     private Task<FootprintSeries>? CurrentDetail => Source is { } source ? projections.GetValueOrDefault(source.Timeframe) : null;
@@ -78,7 +78,7 @@ public sealed partial class ChartDocument
         }
     }
 
-    private static async Task<FootprintSeries> ReadFootprintsAsync(RecordedDay day, string path, CancellationToken token)
+    private static async Task<FootprintSeries> ReadFootprintsAsync(RecordingTimeline day, string path, CancellationToken token)
     {
         await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
         await CsvInputSnapshot.CopyVerifiedRecordingAsync(path, day.Revision, snapshot, token).ConfigureAwait(false);

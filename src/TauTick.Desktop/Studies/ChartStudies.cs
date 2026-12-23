@@ -197,9 +197,9 @@ public sealed class ChartStudies : IChartSettingsParticipant
         var overview = _fingerprintData;
         var settings = instance.ReplaySettings;
         var anchor = settings?.AnchorUtcTicks;
-        if (anchor.HasValue && (_document as ChartDocument)?.Source?.LegacyBinding is { } legacy
-            && instance.Saved.AnchorInput == legacy.Previous && overview?.ContainsStart(anchor.Value) == true)
-            instance.Saved = instance.Saved with { AnchorInput = legacy.Overview };
+        if (anchor.HasValue && instance.Saved.AnchorInput is { } digest &&
+            (_document as ChartDocument)?.Source?.MigratedAnchor(digest, anchor.Value) is { } migrated)
+            instance.Saved = instance.Saved with { AnchorInput = migrated };
 
         var saved = instance.Saved;
         string? AnchorError(string? identity) => anchor is not { } ticks ? null :
@@ -304,6 +304,11 @@ public sealed class ChartStudies : IChartSettingsParticipant
         instance.Result = null;
     }
     public SavedChartSettings Capture() => new(1, JsonSerializer.SerializeToElement(_instances.Select(i => i.Saved).ToArray()));
+    internal static bool HasAnchors(SavedChartSettings settings) =>
+        settings is { Version: 1, Value.ValueKind: JsonValueKind.Array } &&
+        settings.Value.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Object &&
+            item.TryGetProperty(nameof(SavedStudy.AnchorInput), out var anchor) && anchor.ValueKind == JsonValueKind.String);
+
     public void Restore(SavedChartSettings settings)
     {
         Verify();

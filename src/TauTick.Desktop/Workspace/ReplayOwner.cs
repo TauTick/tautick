@@ -479,7 +479,7 @@ internal sealed record ReplaySetup(RecordedInterval? Selection, [property: JsonR
         Selection?.StartUtc == other.Selection?.StartUtc && Selection?.EndUtc == other.Selection?.EndUtc &&
         Cursor == other.Cursor && Clock == other.Clock;
     internal ReplayFrame PendingFrame() => ReplayFrame.PreparingAt(Selection?.StartUtc ?? Clock ?? DateTimeOffset.UnixEpoch);
-    internal RecordedInterval? VerifySelection(RecordedDay day)
+    internal RecordedInterval? VerifySelection(RecordingTimeline day)
     {
         if (!Replaying && RequiresReplayBoundary)
             throw new InvalidDataException("Saved Overview contains a replay position. Return to Overview to discard the saved position.");

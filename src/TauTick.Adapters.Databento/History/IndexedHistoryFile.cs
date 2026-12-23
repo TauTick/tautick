@@ -530,6 +530,40 @@ internal sealed class IndexedHistoryFile : IDisposable
         return new(Position(row), ReadUInt64LittleEndian(row[30..]), ReadUInt64LittleEndian(row[38..]));
     }
 
+    // Each aligned boundary belongs to the event which first reaches it.
+    // Range replay starts immediately before that event. A clock block is
+    // sorted by publication and its watermark never decreases.
+    public IReadOnlyList<long> ReplayBoundaries(DateTimeOffset midnight, CancellationToken cancellation)
+    {
+        var records = new long[RecordedDay.IntervalCount + 1];
+        ulong edge = HistoryProjection.Nanos(midnight);
+        int next = 0;
+        long previous = 0;
+        for (int i = 0; i < BlockCount && next < records.Length; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var block = Block.At(index, i);
+            using var input = Read(block);
+            ulong last = ReadUInt64LittleEndian(input.Row(block.Count - 1)[30..]);
+            int low = 0;
+            while (next < records.Length && edge <= last)
+            {
+                int high = block.Count - 1;
+                while (low < high)
+                {
+                    int mid = (low + high) / 2;
+                    if (ReadUInt64LittleEndian(input.Row(mid)[30..]) < edge) low = mid + 1;
+                    else high = mid;
+                }
+                records[next++] = low == 0 ? previous : ReadInt64LittleEndian(input.Row(low - 1));
+                edge += HistoryProjection.FifteenSeconds;
+            }
+            previous = (long)block.Max;
+        }
+        Array.Fill(records, previous, next, records.Length - next);
+        return Array.AsReadOnly(records);
+    }
+
     public IEnumerable<T> Rows<T>(ulong from, ulong to, Func<ReadOnlySpan<byte>, T> decode,
         Action<int> progress, CancellationToken cancellation, MinuteIndex? minutes = null)
     {

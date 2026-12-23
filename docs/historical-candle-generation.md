@@ -1,6 +1,6 @@
 # Generating historical candles from MBO recordings
 
-The workspace and Replay Inspector share a cache of 15-second intervals for one UTC day. On the October 28 ESZ6 recording, streaming completed trades and coverage reduced median cache-miss time from **14.07 s to 10.08 s**. Range replay reconstructs the opening book from the recording. [Day import and replay](replay-inspector.md#browse-a-recording)
+Regular workspace charts and Research use the [shared local history reader](local-history.md#regular-chart-overviews) for historical MBO candles. Replay Inspector keeps its 15-second UTC day cache. On the October 28 ESZ6 recording, streaming completed trades and coverage reduced median Inspector cache-miss time from **14.07 s to 10.08 s**. [Day import and replay](replay-inspector.md#browse-a-recording)
 
 ## Multi-day workspace import
 
@@ -16,11 +16,9 @@ For a resolved month the adapter checks the selected instrument’s exchange act
 
 If one header cannot be read or contains a blank mapped symbol, the importer still checks the other recordings that map the chosen contract. It reports header, mapping and decoding failures together with any identity conflicts it can establish. The current chart stays open until the whole selection passes.
 
-All multi-file charts share a limit of four readers across header inspection, definition lookups and daily imports, including during simultaneous workspace restores. Waiting for a reader is cancellable. The contract prompt holds no reader.
+Up to four workspace requests can check headers or prepare history at once, including during simultaneous restores. Waiting is cancellable. The contract prompt holds no slot. The history reader coordinates shared preparation and allows an interested pane to finish when another cancels.
 
-Each daily import hashes the compressed file and checks the cache. A miss streams completed events in source order and hashes the bytes again during decoding. A revision mismatch prevents cache publication. A completed cache entry survives cancellation. Reopening verifies all inputs and reuses matching days. Explicitly opening a changed selection rebuilds only missing revisions.
-
-Each worker projects its cached 15-second grid to all five workspace timeframes. The workspace keeps those projections, releases the day and publishes one chart after all files succeed. The [time-bar rules](time-bars.md#recorded-day-and-replay-footprints) and [native measurements](workspace-validation.md#multi-day-historical-candles) describe the result.
+Every open verifies the compressed files. A cache miss streams completed events in source order and checks the revision again during decoding. Completed series can be reused after a cancellation or restart. The reader combines the selected contributions for each exchange minute before projecting the five timeframes. The workspace keeps those projections and publishes one chart after all files succeed. [Time-bar rules](time-bars.md#recorded-day-and-replay-footprints) · [Shared history checks](workspace-validation.md#shared-history-in-regular-charts)
 
 ## Production day import on Linux
 
@@ -60,11 +58,11 @@ A separate Windows check used Databento’s Python decoder against the productio
 
 ## Proposed chart import
 
-The original design below motivated the recorded-day path. The Inspector implements day import, local cache reuse and cursor-limited interval replay. The workspace implements bounded background preparation for selected files. The [headless history reader](local-history.md) reuses the SQLite catalog and indexed daily files for multi-day range reads. The [Research window](research-workspace.md) connects that reader to historical charts. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) reports the comparisons and native timings for the delivered scope.
+The original design below motivated the recorded-day path. The Inspector implements day import, local cache reuse and cursor-limited interval replay. The [history reader](local-history.md) reuses the SQLite catalog and indexed daily files for regular workspace overviews, the [Research window](research-workspace.md) and headless range reads. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) reports the comparisons and native timings for that host.
 
 1. **Read every record once on a cache miss.** The adapter resolves the contract and preserves ordering, event boundaries and quality flags. Count each non-snapshot Trade once when its event completes. Fill details identify the orders involved in the same execution. Adds, modifies and cancels can be processed for timing and coverage without rebuilding resting depth.
 2. **Use the engine’s time-bar rules.** Assign trades to half-open 15-second UTC intervals by exact exchange timestamp. Use source order to break timestamp ties for open and close, and sum executed size for volume. Share these rules with replay. Preserve late corrections, forming bars and trade coverage. An empty interval has no prices. Its volume is zero with complete coverage and unknown with incomplete coverage. [Time-bar contract](time-bars.md)
-3. **Cache the requested day locally.** Store bars and coverage outside Git, keyed by input revision, instrument, bar definition and calculation version. Publish a completed day atomically so a canceled import can resume. On reopen, read the requested range from a matching cache entry. The workspace uses up to four workers and version 9 daily entries. The [headless month catalog](market-data-engine.md#bars-and-the-month-catalog) stores its series separately.
+3. **Cache the requested day locally.** Store bars and coverage outside Git, keyed by input revision, instrument, bar definition and calculation version. Publish a completed day atomically so a canceled import can resume. On reopen, read the requested range from a matching cache entry. The Inspector uses version 9 daily entries. The [month catalog](market-data-engine.md#bars-and-the-month-catalog) stores its series separately.
 4. **Keep browsing and replay consistent.** Historical browsing can show the completed interval. At a replay cursor, build the forming candle only from trades published by that position. Use book reconstruction when the caller needs resting depth. The chart consumes prepared bars, with interval coverage available alongside them. [Chart dataset projection](time-bars.md#headless-queries)
 
 For extensions of this path, compare their candles against the independent reference and exercise feed gaps, tied timestamps, late prints and a file ending inside an event. Verify that cancellation and input replacement cannot publish stale cached bars. Measure the time to the first visible day, completed cache write, and cold and warm reopen on the target platforms. These checks establish what the user will experience when opening a chart.

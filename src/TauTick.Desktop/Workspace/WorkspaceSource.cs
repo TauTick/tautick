@@ -1,5 +1,4 @@
 using Avalonia.Threading;
-using DatabentoDotNet.Dbn;
 using NodaTime;
 using NodaTime.Text;
 using TauTick.Adapters.Databento;
@@ -11,13 +10,31 @@ namespace TauTick.Desktop.Workspace;
 
 internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSourceIdentity Source,
     ChartTimeRange Extent, Instant CoverageStart, Instant? ExclusiveEnd, Instant? LastIndexedRecord,
-    IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, RecordedDay? Day, ChartTimeframe Timeframe = ChartTimeframe.M5)
+    IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, RecordingTimeline? Day, ChartTimeframe Timeframe = ChartTimeframe.M5)
 {
-    internal sealed record Projection(IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, ChartTimeRange Extent);
+    internal sealed record StudyBinding(IReadOnlyList<string> Previous, string Overview);
+    internal sealed record Projection(IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, ChartTimeRange Extent,
+        StudyBinding? Binding = null);
     internal IReadOnlyDictionary<ChartTimeframe, Projection>? History { get; init; }
-    internal bool IsMultiDay => History is not null;
-    internal (string Previous, string Overview)? LegacyBinding { get; private init; }
-    internal bool MissingContractYearOnly { get; private init; }
+    internal bool IsMultiDay => History is not null && Day is null;
+    internal StudyBinding? LegacyBinding { get; init; }
+    internal bool MissingContractYearOnly { get; init; }
+
+    // Verify every prepared width before saving, even if the user has not
+    // returned to the timeframe on which the anchor was placed.
+    internal string? MigratedAnchor(string digest, long start)
+    {
+        if (History is not null)
+        {
+            foreach (var view in History.Values)
+                if (view.Binding is { } binding && binding.Previous.Contains(digest) &&
+                    view.Overview?.ContainsStart(start) == true)
+                    return binding.Overview;
+        }
+        else if (LegacyBinding is { } legacy && legacy.Previous.Contains(digest) && Overview?.ContainsStart(start) == true)
+            return legacy.Overview;
+        return null;
+    }
 
     internal string? ReplayContractMismatch(bool sameRecordingOnly)
     {
@@ -42,56 +59,18 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
 
     internal WorkspaceSource WithTimeframe(ChartTimeframe timeframe)
     {
-        if (timeframe == Timeframe) return this;
-        if (History is not null)
-        {
-            var view = History[timeframe];
-            return this with { Timeframe = timeframe, Intervals = view.Intervals, Extent = view.Extent, Overview = view.Overview };
-        }
-        if (Day is null) return this;
-        var (bars, extent) = ProjectDay(Day, timeframe, CoverageStart, ExclusiveEnd, LastIndexedRecord);
-        var priced = bars.Select(b => b.Values).OfType<Bar>().ToArray();
-        return this with { Timeframe = timeframe, Intervals = bars, Extent = extent,
-            Overview = priced.Length == 0 ? null : new BarDataset(Instrument, Source, priced), LegacyBinding = null };
+        if (timeframe == Timeframe || History is null) return this;
+        var view = History[timeframe];
+        return this with { Timeframe = timeframe, Intervals = view.Intervals, Extent = view.Extent,
+            Overview = view.Overview, LegacyBinding = view.Binding };
     }
 
-    internal static (IReadOnlyList<TimeBarInterval>, ChartTimeRange) ProjectDay(RecordedDay day, ChartTimeframe timeframe,
-        Instant from, Instant? end, Instant? lastIndexed)
-    {
-        var firstInstant = from.ToDateTimeOffset();
-        var last = (end is { } until ? until - Duration.FromNanoseconds(1) : lastIndexed ?? from).ToDateTimeOffset();
-        var dayBars = timeframe.Project(day);
-        bool Included(TimeBarInterval bar) => bar.Values is not null || bar.Coverage != TradeCoverageStatus.Missing
-            || (bar.StartUtc <= last && bar.StartUtc + bar.Interval > firstInstant);
-        var first = dayBars.First(Included).StartUtc;
-        var final = dayBars.Last(Included).StartUtc;
-        return (dayBars.Where(b => b.StartUtc >= first && b.StartUtc <= final).ToArray(),
-            new(first.Ticks, (final + timeframe.Width()).Ticks));
-    }
-
-    internal static RecordedDayCache DayCache => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "RecordedDays"));
-
-    internal static async Task<WorkspaceSource?> LoadAsync(Stream input, CsvFile file, CsvInputReference? expected,
+    internal static async Task<WorkspaceSource?> LoadCsvAsync(Stream input, CsvFile file, CsvInputReference? expected,
         int? verifiedYear, Func<IReadOnlyList<RecordedContract>, Task<RecordedContract?>> choose, CancellationToken stop)
     {
-        bool mbo = file.Name.EndsWith(".dbn.zst", StringComparison.OrdinalIgnoreCase);
-        IReadOnlyList<BarDataset> csv = [];
-        RecordedContract[] contracts;
-        ulong first = 0;
-        ulong? end = null;
-        if (mbo)
-        {
-            if (file.LocalPath is null) throw new InvalidDataException("Replay requires a local daily MBO recording.");
-            (contracts, first, end) = DatabentoMboReader.ReadHeader(input);
-            input.Position = 0;
-        }
-        else
-        {
-            csv = await new DatabentoMinuteCsvReader().ReadContractsAsync(input, file.Name, stop).ConfigureAwait(false);
-            contracts = csv.Select(data => new RecordedContract(data.Instrument.Symbol,
-                uint.Parse(data.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture))).ToArray();
-        }
+        var csv = await new DatabentoMinuteCsvReader().ReadContractsAsync(input, file.Name, stop).ConfigureAwait(false);
+        var contracts = csv.Select(data => new RecordedContract(data.Instrument.Symbol,
+            uint.Parse(data.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture))).ToArray();
         RecordedContract? selected;
         if (expected is { Symbol: not null } or { InstrumentId: not null })
         {
@@ -105,59 +84,44 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         else selected = await Dispatcher.UIThread.InvokeAsync(() => choose(contracts));
         if (selected is null) return null;
         stop.ThrowIfCancellationRequested();
-        InstrumentIdentity identity;
-        RecordedDay? day = null;
-        IReadOnlyList<TimeBarInterval> bars;
-        Instant from;
-        Instant? exclusiveEnd;
-        Instant? lastIndexedRecord = null;
-        ChartTimeRange extent;
-        DataSourceIdentity source;
         string? legacy = null;
-        bool missingContractYearOnly = false;
-        if (mbo)
-        {
-            var cache = DayCache;
-            var (recording, _) = await cache.OpenRecordingAsync(input, selected.Symbol, stop, selected.Id).ConfigureAwait(false);
-            identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
-                FuturesContract.RecordingWindow(first, end, recording), out missingContractYearOnly);
-            day = recording.Day;
-            from = DbnTime.ToInstant(first);
-            exclusiveEnd = end is { } until ? DbnTime.ToInstant(until) : null;
-            if (recording.LastFileIndexNanoseconds is { } indexed) lastIndexedRecord = DbnTime.ToInstant(indexed);
-            (bars, extent) = ProjectDay(day, ChartTimeframe.M5, from, exclusiveEnd, lastIndexedRecord);
-            source = new("Databento", "GLBX.MDP3", "mbo", file.Name, selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-        else
-        {
-            var minutes = csv[Array.IndexOf(contracts, selected)];
-            identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
-                new Interval(Instant.FromDateTimeOffset(minutes.Coverage.StartUtc), Instant.FromDateTimeOffset(minutes.Coverage.EndUtc)));
-            bars = FiveMinuteBars.FromMinutes(minutes);
-            var fileStart = csv.Min(data => data.Coverage.StartUtc);
-            var fileEnd = csv.Max(data => data.Coverage.EndUtc);
-            from = Instant.FromDateTimeOffset(fileStart);
-            exclusiveEnd = Instant.FromDateTimeOffset(fileEnd);
-            extent = new(FiveMinuteBars.StartOf(fileStart).Ticks,
-                (FiveMinuteBars.StartOf(fileEnd.AddTicks(-1)) + FiveMinuteBars.Width).Ticks);
-            source = minutes.Source;
-            if (expected is { Symbol: null } && verifiedYear.HasValue)
-                legacy = ChartStudies.Fingerprint(new(identity, source, minutes.Bars), stop);
-        }
+        var minutes = csv[Array.IndexOf(contracts, selected)];
+        var identity = FuturesContract.Resolve(selected, file.LocalPath, verifiedYear, stop,
+            new Interval(Instant.FromDateTimeOffset(minutes.Coverage.StartUtc), Instant.FromDateTimeOffset(minutes.Coverage.EndUtc)));
+        var bars = FiveMinuteBars.FromMinutes(minutes);
+        var fileStart = csv.Min(data => data.Coverage.StartUtc);
+        var fileEnd = csv.Max(data => data.Coverage.EndUtc);
+        var from = Instant.FromDateTimeOffset(fileStart);
+        var exclusiveEnd = Instant.FromDateTimeOffset(fileEnd);
+        var extent = new ChartTimeRange(FiveMinuteBars.StartOf(fileStart).Ticks,
+            (FiveMinuteBars.StartOf(fileEnd.AddTicks(-1)) + FiveMinuteBars.Width).Ticks);
+        var source = minutes.Source;
+        if (expected is { Symbol: null } && verifiedYear.HasValue)
+            legacy = ChartStudies.Fingerprint(new(identity, source, minutes.Bars), stop);
         var priced = bars.Select(b => b.Values).OfType<Bar>().ToArray();
         var overview = priced.Length == 0 ? null : new BarDataset(identity, source, priced);
-        if (overview is not null && expected is { Symbol: not null, InstrumentId: not null } &&
-            verifiedYear is null && identity.ContractMonth.HasValue &&
-            FuturesContract.TryResolve(selected.Symbol, null, out var previous) && previous.ContractMonth is null)
+        return new WorkspaceSource(identity, source, extent, from, exclusiveEnd, null, bars, overview, null)
         {
-            // The saved input's bytes and selected contract were verified, but
-            // an older overview could not disambiguate this symbol's decade.
-            legacy = ChartStudies.Fingerprint(overview, stop, previous);
-        }
-        return new(identity, source, extent, from, exclusiveEnd, lastIndexedRecord, bars, overview, day)
-        {
-            MissingContractYearOnly = missingContractYearOnly,
-            LegacyBinding = legacy is null ? null : (legacy, ChartStudies.Fingerprint(overview!, stop))
+            LegacyBinding = StudyBindingFor(overview, expected, verifiedYear, stop, minuteFingerprint: legacy)
         };
+    }
+
+    internal static StudyBinding? StudyBindingFor(BarDataset? overview, CsvInputReference? expected, int? verifiedYear,
+        CancellationToken stop, BarDataset? dayLocal = null, string? minuteFingerprint = null)
+    {
+        if (overview is null) return null;
+        var previous = new List<string>();
+        if (minuteFingerprint is not null) previous.Add(minuteFingerprint);
+        var identity = overview.Instrument;
+        if (expected is { Symbol: not null, InstrumentId: not null } && verifiedYear is null &&
+            identity.ContractMonth.HasValue && FuturesContract.TryResolve(identity.Symbol, null, out var unresolved) &&
+            unresolved.ContractMonth is null)
+        {
+            // The same verified bytes can gain a resolved decade on restore.
+            identity = unresolved;
+            previous.Add(ChartStudies.Fingerprint(overview, stop, identity));
+        }
+        if (dayLocal is not null) previous.Add(ChartStudies.Fingerprint(dayLocal, stop, identity));
+        return previous.Count == 0 ? null : new(previous, ChartStudies.Fingerprint(overview, stop));
     }
 }

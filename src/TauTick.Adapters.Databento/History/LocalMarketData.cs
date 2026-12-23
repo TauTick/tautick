@@ -83,13 +83,27 @@ public sealed partial class LocalMarketData : IHistoryReader
         while (from < to)
         {
             ulong end = Math.Min(to, from - from % HistoryProjection.Day + HistoryProjection.Day);
-            var segments = loads.Select(load => new CandleSegment(loads.Length == 1 ? null : load.Origin,
-                load.Clock, load.Facts.Boundary, load.CandleVersions(from, end))).ToArray();
+            var segments = Segments(loads, from, end);
             foreach (var bar in HistoryProjection.Bars(segments, coverage, from, end, interval))
                 yield return bar;
             from = end;
         }
     }
+
+    private static CandleSegment[] Segments(HistoryLoad[] loads, ulong from, ulong end, bool finalMinutes = false)
+        => loads.Select(load =>
+        {
+            var versions = load.CandleVersions(from, end);
+            if (finalMinutes)
+            {
+                // All chart widths use the same final publication per exchange
+                // minute. Bound the retained data even on older versioned files.
+                var latest = new Dictionary<ulong, CandleVersion>();
+                foreach (var row in versions) latest[row.Start] = row;
+                versions = latest.Values;
+            }
+            return new CandleSegment(loads.Length == 1 ? null : load.Origin, load.Clock, load.Facts.Boundary, versions);
+        }).ToArray();
 
     // A roll can reserve several selections before the first one prepares
     // missing files. Each selection releases its resources as its stream ends.
@@ -103,6 +117,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         public Recording[] Inputs { get; set; } = [];
         public HistoryLoad[] Loads { get; set; } = [];
         public bool OfflinePin { get; set; }
+        public bool VerifyOriginals { get; init; }
         public bool RequireUnique { get; init; }
         public bool ResolveFromManifest { get; init; }
         public HistoryWindow? ReservedWindow { get; init; }
@@ -141,7 +156,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         var compared = new Dictionary<string, HistoryLoad>(StringComparer.Ordinal);
         (Recording, bool) Inspect(Recording candidate)
         {
-            var load = new HistoryLoad(root, request, catalog, progress, cancellation);
+            var load = new HistoryLoad(root, request, catalog, progress, cancellation) { VerifyOriginal = plan.VerifyOriginals };
             var current = load.Inspect(candidate);
             compared.Add(current.Header.Path, load);
             return (current, !load.Offline);
@@ -162,7 +177,8 @@ public sealed partial class LocalMarketData : IHistoryReader
             if (!compared.Remove(recordings[i].Header.Path, out var load))
             {
                 string? expected = pinnedRecordings != null ? recordings[i].Verification!.Revision : inspected?[i].Revision;
-                load = new HistoryLoad(root, request, catalog, progress, cancellation, expected == null ? null : (i, expected));
+                load = new HistoryLoad(root, request, catalog, progress, cancellation, expected == null ? null : (i, expected))
+                    { VerifyOriginal = plan.VerifyOriginals };
                 load.Inspect(recordings[i], offlinePin != null);
             }
             result[i] = load;
@@ -303,8 +319,6 @@ public sealed partial class LocalMarketData : IHistoryReader
         HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads,
         int? contractYear, HistoryWindow window, CancellationToken cancellation)
     {
-        string symbol = request.Symbol;
-        string[] paths = loads.Select(l => l.Origin.Path).ToArray();
         // A narrowed cursor retains both earlier and later files. Require
         // completed events only for overlapping intervals, but check every
         // origin's contract identity and keep any late publications visible.
@@ -313,8 +327,16 @@ public sealed partial class LocalMarketData : IHistoryReader
         {
             if ((loads.Length > 1 || contractYear != null) && !load.HasEvents &&
                 (!hasEvents || window.DeclaredOverlap(load.Header) > 0))
-                throw new InvalidDataException($"No completed events for {symbol} in {load.Origin.Path}.");
+                throw new InvalidDataException($"No completed events for {request.Symbol} in {load.Origin.Path}.");
         }
+        return ResolveSelection(catalog, request, loads, contractYear, cancellation);
+    }
+
+    private static (InstrumentIdentity? Contract, decimal? TickConstraint) ResolveSelection(
+        HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads, int? contractYear, CancellationToken cancellation)
+    {
+        string symbol = request.Symbol;
+        string[] paths = loads.Select(l => l.Origin.Path).ToArray();
         try
         {
             var contract = new RecordedContract(symbol, loads[0].Instrument);

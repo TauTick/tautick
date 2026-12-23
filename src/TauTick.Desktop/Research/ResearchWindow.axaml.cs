@@ -47,12 +47,12 @@ internal partial class ResearchWindow : Window
         return value;
     }
 
-    public ResearchWindow() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick")) { }
+    public ResearchWindow() : this(DesktopStorage.Root) { }
 
     internal ResearchWindow(string root)
     {
         InitializeComponent();
-        history = new(new(Path.Combine(root, "history")));
+        history = new(DesktopStorage.History(root));
         journal = new(history.Library, new(Path.Combine(root, "research.sqlite")));
         OverviewWidth.ItemsSource = InspectWidth.ItemsSource = WidthNames;
         OverviewWidth.SelectedIndex = 1;

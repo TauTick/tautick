@@ -41,7 +41,13 @@ rebind it. Appearance-only edits preserve an incompatible binding and its error.
 Changing an MBO timeframe changes the bar fingerprint. An explicit anchor keeps its saved binding and resumes on return to its original timeframe. Candle/footprint zoom uses the same bars and preserves the study. A matching restored input restores the anchor. Enriching its chart tick size
 preserves the saved binding. If a previously unresolved year becomes known, the
 workspace verifies the input bytes, selected contract and prior bar fingerprint
-before migrating the anchor to the dated contract. For a legacy minute CSV, the
+before migrating the anchor to the dated contract. A late trade across midnight
+can also change the historical bars of a saved multi-file chart. The workspace
+checks the former same-day contributions from the verified minute series
+only for a layout saved before shared history. It migrates matching anchors
+across the prepared timeframes before the next save, even if a different
+timeframe is visible. An incompatible binding after file replacement stays
+incompatible across restarts. For a legacy minute CSV, the
 workspace verifies the original bytes, contract and minute-bar binding. An anchor
 on an existing M5 start keeps its UTC time and binds to the M5 overview. An
 anchor inside an M5 candle requires a new selection. Failed imports leave the

@@ -10,6 +10,11 @@ public sealed record CsvInputReference(string Path, string Sha256, long Length, 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CsvInputReference[]? Recordings { get; init; }
 
+    // Older multi-file anchors fingerprinted each receive day independently.
+    // Once upgraded, incompatible bindings must stay incompatible on restart.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsesSharedHistory { get; init; }
+
     internal static CsvInputReference Selection(CsvInputReference[] recordings)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
