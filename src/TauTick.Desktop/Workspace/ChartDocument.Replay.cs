@@ -119,12 +119,38 @@ public sealed partial class ChartDocument
     internal RecordedInterval? Selection { get; private set; }
     internal ReplayFrame? Frame { get; private set; }
     internal ReplayFrame? DisplayedReplay => Frame is { ShowOverview: false } frame ? frame : null;
-    internal bool CanPick => !IsClosed && !IsRestoring && !AwaitingReplayRestore && Source?.Day is not null &&
+    private CancellationTokenSource? pendingRange;
+    private string? rangeError;
+    internal bool CanPick => pendingRange is null && !IsClosed && !IsRestoring && !AwaitingReplayRestore && Source?.Day is not null &&
         Replay is not ({ Stepping: true } or { TransportAvailable: false });
 
-    internal void BeginPick(RangePick mode)
+    internal async Task BeginPick(RangePick mode)
     {
         if (!CanPick || (mode is RangePick.AdjustStart or RangePick.AdjustEnd && Selection is null)) return;
+        rangeError = null;
+        if (Source?.Day is { HasBoundaries: false } day)
+        {
+            var source = Source;
+            var ownerBefore = Replay;
+            var version = ownerBefore?.StartRangeRequest();
+            bool CurrentRequest() => !IsClosed && ReferenceEquals(Source, source) && ownerBefore == Replay &&
+                version == Replay?.RangeRequestVersion;
+            using var pending = pendingRange = new CancellationTokenSource();
+            Changed?.Invoke();
+            try { await Task.Run(() => day.PrepareBoundaries(pending.Token), pending.Token); }
+            catch (OperationCanceledException) when (pending.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                if (CurrentRequest())
+                    rangeError = ex is InvalidDataException ? ex.Message : "Could not read replay boundaries. Check the recording and try again.";
+                return;
+            }
+            finally
+            {
+                if (pendingRange == pending) { pendingRange = null; Changed?.Invoke(); }
+            }
+            if (!CurrentRequest() || !CanPick) return;
+        }
         var previous = Picking == RangePick.None ? Selection : previousSelection;
         if (Replay is { } owner) owner.SetSelection(Selection, this, mode, previous);
         else

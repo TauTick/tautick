@@ -39,7 +39,7 @@ public sealed partial class WorkspaceReplayTests
             foreach (var chart in new[] { left, right })
             {
                 await OpenPriceFixture(chart, PriceFixture);
-                chart.BeginPick(RangePick.First);
+                await chart.BeginPick(RangePick.First);
                 chart.Pick(chart.Dataset!.Bars.First(b => b.StartUtc == Start));
             }
             foreach (var (chart, peer, picker, other) in new[]

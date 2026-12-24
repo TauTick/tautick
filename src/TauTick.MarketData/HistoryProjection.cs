@@ -48,7 +48,7 @@ public static class HistoryProjection
         ulong from = Nanos(request.StartUtc), to = Nanos(request.EndUtc);
         if (interval is not { } width)
             return (from, to);
-        if (width != RecordedDay.Width && !ChartTimeframes.Supports(width) && width != TimeSpan.FromMinutes(15))
+        if (width != RecordedDay.Width && !ChartTimeframes.Supports(width))
             throw new ArgumentOutOfRangeException(nameof(interval));
         // Preserve complete UTC-aligned candles at both edges of an arbitrary viewport.
         ulong step = (ulong)width.Ticks * 100;

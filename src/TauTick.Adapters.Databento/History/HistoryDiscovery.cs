@@ -22,6 +22,15 @@ public sealed partial class LocalMarketData
         return Register(catalog, Path.GetFullPath(path), cancellation);
     }
 
+    /// <summary>Reuse a verified picker mapping only while the selected original still matches.</summary>
+    public RecordingHeader ChartHeader(string path, CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var catalog = new HistoryCatalog(root);
+        path = Path.GetFullPath(path);
+        return catalog.VerifiedHeader(path) ?? Register(catalog, path, cancellation);
+    }
+
     private RecordingHeader Register(HistoryCatalog catalog, string path, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -42,6 +51,19 @@ public sealed partial class LocalMarketData
 
 internal sealed partial class HistoryCatalog
 {
+    public RecordingHeader? VerifiedHeader(string path)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT verification,registered_stamp,header FROM recordings WHERE path=$path AND verification IS NOT NULL";
+        command.Parameters.AddWithValue("$path", path);
+        using var row = command.ExecuteReader();
+        if (!row.Read()) return null;
+        var verified = JsonSerializer.Deserialize<Verification>(row.GetString(0));
+        var registered = JsonSerializer.Deserialize<FileSnapshot?>(row.GetString(1));
+        return verified != null && MatchesRegistration(FileSnapshot.Read(path), registered, verified)
+            ? JsonSerializer.Deserialize<RecordingHeader>(row.GetString(2)) : null;
+    }
+
     // Hashing and decoding the header are separate reads of the open file.
     // Even a matching digest cannot support metadata reuse if the second
     // read fails. Only invalidate observations up to this verification.

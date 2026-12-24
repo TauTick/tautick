@@ -1,3 +1,123 @@
+# Cached overview measurements
+
+TAU-50, 2026-12-23 to 2026-12-24. Compared `970877d` with working changes on Windows 11 Pro
+10.0.26300, Ryzen 7 2700X, 32 GB RAM, NTFS, .NET SDK 10.0.302, Release.
+The [regular chart loader](local-history.md#regular-chart-overviews) opened private
+ESZ6 MBO recordings from 28 October 2026 (228,180,060 compressed bytes) and
+28 October through 26 November (26 files, 8,095,954,798 bytes including the
+first day). The day produced 276 priced M5 bars and the month 6,012 in both builds.
+
+| Selection and operation | Before, ms | After, ms | Before, bytes read | After, bytes read |
+| --- | ---: | ---: | ---: | ---: |
+| Day, empty cache | 12,489 | 14,307 | 977,895,810 | 808,929,479 |
+| Day, repeat open | 1,859 | 83 | 397,739,803 | 131,656 |
+| Day, second pane alongside first | 1,367 | 47 | 397,739,803 | 131,656 |
+| Day, fresh process restore | 2,656 | 477 | 397,939,310 | 255,949 |
+| Month, empty cache | 352,689 | 409,941 | 28,758,959,190 | 28,754,036,735 |
+| Month, repeat open | 21,793 | 460 | 8,110,254,007 | 2,444,860 |
+| Month, second pane alongside first | 13,945 | 353 | 8,110,254,007 | 2,444,860 |
+| Month, fresh process restore | 19,353 | 1,221 | 8,121,348,768 | 5,859,974 |
+
+Each row is one observation. The repeat and second-pane opens met the
+provisional 500 ms day and 2 s month goals. Three additional fresh processes
+restored the day in 552, 460 and 516 ms and the month in 1,067, 951 and 928 ms.
+A second day trial with fresh caches took 13,391 / 1,724 / 3,044 ms before
+and 11,902 / 67 / 577 ms after for cold, repeat and restore, with the same
+byte counts. M5 day restore missed the goal in three of five runs.
+Opening the baseline cache
+with the changed build took 713 ms (578,400 bytes) and 1,326 ms (16,268,110
+bytes) respectively. These older entries still need the end of each clock.
+
+**Method.** A disposable native Avalonia host used a private Windows desktop
+and a separate application cache per build and selection. It mounted a production
+`ChartDocument` and `ChartView` in a 1200 × 760 window, supplied local paths
+through the picker interface and selected ESZ6 automatically if prompted.
+It timed the session open, layout, synchronous software raster of the chart
+and a background-priority UI dispatch. For repeat open it closed the first
+document and opened a new document and view. It serialized the captured
+chart state and timed `RestoreAsync` through the same raster and dispatch
+in a new process. A separate two-column run opened the same warm selection
+in a second pane while keeping the first chart mounted in the other half
+of the window. Timings exclude process startup,
+workspace shell construction, human input and physical presentation.
+Windows `GetProcessIoCounters` read transfer deltas include the catalog, cache
+and unrelated process reads. They do not measure physical disk traffic.
+
+Cold preparation still verifies each recording, decodes it and validates
+the published series. The first cold runs were slower with the change.
+Other builds and tests overlapped some runs and OS caches were not flushed, so the
+observations cannot isolate a cold regression or speedup. Warm work includes
+metadata and contract checks, M1 index and block validation, six projections,
+chart publication and rendering. Fresh processes also pay initialization costs.
+The first trial preceded a follow-up guard for initially close footprint
+views and a refactor of final-clock selection. The second day trial and
+two-column run included both. The timed M5 views were fitted without a
+saved replay range.
+
+## Choosing the persisted timeframe
+
+Using the baseline cache, a separate Release experiment compared the extra
+cost of M15 once the final M1 contributions required by the other widths
+were in memory. It called `HistoryProjection.Bars` per UTC day with those
+contributions, clocks and coverage. The alternative read one prepared binary
+file per exact selection, checked SHA-256 and reconstructed intervals with
+decimal OHLCV, coverage, closure, correction and contributor indexes into
+the ordered sources. Both matched the shared reader on all 96 and 2,880
+intervals, including missing dates. Medians of 30 runs after five warmups
+were 0.30 ms direct versus 0.92 ms derived for the day, and 2.19 ms versus
+35.23 ms for the month. The direct files added 9,216 and 230,064 bytes.
+This optimistic prototype excluded catalog lookup, creation and invalidation.
+
+In a separate fresh-process M15 restore check, the new cache opened only M1
+for each of the 26 inputs. The baseline cache also opened each clock. Neither
+reported verification, decode, repair or trade access. All 92 priced day
+intervals and 2,004 priced month intervals matched the shared M15 reader,
+which reported zero original bytes. With counters enabled and other work
+running, the new-cache day took 1,234 ms and the month 987 ms. Three more
+fresh day restores after the main test runs took 471, 458 and 447 ms,
+each reading 255,949 bytes.
+
+Keep the existing M1 series. Saving about 33 ms on this month would require
+tracking the exact ordered revisions, contract and bar definition for another
+stored result. Deriving from each selection's final contributions includes
+next-day corrections without invalidating neighboring cached files.
+
+## Cached overview checks
+
+[Synthetic desktop tests](../tests/TauTick.Desktop.Tests/RecordingSelectionTests.History.cs)
+observe verification, decoding, preparation and series opens. They remove
+clock files after preparation, reopen the selection and restore M15 with a
+viewport and anchored VWAP. They also replace and rewrite an input while
+preserving size and modification time, check the preceding day's corrected
+bar, distinguish quiet and missing coverage and defer footprint reads on a
+restored close view. A saved Overview range with an evicted clock restores
+before the record check. Playback verifies both saved record numbers even
+on retry. [Group checks](../tests/TauTick.Desktop.Tests/ReplayGroupTests.cs)
+cover restore and a member leaving a failed group. A blocked clock read
+cannot override a newer pick, Overview or Play command.
+
+Both native checks used the bundled synthetic ESZ2023 recording in Release.
+On Windows a disposable host used a private desktop, the production main
+window, a supplied picker result and automatic contract choice. Targeted
+Win32 mouse and key messages opened the chart, changed M5 to M15 and
+started range selection after a fresh-process chart restore. The restored
+chart had no footprint or loaded boundaries. **Select range** loaded the
+boundaries and displayed **Pick first candle** in the inspected software
+render. This excludes the Windows system picker and physical input.
+
+On Ubuntu 22.04.5 under WSL2, SDK 10.0.114, the production app ran on a
+private 1440 × 1000 Xvfb display with Openbox, D-Bus and temporary XDG
+directories. AT-SPI targets and XTEST pointer and keyboard input exercised
+the GTK picker, contract choice, M5 to M15, wheel zoom, normal close and
+restart. Inspected captures showed M15 candles at the restored zoom,
+footprint rows after another wheel action and the range-selection prompt.
+A second walkthrough saved the 12:00–12:15 UTC range in Overview, closed
+the app and moved the synthetic clock file aside. On restart the M15
+candles and range highlight were visible while the clock was still absent.
+**Play** rebuilt it and advanced the displayed time to 07:00:01 EST.
+All launches in these checks exited normally. This excludes Wayland,
+physical DPI and Linux performance measurements.
+
 # Shared history in regular charts
 
 Checked 2026-12-23 for TAU-54 on `8aa607e` with working changes. See the

@@ -26,7 +26,7 @@ public sealed partial class LocalMarketData
         var request = new HistoryRequest(contract.Symbol, Midnight(selected[0]), Midnight(selected[^1]).AddDays(1),
             SourcePaths: selected.Select(f => f.Header.Path).ToArray());
         var window = new HistoryWindow(request, TimeSpan.FromMinutes(1), null);
-        using var plan = new HistoryPlan(root) { VerifyOriginals = true };
+        using var plan = new HistoryPlan(root) { RequireOriginals = true };
         Reserve(plan, request, TimeSpan.FromMinutes(1), window, cancellation);
         var loads = plan.Loads;
         if (loads.Length != selected.Length)

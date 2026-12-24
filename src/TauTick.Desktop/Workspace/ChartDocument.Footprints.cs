@@ -8,6 +8,10 @@ public sealed partial class ChartDocument
     private readonly Func<RecordingTimeline, string, CancellationToken, Task<FootprintSeries>> prepareFootprints;
     private CancellationTokenSource? detailLifetime;
     private readonly Dictionary<ChartTimeframe, Task<FootprintSeries>> projections = [];
+    // A fitted or restored viewport can already be wide enough for footprint
+    // rows. Wait for navigation before requesting a second pass over the MBO.
+    private bool navigated;
+    internal bool CanLoadFootprints => navigated || projections.Count != 0 || DisplayedReplay is not null;
     private Task<FootprintSeries>? CurrentDetail => Source is { } source ? projections.GetValueOrDefault(source.Timeframe) : null;
 
     internal FootprintSeries? Footprints => DisplayedReplay is { } frame ? frame.Footprints
@@ -37,6 +41,7 @@ public sealed partial class ChartDocument
             SetRangePick(RangePick.None);
             TimeframePreference = timeframe;
             Source = Session.Source!.WithTimeframe(timeframe);
+            navigated = false;
             _range = Source.Extent;
             DatasetChanged?.Invoke();
             Changed?.Invoke();
@@ -91,6 +96,7 @@ public sealed partial class ChartDocument
         detailLifetime?.Cancel();
         detailLifetime?.Dispose();
         detailLifetime = null;
+        navigated = false;
         projections.Clear();
     }
 }

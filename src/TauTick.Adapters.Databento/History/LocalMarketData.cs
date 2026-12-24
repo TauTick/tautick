@@ -117,7 +117,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         public Recording[] Inputs { get; set; } = [];
         public HistoryLoad[] Loads { get; set; } = [];
         public bool OfflinePin { get; set; }
-        public bool VerifyOriginals { get; init; }
+        public bool RequireOriginals { get; init; }
         public bool RequireUnique { get; init; }
         public bool ResolveFromManifest { get; init; }
         public HistoryWindow? ReservedWindow { get; init; }
@@ -156,7 +156,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         var compared = new Dictionary<string, HistoryLoad>(StringComparer.Ordinal);
         (Recording, bool) Inspect(Recording candidate)
         {
-            var load = new HistoryLoad(root, request, catalog, progress, cancellation) { VerifyOriginal = plan.VerifyOriginals };
+            var load = new HistoryLoad(root, request, catalog, progress, cancellation) { RequireOriginal = plan.RequireOriginals };
             var current = load.Inspect(candidate);
             compared.Add(current.Header.Path, load);
             return (current, !load.Offline);
@@ -178,7 +178,7 @@ public sealed partial class LocalMarketData : IHistoryReader
             {
                 string? expected = pinnedRecordings != null ? recordings[i].Verification!.Revision : inspected?[i].Revision;
                 load = new HistoryLoad(root, request, catalog, progress, cancellation, expected == null ? null : (i, expected))
-                    { VerifyOriginal = plan.VerifyOriginals };
+                    { RequireOriginal = plan.RequireOriginals };
                 load.Inspect(recordings[i], offlinePin != null);
             }
             result[i] = load;

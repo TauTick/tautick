@@ -18,7 +18,7 @@ If one header cannot be read or contains a blank mapped symbol, the importer sti
 
 Up to four workspace requests can check headers or prepare history at once, including during simultaneous restores. Waiting is cancellable. The contract prompt holds no slot. The history reader coordinates shared preparation and allows an interested pane to finish when another cancels.
 
-Every open verifies the compressed files. A cache miss streams completed events in source order and checks the revision again during decoding. Completed series can be reused after a cancellation or restart. The reader combines the selected contributions for each exchange minute before projecting the five timeframes. The workspace keeps those projections and publishes one chart after all files succeed. [Time-bar rules](time-bars.md#recorded-day-and-replay-footprints) · [Shared history checks](workspace-validation.md#shared-history-in-regular-charts)
+Every open checks the selected originals against their [verified metadata](local-history.md#regular-chart-overviews). A cache miss streams completed events in source order and checks the revision again during decoding. Completed series can be reused after a cancellation or restart. The reader combines the selected contributions for each exchange minute before projecting the six timeframes. The workspace keeps those projections and publishes one chart after all files succeed. [Time-bar rules](time-bars.md#recorded-day-and-replay-footprints) · [Shared history checks](workspace-validation.md#shared-history-in-regular-charts)
 
 ## Production day import on Linux
 

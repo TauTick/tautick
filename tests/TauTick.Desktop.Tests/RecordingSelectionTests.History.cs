@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using TauTick.Adapters.Databento;
 using TauTick.Adapters.Databento.Tests;
@@ -13,16 +14,318 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class RecordingSelectionTests
 {
-    private string NextDayWithCorrection(bool includeCorrection = true)
+    private string NextDayWithCorrection(bool includeCorrection = true, decimal price = 105)
     {
         ulong edge = HistoryProjection.Nanos(Start.AddDays(1));
         using var recording = new SyntheticMboFile(edge, true, edge + Day, "ESZ3");
         recording.Row('T', price: 110, size: 2, eventTime: edge, receiveTime: edge);
-        if (includeCorrection) recording.Row('T', price: 105, size: 3, eventTime: edge - 1, receiveTime: edge + 100);
+        if (includeCorrection) recording.Row('T', price: price, size: 3, eventTime: edge - 1, receiveTime: edge + 100);
         recording.Row('N', eventTime: edge + 2 * HistoryProjection.Minute, receiveTime: edge + 2 * HistoryProjection.Minute);
         var path = Path.Combine(folder.FullName, "correction.dbn.zst");
         File.WriteAllBytes(path, recording.Compress());
         return path;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WarmOverviewReadsOnlyMinutesUntilRangeSelection(bool multiple)
+    {
+        var progress = new ConcurrentQueue<HistoryProgress>();
+        ChartDocument Pane() => new(Guid.NewGuid(), picker: picker, historyCache: new(Cache, progress.Enqueue));
+        picker.Paths = multiple ? [Write(3), NextDayWithCorrection(), Write(0)] : [Write(0)];
+        var chart = Pane();
+        var peer = Pane();
+        var restored = Pane();
+        try
+        {
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.Equal(picker.Paths.Length, progress.Count(p => p.Stage == "prepared"));
+            Assert.DoesNotContain(progress, p => p.Stage is "open-clock" or "open-trades");
+            chart.SetTimeframe(ChartTimeframe.M15);
+            chart.SetViewport(new(Start.Ticks, Start.AddHours(3).Ticks), new(95, 115));
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            chart.Studies.Apply(study, JsonSerializer.SerializeToElement(new VwapSettings(VwapPrice.Close, Start.Ticks)),
+                new(), bindAnchor: true);
+            await chart.Studies.Pending;
+            var state = JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(chart.Capture()))!;
+            var rows = chart.Source!.Intervals;
+            Assert.Equal(TimeSpan.FromMinutes(15), rows[0].Interval);
+            Assert.True(rows[1].IsKnownQuiet);
+            if (multiple)
+            {
+                Assert.Equal(new Bar(Start.AddMinutes(1425), TimeSpan.FromMinutes(15), 99, 105, 99, 105, 4), rows[95].Values);
+                Assert.Equal(2, rows[95].CorrectionRecord);
+                Assert.Equal(picker.Paths[1], rows[95].CorrectionOrigin!.Path);
+                Assert.Equal(TradeCoverageStatus.Partial, rows[95].Coverage);
+                Assert.DoesNotContain(rows, r => r.StartUtc.Date == Start.AddDays(2).Date);
+                Assert.Equal(TradeCoverageStatus.Missing, rows[97].Coverage);
+            }
+
+            progress.Clear();
+            foreach (string file in Directory.GetFiles(Cache, "*.clock.bin")) File.Delete(file);
+            await peer.OpenInputAsync();
+            Assert.Null(peer.Session.Error);
+            Assert.Equal(ChartTimeframe.M5, peer.Source!.Timeframe);
+            peer.SetTimeframe(ChartTimeframe.M15);
+            Assert.Equal(rows, peer.Source.Intervals);
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Session.Error);
+            Assert.Equal(ChartTimeframe.M15, restored.Source!.Timeframe);
+            Assert.Equal(rows, restored.Source.Intervals);
+            Assert.Equal(chart.VisibleTimeRange, restored.VisibleTimeRange);
+            Assert.Equal(chart.ManualPriceRange, restored.ManualPriceRange);
+            await restored.Studies.Pending;
+            Assert.Equal(StudyStatus.Ready, restored.Studies.Instances.Single().Status);
+            Assert.Equal(study.Saved.AnchorInput, restored.Studies.Instances.Single().Saved.AnchorInput);
+            Assert.Contains(progress, p => p.Stage == "read-m1");
+            Assert.DoesNotContain(progress, p => p.Stage is "register" or "verify" or "decode" or "prepare"
+                or "open-trades" or "open-clock" or "repair");
+            Assert.Empty(Directory.GetFiles(Cache, "*.trades.bin"));
+            if (!multiple)
+            {
+                Assert.False(restored.Source.Day!.HasBoundaries);
+                await restored.BeginPick(RangePick.First);
+                Assert.True(restored.Source.Day.HasBoundaries);
+                Assert.Contains(progress, p => p.Stage == "open-clock");
+                restored.Pick(restored.Dataset!.Bars[0]);
+                Assert.Equal(Start.AddMinutes(15), restored.Selection!.EndUtc);
+                Assert.Equal(2, restored.Selection.ThroughRecord);
+            }
+        }
+        finally { chart.Close(); peer.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedOverviewDefersEvictedClockAndVerifiesRecordsBeforeReplay(bool damaged)
+    {
+        var progress = new ConcurrentQueue<HistoryProgress>();
+        var chart = Chart();
+        var restored = new ChartDocument(Guid.NewGuid(), historyCache: new(Cache, progress.Enqueue));
+        try
+        {
+            picker.Paths = [Write(0)];
+            await chart.OpenInputAsync();
+            await chart.BeginPick(RangePick.First);
+            chart.Pick(chart.Dataset!.Bars[0]);
+            var saved = chart.Capture();
+            var range = saved.Replay!.Selection!;
+            if (damaged) saved = saved with { Replay = saved.Replay with { Selection = range with { ThroughRecord = 1 } } };
+            File.Delete(Assert.Single(Directory.GetFiles(Cache, "*.clock.bin")));
+
+            await restored.RestoreAsync(saved);
+            var owner = new ReplayOwner(restored, restored.UnresolvedReplay);
+            owner.Attach(restored);
+            await owner.Restore();
+            Assert.NotNull(restored.Dataset);
+            Assert.Null(restored.Frame);
+            Assert.Equal(saved.Replay, restored.Capture().Replay);
+            Assert.False(restored.Source!.Day!.HasBoundaries);
+            Assert.DoesNotContain(progress, p => p.Stage is "open-clock" or "open-trades" or "verify" or "decode" or "repair");
+            Assert.Empty(Directory.GetFiles(Cache, "*.clock.bin"));
+
+            Assert.Equal(!damaged, await owner.Prepare(false));
+            Assert.Contains(progress, p => p.Stage == "open-clock");
+            if (damaged)
+            {
+                Assert.Equal(PlaybackState.Failed, restored.Frame!.State);
+                Assert.NotNull(restored.Dataset);
+                Assert.Equal(saved.Replay, restored.Capture().Replay);
+                Assert.False(await owner.Prepare(false));
+            }
+            else Assert.Equal(PlaybackState.Paused, restored.Frame!.State);
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SameSizeAndModificationTimeDoNotHideAChangedCrossDayContribution(bool replace)
+    {
+        var first = Write(0);
+        var later = NextDayWithCorrection();
+        var original = File.ReadAllBytes(later);
+        var replacement = Enumerable.Range(106, 200).Select(price => (Price: price, Bytes: File.ReadAllBytes(NextDayWithCorrection(price: price))))
+            .First(candidate => candidate.Bytes.Length == original.Length);
+        File.WriteAllBytes(later, original);
+        var modified = File.GetLastWriteTimeUtc(later);
+        var progress = new ConcurrentQueue<HistoryProgress>();
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: new(Cache, progress.Enqueue));
+        var restored = new ChartDocument(Guid.NewGuid(), historyCache: new(Cache, progress.Enqueue));
+        try
+        {
+            picker.Paths = [later, first];
+            await chart.OpenInputAsync();
+            chart.SetTimeframe(ChartTimeframe.M15);
+            var state = chart.Capture();
+            Assert.Equal(105, chart.Source!.Intervals[95].Values!.Close);
+            progress.Clear();
+            if (replace) File.Delete(later);
+            File.WriteAllBytes(later, replacement.Bytes);
+            File.SetLastWriteTimeUtc(later, modified);
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Source);
+            Assert.Contains(later, restored.Session.Error);
+            Assert.Equal(state.Input, restored.Capture().Input);
+            Assert.Contains(progress, p => p.Stage == "verify" && p.Path == later);
+            Assert.DoesNotContain(progress, p => p.Stage == "decode");
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            chart.SetTimeframe(ChartTimeframe.M15);
+            Assert.Equal(replacement.Price, chart.Source.Intervals[95].Values!.Close);
+            Assert.DoesNotContain(progress, p => p.Path == first && p.Stage is "verify" or "decode");
+            Assert.Equal(later, Assert.Single(progress, p => p.Stage == "prepared").Path);
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ReplacingChartWhilePreparingRangeCannotArmTheNewSource()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var library = new LocalMarketData(Cache, progress =>
+        {
+            if (progress.Stage != "open-clock") return;
+            opening.TrySetResult();
+            if (!release.Wait(timeout, stop)) throw new TimeoutException();
+        });
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: library);
+        try
+        {
+            picker.Paths = [Write(0)];
+            await chart.OpenInputAsync();
+            var pending = chart.BeginPick(RangePick.First);
+            try
+            {
+                await opening.Task.WaitAsync(timeout, stop);
+                Assert.False(chart.CanPick);
+                picker.Paths = [Write(1)];
+                await chart.OpenInputAsync().WaitAsync(timeout, stop);
+                Assert.Equal(picker.Paths[0], chart.Session.InputReference!.Path);
+            }
+            finally { release.Set(); }
+            await pending.WaitAsync(timeout, stop);
+            Assert.True(chart.CanPick);
+            Assert.Equal(RangePick.None, chart.Picking);
+            Assert.False(chart.Source!.Day!.HasBoundaries);
+        }
+        finally { chart.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("pick")]
+    [InlineData("overview")]
+    [InlineData("play")]
+    public async Task DelayedRangeCannotOverrideANewerGroupCommand(string command)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(15);
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var first = Chart();
+        var peer = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: new(Cache, progress =>
+        {
+            if (progress.Stage != "open-clock") return;
+            opening.TrySetResult();
+            if (!release.Wait(timeout, stop)) throw new TimeoutException();
+        }));
+        try
+        {
+            picker.Paths = [Write(0)];
+            await first.OpenInputAsync();
+            await peer.OpenInputAsync();
+            await first.BeginPick(RangePick.First);
+            first.Pick(first.Dataset!.Bars[0]);
+            var owner = first.Replay!;
+            owner.Attach(peer);
+            var pending = peer.BeginPick(RangePick.AdjustEnd);
+            try
+            {
+                await opening.Task.WaitAsync(timeout, stop);
+                if (command == "play") first.Play();
+                else if (command == "overview") first.Overview();
+                else await first.BeginPick(RangePick.AdjustStart);
+            }
+            finally { release.Set(); }
+            await pending.WaitAsync(timeout, stop);
+            Assert.Equal(RangePick.None, peer.Picking);
+            Assert.Equal(command == "pick" ? RangePick.AdjustStart : RangePick.None, first.Picking);
+            if (command == "play") Assert.NotNull(first.Frame);
+        }
+        finally { first.Close(); peer.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BoundaryErrorClearsOnRetryOrReplacementWithoutLosingOtherNotices(bool replace)
+    {
+        bool fail = true;
+        var chart = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: new(Cache, progress =>
+        {
+            if (fail && progress.Stage == "open-clock") throw new InvalidDataException("Unavailable clock");
+        }));
+        try
+        {
+            picker.Paths = [Write(0)];
+            await chart.OpenInputAsync();
+            chart.ReplayNotice("Other notice");
+            await chart.BeginPick(RangePick.First);
+            Assert.Equal("Unavailable clock", chart.Notice);
+            Assert.Equal(RangePick.None, chart.Picking);
+            fail = false;
+            if (replace)
+            {
+                picker.Paths = [Write(1)];
+                await chart.OpenInputAsync();
+            }
+            else
+            {
+                await chart.BeginPick(RangePick.First);
+                Assert.Equal(RangePick.First, chart.Picking);
+            }
+            Assert.Equal("Other notice", chart.Notice);
+        }
+        finally { chart.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task RestoringCloseM15ViewportWaitsForNavigationBeforeReadingFootprints()
+    {
+        picker.Paths = [Write(0)];
+        var chart = Chart();
+        var detail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restored = new ChartDocument(Guid.NewGuid(), historyCache: new(Cache), prepareFootprints: (_, _, stop) =>
+        {
+            detail.TrySetResult();
+            return Task.FromCanceled<FootprintSeries>(new CancellationToken(true));
+        });
+        var view = new ChartView(restored);
+        var window = new Window { Width = 1000, Height = 750, Content = view };
+        try
+        {
+            await chart.OpenInputAsync();
+            chart.SetTimeframe(ChartTimeframe.M15);
+            chart.SetViewport(new(Start.Ticks, Start.AddMinutes(30).Ticks), new(99, 102));
+            window.Show();
+            await restored.RestoreAsync(chart.Capture());
+            window.UpdateLayout();
+            Assert.True(view.Chart.CloseFootprintZoom);
+            Assert.False(view.Chart.CrowdedFootprintRows);
+            Assert.False(restored.CanLoadFootprints);
+            Assert.False(detail.Task.IsCompleted);
+            restored.SetVisibleTimeRange(new(Start.Ticks, Start.AddMinutes(15).Ticks));
+            await detail.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        finally { window.Close(); chart.Close(); restored.Close(); }
     }
 
     [AvaloniaFact]

@@ -135,22 +135,45 @@ public sealed class RecordingTimeline
     public string Symbol { get; }
     public uint InstrumentId { get; }
     public DateTimeOffset StartUtc { get; }
-    internal IReadOnlyList<long> BoundaryRecords { get; }
+    private readonly Func<CancellationToken, IReadOnlyList<long>>? readBoundaries;
+    private IReadOnlyList<long>? boundaries;
+    internal IReadOnlyList<long> BoundaryRecords => boundaries ?? PrepareBoundaries(default);
+    public bool HasBoundaries => Volatile.Read(ref boundaries) != null;
 
-    public RecordingTimeline(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
-        IReadOnlyList<long> boundaryRecords)
+    private RecordingTimeline(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(revision);
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        if (startUtc.Offset != TimeSpan.Zero || startUtc.TimeOfDay != TimeSpan.Zero ||
-            boundaryRecords?.Count != RecordedDay.IntervalCount + 1)
+        if (startUtc.Offset != TimeSpan.Zero || startUtc.TimeOfDay != TimeSpan.Zero)
+            throw new ArgumentException("Expected UTC midnight.", nameof(startUtc));
+        (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
+    }
+
+    public RecordingTimeline(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
+        IReadOnlyList<long> boundaryRecords) : this(revision, symbol, instrumentId, startUtc) =>
+        boundaries = Validate(boundaryRecords);
+
+    public RecordingTimeline(string revision, string symbol, uint instrumentId, DateTimeOffset startUtc,
+        Func<CancellationToken, IReadOnlyList<long>> readBoundaries) : this(revision, symbol, instrumentId, startUtc) =>
+        this.readBoundaries = readBoundaries ?? throw new ArgumentNullException(nameof(readBoundaries));
+
+    /// <summary>Call on a worker before interactive range selection. A failed read can be retried.</summary>
+    public IReadOnlyList<long> PrepareBoundaries(CancellationToken cancellation)
+    {
+        if (Volatile.Read(ref boundaries) is { } ready) return ready;
+        var records = Validate(readBoundaries!(cancellation));
+        return Interlocked.CompareExchange(ref boundaries, records, null) ?? records;
+    }
+
+    private static IReadOnlyList<long> Validate(IReadOnlyList<long> boundaryRecords)
+    {
+        if (boundaryRecords?.Count != RecordedDay.IntervalCount + 1)
             throw new ArgumentException("Expected one complete 15-second UTC day grid.");
         var records = boundaryRecords.ToArray();
         for (int i = 0; i < records.Length - 1; i++)
             if (records[i] < 0 || records[i] > records[i + 1])
                 throw new ArgumentException($"Invalid day cursor at index {i}.");
-        (Revision, Symbol, InstrumentId, StartUtc) = (revision, symbol, instrumentId, startUtc);
-        BoundaryRecords = Array.AsReadOnly(records);
+        return Array.AsReadOnly(records);
     }
 
     /// <summary>Second streaming pass on the verified recording. Only minute aggregates survive the read.</summary>
@@ -168,11 +191,14 @@ public sealed class RecordingTimeline
         return new(Revision, Symbol, InstrumentId, StartUtc, width, cursor, levels);
     }
 
+    public bool IsAlignedRange(DateTimeOffset start, DateTimeOffset end) =>
+        start.Offset == TimeSpan.Zero && end.Offset == TimeSpan.Zero &&
+        start >= StartUtc && end <= StartUtc.AddDays(1) && start < end &&
+        start.Ticks % RecordedDay.Width.Ticks == 0 && end.Ticks % RecordedDay.Width.Ticks == 0;
+
     public RecordedInterval SelectRange(DateTimeOffset start, DateTimeOffset end)
     {
-        if (start.Offset != TimeSpan.Zero || end.Offset != TimeSpan.Zero ||
-            start < StartUtc || end > StartUtc.AddDays(1) || start >= end ||
-            start.Ticks % RecordedDay.Width.Ticks != 0 || end.Ticks % RecordedDay.Width.Ticks != 0)
+        if (!IsAlignedRange(start, end))
             throw new ArgumentOutOfRangeException(nameof(start), "Select aligned boundaries inside the recorded day.");
         int first = (int)((start - StartUtc).Ticks / RecordedDay.Width.Ticks);
         int after = (int)((end - StartUtc).Ticks / RecordedDay.Width.Ticks);

@@ -17,7 +17,11 @@ internal sealed partial class ReplayOwner : IDisposable
     private bool delivering, followUpPosted;
     private IReadOnlyDictionary<ChartTimeframe, ReplayFrame>? stoppedFrames;
     private int generation;
+    // Starting a range read supersedes other picks, but keeps any running replay alive.
+    internal int RangeRequestVersion { get; private set; }
+    internal int StartRangeRequest() => ++RangeRequestVersion;
     private ReplaySetup? recovery;
+    private RecordedInterval? unverifiedRange;
     private Dictionary<ChartDocument, ReplaySetup?>? memberRecovery;
     private string? preparationError;
     internal string? RestoreError => recovery is null ? null : preparationError;
@@ -231,6 +235,7 @@ internal sealed partial class ReplayOwner : IDisposable
     private void Submit(Action command)
     {
         if (!TransportAvailable) return;
+        RangeRequestVersion++;
         if (Stepping || delivering)
         {
             followUp = command;
@@ -330,6 +335,7 @@ internal sealed partial class ReplayOwner : IDisposable
         ReplaySetup? restoring = null)
     {
         if (IsDisposed || Selection is null) return false;
+        RangeRequestVersion++;
         worker?.Pause();
         CancelStoppedPrices();
         int version = ++generation;
@@ -337,8 +343,11 @@ internal sealed partial class ReplayOwner : IDisposable
         pending?.Dispose();
         preparationError = null;
         var paths = members.Select(member => member.Session.InputReference!.Path).Distinct().ToArray();
-        var candidate = pending = new ChartReplay(Source, paths, Selection, time, autoPlay: false, seek: clock, exactRecord: record,
-            studies: StudySettings(members), prices: Prices(members));
+        // Canceling a replacement pick can bring back the saved Overview range.
+        bool verifyRange = Selection == unverifiedRange;
+        var source = verifyRange ? members.First().Source! : Source;
+        var candidate = pending = new ChartReplay(source, paths, Selection, time, autoPlay: false, seek: clock, exactRecord: record,
+            studies: StudySettings(members), prices: Prices(members), verifyRange: verifyRange);
         Refresh(updatePick: member => member.SetRangePick(RangePick.None));
         try
         {
@@ -347,6 +356,7 @@ internal sealed partial class ReplayOwner : IDisposable
             if (restoring is not null && candidate.Snapshot().Cursor != restoring.Cursor)
                 throw new InvalidDataException("Saved cursor metadata differs from the verified recording; setup retained.");
             FinishRecovery();
+            unverifiedRange = null;
             pending = null;
             stoppedFrames = null;
             UseWorker(candidate);
@@ -378,10 +388,31 @@ internal sealed partial class ReplayOwner : IDisposable
     internal async Task Restore()
     {
         if (IsDisposed || !AwaitingRestore || recovery is not { } setup) return;
-        try { Selection = setup.VerifySelection(Source.Day!); }
-        catch (InvalidDataException ex)
+        try
         {
-            preparationError = ex.Message;
+            // A conflicting copy must not be discarded until the group interval
+            // is verified. Its member may already have loaded the same clock.
+            var day = members.Select(m => m.Source!.Day!).FirstOrDefault(d => d.HasBoundaries) ?? Source.Day!;
+            bool conflicting = memberRecovery?.Values.Any(copy => copy is not null && !copy.SameSavedSetup(setup)) == true;
+            if ((setup.Replaying || conflicting) && setup.Selection is not null && !day.HasBoundaries)
+            {
+                using var stop = new CancellationTokenSource();
+                void Cancel(ReplayOwner _) => stop.Cancel();
+                Disposing += Cancel;
+                try { await Task.Run(() => day.PrepareBoundaries(stop.Token), stop.Token); }
+                finally { Disposing -= Cancel; }
+                if (IsDisposed) return;
+            }
+            // An Overview needs the UTC highlight only. Never use saved record numbers
+            // for transport until the worker has checked them against the event clock.
+            if (!setup.RequiresReplayBoundary && setup.Selection is not null && !day.HasBoundaries)
+                Selection = unverifiedRange = setup.OverviewRange(day);
+            else Selection = setup.VerifySelection(day);
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            preparationError = ex is InvalidDataException ? ex.Message : "Could not read saved replay boundaries. Check the recording.";
             Refresh(readinessChanged: true);
             return;
         }
@@ -403,7 +434,13 @@ internal sealed partial class ReplayOwner : IDisposable
             independent.Attach(chart);
             return;
         }
-        try { independent.Selection = setup?.VerifySelection(chart.Source!.Day!); }
+        // A differing recovery copy was verified on the departing member's
+        // timeline. The group's own timeline may have failed to load.
+        try
+        {
+            independent.Selection = recovery is null ? Selection : setup?.VerifySelection(chart.Source!.Day!);
+            independent.unverifiedRange = unverifiedRange;
+        }
         catch (InvalidDataException ex) { independent.Dispose(); chart.ReplayNotice(ex.Message); return; }
         // Prepare without changing membership or pausing remaining members.
         if (setup is { Replaying: true } && independent.Selection is { } range)
@@ -479,6 +516,16 @@ internal sealed record ReplaySetup(RecordedInterval? Selection, [property: JsonR
         Selection?.StartUtc == other.Selection?.StartUtc && Selection?.EndUtc == other.Selection?.EndUtc &&
         Cursor == other.Cursor && Clock == other.Clock;
     internal ReplayFrame PendingFrame() => ReplayFrame.PreparingAt(Selection?.StartUtc ?? Clock ?? DateTimeOffset.UnixEpoch);
+    internal RecordedInterval OverviewRange(RecordingTimeline day)
+    {
+        if (RequiresReplayBoundary || Selection is not { } saved ||
+            !string.Equals(saved.Revision, day.Revision, StringComparison.OrdinalIgnoreCase) ||
+            saved.InstrumentId != day.InstrumentId || !day.IsAlignedRange(saved.StartUtc, saved.EndUtc) ||
+            saved.BeforeRecord < 0 || saved.ThroughRecord < saved.BeforeRecord)
+            throw new InvalidDataException("Invalid saved replay interval or position; saved setup retained for recovery.");
+        return saved with { Revision = day.Revision };
+    }
+
     internal RecordedInterval? VerifySelection(RecordingTimeline day)
     {
         if (!Replaying && RequiresReplayBoundary)
@@ -487,6 +534,7 @@ internal sealed record ReplaySetup(RecordedInterval? Selection, [property: JsonR
             throw new InvalidDataException("Saved replay is missing its interval or clock; setup retained for recovery.");
         if (Selection is not { } saved) return null;
         const string invalid = "Invalid saved replay interval or position; saved setup retained for recovery.";
+        if (!day.HasBoundaries) throw new InvalidDataException("Saved replay boundaries are unavailable; setup retained for recovery.");
         RecordedInterval expected;
         try { expected = day.SelectRange(saved.StartUtc, saved.EndUtc); }
         catch (ArgumentOutOfRangeException ex) { throw new InvalidDataException(invalid, ex); }

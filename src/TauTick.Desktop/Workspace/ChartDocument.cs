@@ -89,7 +89,7 @@ public sealed partial class ChartDocument : IChartDocument
     private string? notice;
     public string? Notice
     {
-        get => notice ?? (UnreadableInput is not null ? InputRecoveryNotice :
+        get => pendingRange is not null ? "Preparing replay boundaries…" : rangeError ?? notice ?? (UnreadableInput is not null ? InputRecoveryNotice :
             Replay?.IsPreparingDeparture(this) == true ? ReplayOwner.DepartureNotice : null);
         private set => notice = value;
     }
@@ -113,6 +113,7 @@ public sealed partial class ChartDocument : IChartDocument
     {
         VerifyAccess();
         if (IsClosed || (Equals(_range, range) && ManualPriceRange == price)) return;
+        navigated = true;
         ManualPriceRange = price;
         _range = range;
         Changed?.Invoke();
@@ -248,6 +249,8 @@ public sealed partial class ChartDocument : IChartDocument
         VerifyAccess();
         if (IsClosed) return;
         Session.Changed -= SessionChanged;
+        pendingRange?.Cancel();
+        pendingRange = null;
         RetireReplay();
         Frame = null;
         Selection = null;
@@ -283,6 +286,9 @@ public sealed partial class ChartDocument : IChartDocument
         object? accepted = (object?)Session.Source ?? Session.Dataset;
         if (!ReferenceEquals(_accepted, accepted))
         {
+            pendingRange?.Cancel();
+            pendingRange = null;
+            rangeError = null;
             Selection = null;
             Frame = IsRestoring ? PendingRestoreFrame() : null;
             Picking = RangePick.None;

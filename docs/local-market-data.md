@@ -6,7 +6,7 @@ The [desktop research workflow](research-workspace.md) now implements folder reg
 
 The [headless implementation](local-history.md) uses indexed binary files and SQLite to reopen candles and trades across daily recordings of one contract. It builds 15-second candles from indexed executions and uses saved minutes for M1 and higher timeframes. It [routes late publications](local-history.md#finding-a-late-print) and identifies the verified revision and visible coverage of each segment. The same reader now [selects daily MBO inputs](local-history.md#select-and-inspect-recordings), [shares builds and cached data and protects pins](local-history.md#share-reads-and-keep-a-range-offline), and [supports exchange sessions and explicit contract rolls](local-history.md#trading-sessions-and-contract-rolls). The proposed library extends beyond the desktop subset.
 
-Regular workspace panes and Research use the [shared local catalog](local-history.md#regular-chart-overviews) and its prepared series. Regular charts hash the selected originals on each open and restore. The metadata-only verification proposal below describes a possible change to that policy. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
+Regular workspace panes and Research use the [shared local catalog](local-history.md#regular-chart-overviews) and its prepared series. Regular charts apply the [verification policy](#when-to-verify-a-recording) on reopen and restore, with one restriction. They require the selected originals to be readable. [Platform status](platform-status.md) describes the current limits on timeframes, footprints and replay.
 
 ## From a year of candles to one minute of trades
 

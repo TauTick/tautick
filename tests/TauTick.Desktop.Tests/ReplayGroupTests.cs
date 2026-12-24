@@ -36,7 +36,7 @@ public sealed class ReplayGroupTests
     private static async Task<ReplayOwner> OpenSelectedGroup(ChartDocument chart)
     {
         await chart.Session.OpenAsync();
-        chart.BeginPick(RangePick.First);
+        await chart.BeginPick(RangePick.First);
         chart.Pick(chart.Dataset!.Bars[0]);
         chart.CreateReplayGroup();
         return chart.Replay!;
@@ -54,7 +54,7 @@ public sealed class ReplayGroupTests
         {
             var chart = workspace.InitialChart;
             await chart.Session.OpenAsync();
-            chart.BeginPick(RangePick.First);
+            await chart.BeginPick(RangePick.First);
             chart.Pick(chart.Dataset!.Bars[0]);
             var view = new ChartView(chart);
             window.Content = view;
@@ -324,6 +324,68 @@ public sealed class ReplayGroupTests
     }
 
     [AvaloniaFact]
+    public async Task SavedGroupOverviewShowsItsRangeWithoutLoadingBoundariesUntilTransport()
+    {
+        using var fixture = new Fixture();
+        var workspace = new WorkspaceController(picker: new Picker(fixture.Path));
+        try
+        {
+            var group = await OpenSelectedGroup(workspace.InitialChart);
+            var saved = group.Capture();
+            await workspace.RestoreAsync(workspace.Capture());
+            var restored = Assert.Single(workspace.ReplayGroups);
+            var chart = Assert.Single(restored.Members);
+            Assert.Equal(saved.Selection, chart.Selection);
+            Assert.Null(chart.Frame);
+            Assert.NotNull(chart.Dataset);
+            Assert.False(chart.Source!.Day!.HasBoundaries);
+            await restored.Leave(chart);
+            Assert.False(chart.Source.Day.HasBoundaries);
+            Assert.True(await chart.Replay!.Prepare(false));
+            Assert.True(chart.Source.Day.HasBoundaries);
+            Assert.Equal(PlaybackState.Paused, chart.Frame!.State);
+        }
+        finally { workspace.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeavingFailedGroupUsesDepartingMembersVerifiedTimeline(bool invalidClock)
+    {
+        using var fixture = new Fixture();
+        var workspace = new WorkspaceController(picker: new Picker(fixture.Path));
+        try
+        {
+            var group = await OpenSelectedGroup(workspace.InitialChart);
+            var peer = workspace.AddChart(picker: new Picker(fixture.Copy));
+            await peer.Session.OpenAsync();
+            peer.JoinReplayGroup(group);
+            var state = workspace.Capture();
+            var descriptor = Assert.Single(state.ReplayGroups!);
+            var range = descriptor.Setup.Selection!;
+            var broken = invalidClock ? descriptor.Setup with { Clock = Start } :
+                descriptor.Setup with { Selection = range with { ThroughRecord = range.ThroughRecord + 1 } };
+            state.ReplayGroups![0] = descriptor with { Setup = broken };
+            var charts = state.Windows.Single().Tabs.Single().Charts;
+            charts[0] = charts[0] with { Replay = broken };
+            await workspace.RestoreAsync(state);
+            var failed = Assert.Single(workspace.ReplayGroups);
+            var member = Assert.Single(failed.Members, c => c.Id == charts[1].Id);
+            Assert.Equal(PlaybackState.Failed, member.Frame!.State);
+            Assert.Equal(descriptor.Setup, member.Capture().Replay);
+            Assert.Equal(broken, failed.Capture());
+            Assert.False(failed.Source.Day!.HasBoundaries);
+            Assert.True(member.Source!.Day!.HasBoundaries);
+            await failed.Leave(member);
+            Assert.Null(member.Replay!.GroupId);
+            Assert.Equal(descriptor.Setup, member.Replay.Capture());
+            Assert.False(failed.Source.Day.HasBoundaries);
+        }
+        finally { workspace.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task RejectedSavedBoundaryCannotReplaceAHealthyMembership()
     {
         using var fixture = new Fixture();
@@ -400,7 +462,7 @@ public sealed class ReplayGroupTests
             Assert.False(overview.IsEnabled);
             Assert.Null(chart.Frame);
             Assert.Null(owner.Capture().Selection);
-            chart.BeginPick(RangePick.First);
+            await chart.BeginPick(RangePick.First);
             chart.Pick(chart.Dataset!.Bars[0]);
             chart.StepReplay();
             await Until(() => chart.Frame is { State: PlaybackState.Paused, Cursor.Record: 1 });
@@ -430,7 +492,7 @@ public sealed class ReplayGroupTests
             other.JoinReplayGroup(group);
             if (replaying)
             {
-                first.BeginPick(RangePick.First);
+                await first.BeginPick(RangePick.First);
                 first.Pick(first.Dataset!.Bars[0]);
                 Assert.True(await group.Prepare(false, Start, 4));
             }
@@ -648,7 +710,7 @@ public sealed class ReplayGroupTests
             Assert.Equal(group.GroupId, chart.UnresolvedGroup);
             Assert.Contains("retained", chart.Notice);
             if (newerNotice) chart.ReplayNotice("Choose a UTC time.");
-            chart.BeginPick(RangePick.First);
+            await chart.BeginPick(RangePick.First);
             chart.Pick(chart.Dataset!.Bars[0]);
             chart.Pick(chart.Dataset.Bars[0]);
             chart.StepReplay();
@@ -1230,7 +1292,7 @@ public sealed class ReplayGroupTests
         {
             foreach (var chart in new[] { first, second, third }) await chart.Session.OpenAsync();
             first.SetTimeframe(ChartTimeframe.H1); third.SetTimeframe(ChartTimeframe.M1);
-            first.BeginPick(RangePick.First); first.Pick(first.Dataset!.Bars[0]);
+            await first.BeginPick(RangePick.First); first.Pick(first.Dataset!.Bars[0]);
             first.CreateReplayGroup();
             var owner = Assert.Single(workspace.ReplayGroups);
             second.JoinReplayGroup(owner); third.JoinReplayGroup(owner);
@@ -1293,7 +1355,7 @@ public sealed class ReplayGroupTests
         try
         {
             await chart.Session.OpenAsync();
-            chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
+            await chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
             chart.CreateReplayGroup();
             var owner = chart.Replay!;
             Assert.True(await owner.Prepare(false, Start, 5));
@@ -1326,7 +1388,7 @@ public sealed class ReplayGroupTests
             foreach (var chart in new[] { first, second, independent })
             {
                 await chart.Session.OpenAsync();
-                chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
+                await chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
             }
             first.CreateReplayGroup(); second.CreateReplayGroup();
             Assert.Equal(2, workspace.ReplayGroups.Count);
@@ -1365,7 +1427,7 @@ public sealed class ReplayGroupTests
         {
             var chart = workspace.InitialChart;
             await chart.Session.OpenAsync();
-            chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]); chart.CreateReplayGroup();
+            await chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]); chart.CreateReplayGroup();
             var owner = chart.Replay!;
             Assert.True(await owner.Prepare(false, Start, 5));
             await File.WriteAllTextAsync(fixture.Path, "changed", TestContext.Current.CancellationToken);
@@ -1760,7 +1822,7 @@ public sealed class ReplayGroupTests
         {
             var first = workspace.InitialChart;
             await first.Session.OpenAsync(); first.SetTimeframe(ChartTimeframe.H1);
-            first.BeginPick(RangePick.First); first.Pick(first.Dataset!.Bars[0]); first.CreateReplayGroup();
+            await first.BeginPick(RangePick.First); first.Pick(first.Dataset!.Bars[0]); first.CreateReplayGroup();
             foreach (var tf in ChartTimeframes.Choices.Where(t => t != ChartTimeframe.H1))
             {
                 var chart = workspace.AddChart(picker: new Picker(fixture.Path));
@@ -1834,7 +1896,7 @@ public sealed class ReplayGroupTests
             var chart = workspace.InitialChart;
             var remaining = workspace.AddChart(picker: new Picker(fixture.Copy));
             await chart.Session.OpenAsync(); await remaining.Session.OpenAsync();
-            chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]); chart.CreateReplayGroup();
+            await chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]); chart.CreateReplayGroup();
             var owner = chart.Replay!;
             remaining.JoinReplayGroup(owner);
             Assert.True(await owner.Prepare(false, Start, 4));
@@ -1927,7 +1989,7 @@ public sealed class ReplayGroupTests
             var chart = Assert.IsType<ChartDocument>(Assert.Single(recovered.Charts));
             Assert.Equal(missing, chart.UnresolvedGroup);
             chart.CreateReplayGroup();
-            chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
+            await chart.BeginPick(RangePick.First); chart.Pick(chart.Dataset!.Bars[0]);
             Assert.True(await chart.Replay!.Prepare(false, Start, 5));
             await chart.Replay.Leave(chart);
 
@@ -1990,18 +2052,18 @@ public sealed class ReplayGroupTests
             var group = first.Replay!;
             if (destination > 0)
             {
-                first.BeginPick(RangePick.First);
+                await first.BeginPick(RangePick.First);
                 first.Pick(first.Dataset!.Bars[0]); first.Pick(first.Dataset.Bars[0]);
             }
             if (destination == 2) Assert.True(await group.Prepare(false, Start.AddSeconds(20)));
             var target = group.Capture();
 
             joining.CreateReplayGroup();
-            joining.BeginPick(RangePick.First);
+            await joining.BeginPick(RangePick.First);
             joining.Pick(joining.Dataset!.Bars[^1]); joining.Pick(joining.Dataset.Bars[^1]);
-            joining.BeginPick(RangePick.First);
+            await joining.BeginPick(RangePick.First);
             if (pick != "First") joining.Pick(joining.Dataset.Bars[0]);
-            if (pick is "AdjustStart" or "AdjustEnd") joining.BeginPick(Enum.Parse<RangePick>(pick));
+            if (pick is "AdjustStart" or "AdjustEnd") await joining.BeginPick(Enum.Parse<RangePick>(pick));
             Assert.Equal(Enum.Parse<RangePick>(pick), joining.Picking);
 
             joining.JoinReplayGroup(group);
@@ -2033,7 +2095,7 @@ public sealed class ReplayGroupTests
             await first.Session.OpenAsync(); await joining.Session.OpenAsync();
             first.CreateReplayGroup(); joining.CreateReplayGroup();
             var prior = joining.Replay;
-            joining.BeginPick(RangePick.First); joining.Pick(joining.Dataset!.Bars[0]);
+            await joining.BeginPick(RangePick.First); joining.Pick(joining.Dataset!.Bars[0]);
             var selection = joining.Selection;
             joining.JoinReplayGroup(first.Replay!);
             Assert.Same(prior, joining.Replay);
@@ -2064,8 +2126,8 @@ public sealed class ReplayGroupTests
             peerWindow.Show();
             var overview = Control<Button>(view, "Overview");
             Assert.False(overview.IsEnabled);
-            first.BeginPick(RangePick.First);
-            second.BeginPick(RangePick.First);
+            await first.BeginPick(RangePick.First);
+            await second.BeginPick(RangePick.First);
             first.Pick(first.Dataset!.Bars[0]);
             second.SetTimeframe(ChartTimeframe.M30);
             first.Pick(first.Dataset.Bars[0]);
@@ -2073,10 +2135,10 @@ public sealed class ReplayGroupTests
             Assert.Equal(RangePick.None, second.Picking);
             Assert.Null(first.Selection); Assert.Null(second.Selection);
 
-            first.BeginPick(RangePick.First);
+            await first.BeginPick(RangePick.First);
             first.Pick(first.Dataset.Bars[0]); first.Pick(first.Dataset.Bars[0]);
             var selection = first.Selection;
-            second.BeginPick(RangePick.AdjustEnd);
+            await second.BeginPick(RangePick.AdjustEnd);
             Assert.True(overview.IsEffectivelyEnabled && overview.IsEffectivelyVisible);
             overview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(overview.IsEnabled);
@@ -2412,7 +2474,7 @@ public sealed class ReplayGroupTests
                 if (member.Source is null || member.IsRestoring || member.Replay is not null) return;
                 member.Changed -= BeginWhilePending;
                 enabledWhilePending = select.IsEnabled;
-                member.BeginPick(RangePick.First);
+                Assert.True(member.BeginPick(RangePick.First).IsCompletedSuccessfully);
             }
             await loading;
             Assert.False(enabledWhilePending);

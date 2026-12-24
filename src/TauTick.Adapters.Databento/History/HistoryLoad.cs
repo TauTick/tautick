@@ -12,7 +12,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     Action<HistoryProgress>? progress, CancellationToken cancellation, (int Ordinal, string Revision)? researchInput = null)
 {
     // A regular chart accepts a local file, never an offline catalog substitute.
-    public bool VerifyOriginal { get; init; }
+    public bool RequireOriginal { get; init; }
     public long OriginalLength => verified.Stamp!.Length;
     private long bytes;
     private int blocksRead;
@@ -22,6 +22,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private bool needsData;
     private bool protectedData;
     private Entry? selectedClock;
+    private RecordingFacts? minuteOverview;
     public bool Complete { get; private set; }
     private readonly HashSet<FileKey> repairs = [];
     private string? warning;
@@ -70,7 +71,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             offline = live == null;
             if (offline) Warn($"Original revision unavailable. Using pinned data. {path}");
         }
-        else if (VerifyOriginal)
+        else if (RequireOriginal)
         {
             try { Header = Resolve(recording); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or DbnException or ZstdException)
@@ -97,10 +98,22 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         dataKey = clockKey with { Series = series };
     }
 
+    private bool FinalOverview(long? limit) =>
+        RequireOriginal && dataKey.Series == "m1" && limit == null && !request.CheckIntegrity;
+
     // Reserve all known dependencies before a preparation on an earlier day
     // can evict a later day's offline data. An unknown clock is resolved first.
     public void Protect(HistoryLease lease, HistoryWindow window, long? limit)
     {
+        // A regular chart always reads final M1 contributions. Reserve the
+        // self-contained minute entry before looking for a playback clock.
+        if (FinalOverview(limit))
+        {
+            catalog.Protect(dataKey, lease);
+            protectedData = true;
+            minuteOverview = catalog.FindForRead(dataKey)?.Minutes?.Overview;
+            if (minuteOverview?.FinalClock != null) return;
+        }
         catalog.Protect(clockKey, lease);
         selectedClock = catalog.FindForRead(clockKey);
         ProtectSeries(lease, selectedClock, window, limit);
@@ -119,7 +132,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     public bool Initialize(HistoryLease lease, HistoryWindow window, long? limit, bool tryAlternative)
     {
         var entry = selectedClock;
-        if (entry == null)
+        if (minuteOverview?.FinalClock == null && entry == null)
         {
             // Cover the publication window, including a build shared with other
             // readers. Transfer protection to the request only for visible data.
@@ -131,34 +144,68 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             entry = catalog.RequireEntry(clockKey);
             ProtectSeries(lease, entry, window, limit);
         }
-        bool retry = false;
-        Clock = ReadClock(entry, (file, facts) =>
+        // A new cold build (including a quiet day) already observed the last
+        // event. Legacy caches need just the final indexed block below.
+        var summary = minuteOverview ?? (entry is { Damaged: false } ? entry.Facts : null);
+        if (FinalOverview(limit) && summary?.FinalClock is { } final)
         {
-            HasEvents = file.HasRows;
-            Facts = facts;
-            // A file-local position applies only to the selected recording.
-            // Resolve an empty automatic candidate before seeking that position.
-            retry = tryAlternative && (!HasEvents || limit > file.LastRecord);
-            if (retry) return default;
-            var clock = file.At(limit);
-            Complete = clock.Position.Record == file.LastRecord;
-            return clock;
-        });
-        if (retry) return false;
+            Facts = summary;
+            Clock = final;
+            HasEvents = Clock.Position.Record != 0;
+            Complete = true;
+        }
+        else
+        {
+            bool retry = false;
+            Clock = ReadClock(entry, (file, facts) =>
+            {
+                HasEvents = file.HasRows;
+                Facts = facts;
+                // A file-local position applies only to the selected recording.
+                // Resolve an empty automatic candidate before seeking that position.
+                retry = tryAlternative && (!HasEvents || limit > file.LastRecord);
+                if (retry) return default;
+                var clock = file.At(limit);
+                Complete = clock.Position.Record == file.LastRecord;
+                return clock;
+            });
+            if (retry) return false;
+        }
         Coverage = window.VisibleCoverage(Facts, Clock);
         needsData = window.NeedsSeries(Header, Facts, dataKey.Series, Clock.Position.Record);
         if (needsData)
         {
             if (!protectedData) catalog.Protect(dataKey, lease);
-            if (catalog.FindForRead(dataKey) == null)
+            if (minuteOverview?.FinalClock == null && catalog.FindForRead(dataKey) == null)
                 Prepare(clock: false, data: true);
         }
         return true;
     }
 
+    // Keep only the accepted input, never a disposed chart plan or its cancellation token.
     public RecordingTimeline Timeline(DateTimeOffset midnight) =>
-        ReadClock(null, (file, _) => new RecordingTimeline(Origin.Revision.ToLowerInvariant(), request.Symbol,
-            Instrument, midnight, file.ReplayBoundaries(midnight, cancellation)));
+        DeferredTimeline(root, request, PinInput, Instrument, midnight, progress);
+
+    private static RecordingTimeline DeferredTimeline(string root, HistoryRequest request, Recording input,
+        uint instrument, DateTimeOffset midnight, Action<HistoryProgress>? progress)
+    {
+        string revision = input.Verification!.Revision;
+        return new(revision.ToLowerInvariant(), request.Symbol, instrument, midnight, token =>
+        {
+            token.ThrowIfCancellationRequested();
+            using var catalog = new HistoryCatalog(root);
+            using var lease = new HistoryLease();
+            var load = new HistoryLoad(root, request, catalog, progress, token)
+            {
+                path = input.Header.Path, Header = input.Header, verified = input.Verification, Instrument = instrument
+            };
+            load.Select("Replay range", "m1", false);
+            catalog.Protect(load.clockKey, lease);
+            if (catalog.FindForRead(load.clockKey) == null)
+                load.Prepare(clock: true, data: false);
+            return load.ReadClock(null, (file, _) => file.ReplayBoundaries(midnight, token));
+        });
+    }
 
     private T ReadClock<T>(Entry? entry, Func<IndexedHistoryFile, RecordingFacts, T> read)
     {
@@ -327,8 +374,9 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             var live = FileSnapshot.Read(path);
             // A research reader keeps its binding across requests. Its saved
             // stamp cannot override a newer digest or an invalidated stamp.
-            var registered = researchInput == null || request.CheckIntegrity ? old : catalog.RegisteredVerification(path);
-            if (!VerifyOriginal && !request.CheckIntegrity && registered?.Matches(live) == true && registered.Revision == old?.Revision)
+            var registered = (researchInput == null && !RequireOriginal) || request.CheckIntegrity
+                ? old : catalog.RegisteredVerification(path);
+            if (!request.CheckIntegrity && registered?.Matches(live) == true && registered.Revision == old?.Revision)
             {
                 verified = registered;
                 return recording.Header;
@@ -337,11 +385,13 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             // different open files can have identical metadata after a rename.
             // Their preparations still share work once the digest is known.
             bool owner = true;
-            var result = VerifyOriginal || request.CheckIntegrity ? Verify(cancellation) :
+            var result = request.CheckIntegrity ? Verify(cancellation) :
                 catalog.Cache.Share(("verify", path, live, catalog.LatestObservation(path)), Verify, cancellation, out owner);
             if (owner) bytes += result.Bytes;
             current = result.Verified;
             header = result.Header;
+            if (RequireOriginal && !current.Matches(FileSnapshot.Read(path)))
+                throw new IOException($"Recording changed during verification: {path}");
 
             (Verification Verified, RecordingHeader Header, long Bytes) Verify(CancellationToken token)
             {
@@ -374,7 +424,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (old == null || VerifyOriginal || request.CheckIntegrity
+            if (old == null || RequireOriginal || request.CheckIntegrity
                 || ex is VerificationReadException failure && failure.Revision != old.Revision)
                 throw new IOException($"Original recording unavailable for verification: {path}", ex);
             offline = true;
@@ -623,15 +673,22 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         var firstPrint = new Dictionary<ulong, long>();
         var firstPrint15 = new Dictionary<ulong, long>();
         var firstCorrection15 = new Dictionary<ulong, long>();
-        var (coverage, boundary) = HistoryProjection.Build(reader, events == null ? null : events.Clock,
+        HistoryClock final = default;
+        void ObserveClock(HistoryClock clock)
+        {
+            final = clock;
+            events?.Clock(clock);
+        }
+        bool minutes = series != null && dataKey.Series == "m1";
+        var (coverage, boundary) = HistoryProjection.Build(reader, events != null || minutes ? ObserveClock : null,
             series != null && dataKey.Series == "trades" ? series.Trade : null,
-            series != null && dataKey.Series == "m1" ? series.Minute : null, cancellation,
-            events != null ? firstPrint : null, events != null ? firstPrint15 : null, events != null ? firstCorrection15 : null);
+            minutes ? series!.Minute : null, cancellation,
+            events != null || minutes ? firstPrint : null, events != null ? firstPrint15 : null, events != null ? firstCorrection15 : null);
         if (hashed.ReadByte() != -1 || Convert.ToHexString(digest.Hash!) != clockKey.Revision ||
             ReadSnapshot(source).Stamp != verified.Stamp)
             throw new InvalidDataException($"Original changed during preparation of {path}. Expected {verified.Revision}.");
         return (new(coverage, firstPrint, boundary, reader.FirstFileIndexNanoseconds, reader.LastFileIndexNanoseconds,
-            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds, firstPrint15, firstCorrection15),
+            reader.AllRecordsIndexed, reader.FirstSelectedEventNanoseconds, reader.LastSelectedEventNanoseconds, firstPrint15, firstCorrection15, final),
             reader.RecordsRead);
     }
 
