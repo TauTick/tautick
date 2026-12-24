@@ -42,7 +42,7 @@ internal static class RecordingSelection
                     if (!path.EndsWith(".dbn.zst", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Choose only daily MBO .dbn.zst files together.");
                     var saved = expected?.Recordings?[i] ?? expected;
-                    headers.Add(new(library.RegisterFile(path, stop), saved?.Sha256, saved?.Length));
+                    headers.Add(new(library.ChartHeader(path, stop), saved?.Sha256, saved?.Length));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(Explain(path, ex)); }
             }

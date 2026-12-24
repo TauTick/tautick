@@ -64,20 +64,27 @@ internal sealed partial class ChartReplay : IDisposable
     internal ChartReplay(WorkspaceSource source, IReadOnlyList<string> paths, RecordedInterval range, TimeProvider? time = null,
         bool autoPlay = true, DateTimeOffset? seek = null, long? exactRecord = null,
         ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>? studies = null,
-        ImmutableHashSet<long>? prices = null)
+        ImmutableHashSet<long>? prices = null, bool verifyRange = false)
     {
         this.source = source; this.range = range; this.time = time ?? TimeProvider.System;
         studySettings = studies ?? ImmutableDictionary<ChartTimeframe, ImmutableHashSet<VwapSettings>>.Empty;
         requestedPrices = prices ?? ImmutableHashSet<long>.Empty;
         state = ReplayFrame.PreparingAt(range.StartUtc) with { Generation = Generation, Revision = range.Revision };
-        Completion = Task.Run(() => Run(paths, autoPlay, seek, exactRecord));
+        Completion = Task.Run(() => Run(paths, autoPlay, seek, exactRecord, verifyRange));
     }
 
-    private async Task Run(IReadOnlyList<string> paths, bool autoPlay, DateTimeOffset? seek, long? exactRecord)
+    private async Task Run(IReadOnlyList<string> paths, bool autoPlay, DateTimeOffset? seek, long? exactRecord,
+        bool verifyRange)
     {
         var token = lifetime.Token;
         try
         {
+            if (verifyRange)
+            {
+                source.Day!.PrepareBoundaries(token);
+                if (source.Day.SelectRange(range.StartUtc, range.EndUtc) != range)
+                    throw new InvalidDataException("Saved replay boundaries differ from the recording. Select the range again.");
+            }
             using var wake = time.CreateTimer(_ => { lock (gate) Monitor.PulseAll(gate); }, null,
                 Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             var snapshot = priceSource = CsvInputSnapshot.CreateTemporaryFile();
@@ -179,6 +186,7 @@ internal sealed partial class ChartReplay : IDisposable
         if (source.Day is not { } day) return null;
         try
         {
+            if (setup.Selection is not null) day.PrepareBoundaries(stop);
             var range = setup.VerifySelection(day);
             if (range is null || setup.Cursor is not { } cursor) return null;
             snapshot.Position = 0;

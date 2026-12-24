@@ -43,7 +43,8 @@ internal sealed record Recording(RecordingHeader Header, Verification? Verificat
 // Older v2 clocks have only the minute index.
 internal sealed record RecordingFacts(IReadOnlyList<TradeCoverageRange> Coverage, Dictionary<ulong, long> FirstPrint,
     HistoryBoundary Boundary, ulong? FirstIndex, ulong? LastIndex, bool AllIndexed, ulong? FirstActivity, ulong? LastActivity,
-    Dictionary<ulong, long>? FirstPrint15 = null, Dictionary<ulong, long>? FirstCorrection15 = null)
+    Dictionary<ulong, long>? FirstPrint15 = null, Dictionary<ulong, long>? FirstCorrection15 = null,
+    HistoryClock? FinalClock = null)
 {
     public bool HasPrints(string series, long record, ulong from, ulong to) =>
         series == "trades" && FirstPrint15 != null
@@ -51,7 +52,9 @@ internal sealed record RecordingFacts(IReadOnlyList<TradeCoverageRange> Coverage
             : HistoryProjection.HasVisiblePrints(FirstPrint, record, from, to);
 }
 
-internal sealed record MinuteIndex(int FirstFinalBlock);
+// The final minute versions need their own coverage and publication context
+// even if the much larger event clock has been evicted. Older entries lack it.
+internal sealed record MinuteIndex(int FirstFinalBlock, RecordingFacts? Overview = null);
 internal sealed record Entry(byte[] Digest, RecordingFacts? Facts, bool Damaged = false, MinuteIndex? Minutes = null, long Generation = 0);
 
 internal sealed partial class HistoryCatalog : IDisposable
@@ -724,7 +727,9 @@ internal sealed partial class HistoryCatalog : IDisposable
             command.Parameters.AddWithValue("$id", key.Instrument);
             command.Parameters.AddWithValue("$series", key.Series);
             command.Parameters.AddWithValue("$digest", digest);
-            var ranges = key.Series == "clock" ? metadata : JsonSerializer.Serialize(writer.Minutes);
+            var ranges = key.Series == "clock" ? metadata : JsonSerializer.Serialize(writer.Minutes is { } minutes
+                ? minutes with { Overview = facts with { FirstPrint15 = null, FirstCorrection15 = null } }
+                : null);
             command.Parameters.AddWithValue("$coverage", ranges);
             command.Parameters.AddWithValue("$hash", SHA256.HashData(Encoding.UTF8.GetBytes(ranges)));
             command.ExecuteNonQuery();

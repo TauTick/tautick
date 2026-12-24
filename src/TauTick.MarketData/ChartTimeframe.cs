@@ -1,17 +1,19 @@
 namespace TauTick.MarketData;
 
 /// <summary>UTC-aligned timeframes available for a recorded workspace chart.</summary>
-public enum ChartTimeframe { M5 = 0, M1, M30, H1, H4 }
+// Keep the numeric values in previously saved workspaces stable.
+public enum ChartTimeframe { M5 = 0, M1, M30, H1, H4, M15 }
 
 public static class ChartTimeframes
 {
     public static IReadOnlyList<ChartTimeframe> Choices { get; } = Array.AsReadOnly(
-        new[] { ChartTimeframe.M1, ChartTimeframe.M5, ChartTimeframe.M30, ChartTimeframe.H1, ChartTimeframe.H4 });
+        new[] { ChartTimeframe.M1, ChartTimeframe.M5, ChartTimeframe.M15, ChartTimeframe.M30, ChartTimeframe.H1, ChartTimeframe.H4 });
 
     public static TimeSpan Width(this ChartTimeframe timeframe) => timeframe switch
     {
         ChartTimeframe.M1 => TimeSpan.FromMinutes(1),
         ChartTimeframe.M5 => FiveMinuteBars.Width,
+        ChartTimeframe.M15 => TimeSpan.FromMinutes(15),
         ChartTimeframe.M30 => TimeSpan.FromMinutes(30),
         ChartTimeframe.H1 => TimeSpan.FromHours(1),
         ChartTimeframe.H4 => TimeSpan.FromHours(4),

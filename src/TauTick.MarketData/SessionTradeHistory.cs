@@ -86,7 +86,7 @@ internal sealed class SessionTradeHistory(string symbol, uint instrumentId, Curs
     public TimeBarSeries ReadBars(TimeSpan interval, DateTimeOffset startUtc, DateTimeOffset endUtc,
         long? asOfRecord, bool rollupFromMinutes, Action<TradePrint>? collectTrade = null)
     {
-        if (interval != RecordedDay.Width && interval != TimeSpan.FromMinutes(15) && !ChartTimeframes.Supports(interval))
+        if (interval != RecordedDay.Width && !ChartTimeframes.Supports(interval))
             throw new ArgumentOutOfRangeException(nameof(interval));
         if (startUtc.Offset != TimeSpan.Zero || endUtc.Offset != TimeSpan.Zero
             || startUtc < DateTimeOffset.UnixEpoch || endUtc <= startUtc

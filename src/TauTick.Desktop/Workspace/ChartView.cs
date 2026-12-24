@@ -66,9 +66,9 @@ internal sealed partial class ChartView : UserControl
         Chart.BarClicked += document.Pick;
         AutomationProperties.SetAutomationId(Chart, "BarChart");
         _toolbar.TimeframeRequested += value => document.SetTimeframe((ChartTimeframe)value);
-        _toolbar.SelectRequested += () => document.BeginPick(RangePick.First);
-        _toolbar.AdjustStartRequested += () => document.BeginPick(RangePick.AdjustStart);
-        _toolbar.AdjustEndRequested += () => document.BeginPick(RangePick.AdjustEnd);
+        _toolbar.SelectRequested += async () => await document.BeginPick(RangePick.First);
+        _toolbar.AdjustStartRequested += async () => await document.BeginPick(RangePick.AdjustStart);
+        _toolbar.AdjustEndRequested += async () => await document.BeginPick(RangePick.AdjustEnd);
         _toolbar.PlayRequested += document.Play;
         _toolbar.PauseRequested += document.Pause;
         _toolbar.StopRequested += document.Stop;
@@ -218,6 +218,7 @@ internal sealed partial class ChartView : UserControl
         if (source is null || !Chart.CloseFootprintZoom) return null;
         if (source.Day is null) return "Candles · minute CSV has no execution-by-price detail.";
         if (Chart.CrowdedFootprintRows) return "Candles · stretch the price axis to read footprint rows.";
+        if (!_document.CanLoadFootprints) return "Candles · zoom or pan to load footprint detail.";
         _document.RequestFootprints();
         if (_document.Footprints is null)
         {

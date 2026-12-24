@@ -32,7 +32,7 @@ public sealed partial class WorkspaceReplayTests
             await WorkspaceTestUi.Ready(host);
             var chart = host.Controller.InitialChart;
             await OpenPriceFixture(chart, PriceFixture);
-            chart.BeginPick(RangePick.First);
+            await chart.BeginPick(RangePick.First);
             chart.Pick(chart.Dataset!.Bars.First(b => b.StartUtc == Start));
             host.UpdateLayout();
             var toolbar = WorkspaceTestUi.Toolbar(host);
@@ -91,7 +91,7 @@ public sealed partial class WorkspaceReplayTests
             document.RequestFootprints();
             await Until(() => document.Footprints is not null);
             var historicalFootprints = document.Footprints;
-            document.BeginPick(RangePick.First);
+            await document.BeginPick(RangePick.First);
             document.Pick(overview.Bars[1]);
             document.Pick(overview.Bars[1]);
             ChartDocument? peer = null;
@@ -192,7 +192,7 @@ public sealed partial class WorkspaceReplayTests
             await chart.Session.OpenAsync();
             var study = chart.Studies.Add(VwapDefinition.Id);
             await chart.Studies.Pending;
-            chart.BeginPick(RangePick.First);
+            await chart.BeginPick(RangePick.First);
             var overview = chart.Dataset!;
             Assert.Equal(103m, overview.Bars[1].Close);
             Assert.Equal(6L, overview.Bars[1].Volume);
@@ -438,7 +438,7 @@ public sealed partial class WorkspaceReplayTests
             await doc.Session.OpenAsync();
             await independent.Session.OpenAsync();
             Assert.Equal(ChartTimeframe.M5, doc.Source!.Timeframe);
-            doc.BeginPick(RangePick.First);
+            await doc.BeginPick(RangePick.First);
             doc.Pick(doc.Dataset!.Bars[0]);
             doc.Pick(doc.Dataset.Bars[0]);
             var range = doc.Selection!;
@@ -446,11 +446,11 @@ public sealed partial class WorkspaceReplayTests
             foreach (var next in new[] { RangePick.First, RangePick.AdjustStart, RangePick.AdjustEnd })
             {
                 doc.SetTimeframe(ChartTimeframe.M5);
-                doc.BeginPick(RangePick.First);
+                await doc.BeginPick(RangePick.First);
                 doc.Pick(doc.Dataset!.Bars[^1]);
                 Assert.NotEqual(range, doc.Selection);
-                doc.BeginPick(RangePick.AdjustEnd);
-                doc.BeginPick(next);
+                await doc.BeginPick(RangePick.AdjustEnd);
+                await doc.BeginPick(next);
                 doc.SetTimeframe(ChartTimeframe.H4);
                 Assert.Equal(RangePick.None, doc.Picking);
                 Assert.Equal(range, doc.Selection);
@@ -553,7 +553,7 @@ public sealed partial class WorkspaceReplayTests
             window.Show();
             await document.Session.OpenAsync();
             var bar = Assert.Single(document.Dataset!.Bars);
-            document.BeginPick(RangePick.First);
+            await document.BeginPick(RangePick.First);
             document.Pick(bar);
             document.Pick(bar);
             await File.WriteAllTextAsync(path, "changed bytes", token);
@@ -652,7 +652,7 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal(source.Instrument, view.Chart.Dataset!.Instrument);
             Assert.Contains("Databento · mbo · synthetic.mbo.dbn.zst", source.Summary(source.Intervals));
             Assert.Equal(7, source.Intervals.Single(i => i.StartUtc == Start).CorrectionRecord);
-            document.BeginPick(RangePick.First);
+            await document.BeginPick(RangePick.First);
             document.Pick(source.Overview!.Bars[1]);
             var single = document.Selection!;
             Assert.Equal(TimeSpan.FromMinutes(5), single.EndUtc - single.StartUtc);
@@ -753,7 +753,7 @@ public sealed partial class WorkspaceReplayTests
             Assert.NotEqual(color.Text, study.Saved.Appearance.Color);
             Assert.Contains("12:00:00", anchor.SelectedItem!.ToString());
             manager.Close();
-            document.BeginPick(RangePick.AdjustEnd);
+            await document.BeginPick(RangePick.AdjustEnd);
             document.Pick(source.Overview.Bars[1]);
             Assert.Equal(single, document.Selection);
             Assert.Null(document.Frame);
@@ -1103,7 +1103,7 @@ public sealed partial class WorkspaceReplayTests
             await other.RestoreAsync(other.Capture() with { Input = reference with { Symbol = "OTHER", InstrumentId = 8 } });
             foreach (var doc in new[] { first, other })
             {
-                doc.BeginPick(RangePick.First);
+                await doc.BeginPick(RangePick.First);
                 doc.Pick(doc.Dataset!.Bars.Single());
                 doc.Play();
                 await Until(() => doc.Frame?.Cursor is not null);

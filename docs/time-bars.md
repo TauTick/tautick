@@ -131,13 +131,13 @@ also exercise nanosecond boundaries, unfinished events, late publication and cov
 
 ## Recorded-day and replay footprints
 
-Regular Overview uses [shared history](local-history.md#regular-chart-overviews) for M1, M5, M30, H1 and H4. H4 starts at 00:00 UTC and every four hours thereafter. The final watermark can close a preceding day’s candle. A later selected recording can contribute to that candle or correct it after closure. The correction carries the publishing recording and its local record number. Omitted recordings contribute no coverage or prices. A selected file can still confirm a quiet interval on a neighboring exchange date. The chart preserves elapsed UTC time across gaps.
+Regular Overview uses [shared history](local-history.md#regular-chart-overviews) for M1, M5, M15, M30, H1 and H4. H4 starts at 00:00 UTC and every four hours thereafter. The final watermark can close a preceding day’s candle. A later selected recording can contribute to that candle or correct it after closure. The correction carries the publishing recording and its local record number. Omitted recordings contribute no coverage or prices. A selected file can still confirm a quiet interval on a neighboring exchange date. The chart preserves elapsed UTC time across gaps.
 
-For one file, the workspace takes the completed record before each 15-second watermark crossing from the indexed clock. The Inspector stores these boundaries with its 15-second bars. Version 7 of that cache added the crossing event, version 8 added selected exchange activity bounds and version 9 accounts for initial same-channel gap notices at first publication. A print published in a crossing event can correct a closed child interval while its parent is still forming. A parent correction must follow the parent’s own crossing.
+For range selection and playback of a single file, the workspace takes the completed record before each 15-second watermark crossing from the indexed clock. The Inspector stores these boundaries with its 15-second bars. Version 7 of that cache added the crossing event, version 8 added selected exchange activity bounds and version 9 accounts for initial same-channel gap notices at first publication. A print published in a crossing event can correct a closed child interval while its parent is still forming. A parent correction must follow the parent’s own crossing.
 
 For a single recording, historical detail is a second, cancellable streaming read of the verified recording. An ordered UTC grid of 1,440 minutes retains executed quantities at their exact billionth-unit prices. Higher timeframes sum each side at each price. Per-chart projections share the minute basis. Bars and coverage come from the same verified day. Footprint grids identify the revision, symbol, instrument ID, interval, UTC origin and completed publication cursor.
 
-Workspace replay warms candle and level indexes for all five supported timeframes alongside one opening book. Each completed event updates the affected exchange-time buckets. The worker transfers the changed bars and immutable levels together when the event is due, and each chart consumes its own timeframe projection. Previously published frames retain their rows. Stop restores the opening frame, the exclusive end displays the last eligible event, and Overview selects the historical grid. The workspace holds bounded interval and price aggregates without a raw event history.
+Workspace replay warms candle and level indexes for all six supported timeframes alongside one opening book. Each completed event updates the affected exchange-time buckets. The worker transfers the changed bars and immutable levels together when the event is due, and each chart consumes its own timeframe projection. Previously published frames retain their rows. Stop restores the opening frame, the exclusive end displays the last eligible event, and Overview selects the historical grid. The workspace holds bounded interval and price aggregates without a raw event history.
 
 ## Scope and verification
 
@@ -176,7 +176,7 @@ The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-a-recor
 ## Shared replay projections
 
 `MarketDataSession.ForReplayGroup` uses one source and book, publishing each completed
-event to incremental M1/M5/M30/H1/H4 aggregates. Each timeframe independently computes
+event to incremental M1/M5/M15/M30/H1/H4 aggregates. Each timeframe independently computes
 its closure, correction and coverage semantics; it does not roll up a finished
 historical overview. Desktop copies all changed intervals and price levels before
 advancing its public cursor. The decoded next event stays private until eligible.
