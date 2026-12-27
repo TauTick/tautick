@@ -23,7 +23,37 @@ internal static class LibraryScene
             panel.ShowStatus("Synthetic folder added.", false);
         };
         panel.RescanRequested += () => panel.ShowStatus("Scanning synthetic recordings · 2 checked", true);
-        panel.CancelRequested += () => panel.ShowStatus("Canceled. Previous inventory retained.", false);
+        bool cleared = false;
+        panel.PreviewRequested += scope =>
+        {
+            bool include(string name) => scope.Folder == null || scope.Folder == sample.Path &&
+                (scope.Files == null || scope.Files.Contains(name));
+            var lines = sample.Files.Where(f => include(f.Name))
+                .Select(f => new CacheLine(f.Name, f.Name switch
+                {
+                    "day-01.dbn.zst" => "SYN · M1 candles · 84 KiB · Pinned",
+                    "day-03.dbn.zst" => cleared ? "SYN · M1 candles · Cleared" : "SYN · M1 candles · 32 KiB · Eligible",
+                    _ => f.Detail
+                })).ToList();
+            if (scope.Folder != null && scope.Folder != sample.Path) lines.Add(new(scope.Folder, "Unavailable"));
+            bool rebuild = include("day-03.dbn.zst");
+            bool clear = rebuild && !cleared;
+            panel.ShowCache($"Synthetic preview · {(clear ? 32 : 0)} KiB reclaimable", lines,
+                "Rebuild simulates work until you cancel.", true, clear, rebuild);
+        };
+        panel.CheckRequested += () => panel.ShowCache("Synthetic check", [new("Damaged M1", "Rebuild from the verified original.")],
+            "Preview again to rebuild.", results: true);
+        panel.RebuildRequested += () => panel.ShowCacheProgress("Rebuilding synthetic candles…");
+        panel.ClearRequested += () =>
+        {
+            cleared = true;
+            panel.ShowCache("Synthetic clear", [new("Cleared", "day-03.dbn.zst · M1")], "Preview again to rebuild.", results: true);
+        };
+        panel.CancelRequested += () =>
+        {
+            if (panel.Managing) panel.ShowCache("Canceled", [], "Previous data retained.", results: true);
+            else panel.ShowStatus("Canceled. Previous inventory retained.", false);
+        };
         return panel;
     }
 }

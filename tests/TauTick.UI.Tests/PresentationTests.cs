@@ -478,6 +478,45 @@ public sealed class PresentationTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public void ManageCacheNarrowsScopeAndResetRestoresTheGallery()
+    {
+        var window = new GalleryWindow(new("library"));
+        window.Show();
+        try
+        {
+            DataLibraryPanel Panel() => Assert.Single(window.GetVisualDescendants().OfType<DataLibraryPanel>());
+            T Find<T>(string name) where T : Control => Panel().FindControl<T>(name)!;
+            void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var files = Find<ListBox>("Files");
+            files.SelectedIndex = 1;
+            files.SelectedItems!.Add(files.Items[3]);
+            Click("Manage");
+            Assert.True(Panel().Managing);
+            Assert.Equal(2, Find<ListBox>("Details").ItemCount);
+            var scope = Find<ComboBox>("Scope");
+            Assert.Equal("Selected recordings (2)", scope.SelectedItem!.ToString());
+            scope.SelectedIndex = 2;
+            Assert.Equal(4, Find<ListBox>("Details").ItemCount);
+            Click("Clear");
+            Assert.True(Find<Button>("Refresh").IsVisible);
+            Click("Refresh");
+            Assert.False(Find<Button>("Clear").IsEnabled);
+            Click("Rebuild");
+            Assert.False(scope.IsEnabled);
+            Assert.False(Find<Button>("Back").IsEnabled);
+            Click("Stop");
+            Assert.Equal("Canceled", Find<TextBlock>("Totals").Text);
+            Click("Back");
+            Assert.False(Panel().Managing);
+            window.ResetScene();
+            window.UpdateLayout();
+            Click("Manage");
+            Assert.True(Find<Button>("Clear").IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void InvalidStartupArgumentsAreRejected()
     {

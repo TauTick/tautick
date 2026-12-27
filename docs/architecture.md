@@ -39,6 +39,8 @@ priced bars to Charting. A single recording also carries the identity needed to 
 
 The [Data Library](workspace.md#data-library) uses the same adapter directly. Desktop owns the modeless folder manager, the chart’s modal calendar, cancellation and publication to the originating document. The UI library presents labels, dates and source choices. LocalMarketData owns [manual discovery](local-history.md#manual-folder-scans), the durable folder list, shared SQLite registrations and [calendar selection](local-history.md#calendar-selection). Calendar and direct file choices converge in the regular chart loader. Scanning never calls Charting or the replay engine.
 
+For [cache maintenance](local-history.md#cache-maintenance), Desktop retains the adapter's immutable preview and dispatches explicit actions on a worker. The adapter resolves revision sharing and holds the writer during file changes. Each accepted regular MBO chart keeps leases on its M1 and clock files until replacement or close. The shared UI presents the scope, protection reasons and results without opening storage.
+
 In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
 Purple components use Avalonia. Blue and green components build independently of Avalonia.
 Desktop and ReplayInspector share a box because both executables directly reference the

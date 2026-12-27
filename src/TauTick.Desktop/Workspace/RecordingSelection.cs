@@ -17,7 +17,7 @@ internal static class RecordingSelection
         string[] paths, CsvInputReference? expected, int? year,
         Func<IReadOnlyList<RecordedContract>, Task<RecordedContract?>> choose,
         IProgress<string> progress, CancellationToken stop, LocalMarketData? cache = null, bool restoreAnchors = false,
-        CalendarSelection? calendar = null)
+        CalendarSelection? calendar = null, Action<IDisposable>? retain = null)
     {
         if (paths.Length == 0 || expected is not null &&
             (!expected.IsValid || (expected.Recordings?.Length ?? 1) != paths.Length))
@@ -102,7 +102,7 @@ internal static class RecordingSelection
                 history = library.ReadChartHistory(selected, valid, stop, count =>
                     progress.Report($"Processed {count} of {paths.Length} recordings"),
                     includeDayLocalPrices: restoreAnchors && expected is { UsesSharedHistory: false }, savedYear: year,
-                    calendarYear: dates == null ? null : year);
+                    calendarYear: dates == null ? null : year, retain: retain);
         }
         catch (InvalidDataException ex) { errors.Add(ex.Message); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

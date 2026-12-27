@@ -8,7 +8,7 @@ using TauTick.UI;
 
 namespace TauTick.Desktop;
 
-internal sealed class DataLibraryWindow : Window
+internal sealed partial class DataLibraryWindow : Window
 {
     private readonly DataLibraryPanel panel = new();
     private readonly string root;
@@ -24,12 +24,23 @@ internal sealed class DataLibraryWindow : Window
         panel.AddRequested += async path => await Run(add: true, path: path);
         panel.RescanRequested += async () => await Run();
         panel.CancelRequested += Cancel;
+        panel.PreviewRequested += async scope => await RunCache(scope);
+        panel.CheckRequested += async () => await RunCache(action: CacheAction.CheckIntegrity);
+        panel.ClearRequested += async () => await RunCache(action: CacheAction.Clear);
+        panel.RebuildRequested += async () => await RunCache(action: CacheAction.Rebuild);
+        panel.CacheClosed += async () =>
+        {
+            preview = null;
+            if (refreshInventory) await Run(readOnly: true);
+            refreshInventory = false;
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
             e.Handled = true;
-            if (active == null) Close();
-            else Cancel();
+            if (active != null) Cancel();
+            else if (panel.Managing) panel.CloseCache();
+            else Close();
         };
         Opened += async (_, _) =>
         {
@@ -44,7 +55,8 @@ internal sealed class DataLibraryWindow : Window
     private void Cancel()
     {
         active?.Cancel();
-        panel.ShowStatus("Canceling…", true);
+        if (panel.Managing) panel.ShowCacheProgress("Canceling…");
+        else panel.ShowStatus("Canceling…", true);
     }
 
     private async Task Run(bool readOnly = false, bool add = false, string? path = null)

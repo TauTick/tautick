@@ -142,6 +142,59 @@ public sealed class DataLibraryTests
         finally { library.Close(); profile.Delete(true); }
     }
 
+    [AvaloniaFact]
+    public async Task ConfirmedActionsRefreshTheirPreviewAndReportMissingOriginals()
+    {
+        var profile = Directory.CreateTempSubdirectory("tau-library-maintenance-");
+        var folder = profile.CreateSubdirectory("recordings").FullName;
+        var path = Path.Combine(folder, "sample.dbn.zst");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "replay-price-history.mbo.dbn.zst"), path);
+        var history = DesktopStorage.History(profile.FullName);
+        var stop = TestContext.Current.CancellationToken;
+        var window = new DataLibraryWindow(profile.FullName);
+        try
+        {
+            history.AddFolder(folder, stop);
+            var start = new DateTimeOffset(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
+            await history.GetBarsAsync(new("ESZ2023", start, start.AddMinutes(2)), TimeSpan.FromMinutes(1), stop);
+            window.Show();
+            var panel = Assert.IsType<DataLibraryPanel>(window.Content);
+            await Wait(panel);
+            async Task Click(string name)
+            {
+                var button = panel.FindControl<Button>(name)!;
+                Assert.True(button.IsEnabled && button.IsVisible, name);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for (int i = 0; i < 500 && panel.FindControl<Button>("Stop")!.IsVisible; i++)
+                    await Task.Delay(10, stop);
+                Assert.False(panel.FindControl<Button>("Stop")!.IsVisible);
+            }
+            string Totals() => panel.FindControl<TextBlock>("Totals")!.Text!;
+            panel.FindControl<ListBox>("Files")!.SelectedIndex = 0;
+            await Click("Manage");
+            Assert.Contains("2 series", Totals());
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(panel.Managing);
+            Assert.True(history.PreviewCache(cancellation: stop).ReclaimableBytes > 0);
+            await Click("Manage");
+            await Click("Clear");
+            Assert.Contains("2 cleared", Totals());
+            await Click("Refresh");
+            Assert.Contains("0 B reclaimable", Totals());
+            await Click("Rebuild");
+            Assert.Contains("2 rebuilt", Totals());
+            await Click("Refresh");
+            File.Delete(path);
+            await Click("Check");
+            Assert.Contains("1 missing", Totals());
+            Assert.Contains("2 verified", Totals());
+            await Click("Back");
+            await Wait(panel);
+            Assert.Contains("Verify on load", panel.FindControl<ListBox>("Files")!.Items[0]!.ToString());
+        }
+        finally { window.Close(); profile.Delete(true); }
+    }
+
     private static async Task Wait(DataLibraryPanel panel)
     {
         var add = panel.FindControl<Button>("Add")!;

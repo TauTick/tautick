@@ -29,6 +29,17 @@ internal sealed record FileKey(string Revision, string Symbol, uint Instrument, 
     public byte[] Header => Identity(2);
     public string LegacyName => $"{Convert.ToHexString(Identity(1))}.{Series}.bin";
     public string Name => $"{Convert.ToHexString(Header)}.{Series}.bin";
+
+    // A well-formed basename allows accounting for a file's length. Ownership
+    // additionally requires the full key and evidence from the binary itself.
+    public static bool IsName(string name) => name.Length > 64 &&
+        name[64..] is ".clock.bin" or ".m1.bin" or ".trades.bin" && IsDigest(name.AsSpan(0, 64));
+
+    private static bool IsDigest(ReadOnlySpan<char> text) =>
+        text.Length == 64 && !text.ContainsAnyExcept("0123456789ABCDEF");
+
+    public bool Matches(string name) => Series is "clock" or "m1" or "trades" &&
+        IsDigest(Revision) && Symbol.Length != 0 && (name == Name || name == LegacyName);
 }
 
 // Never infer ownership from a name, journal intent or a previous inspection.
@@ -83,6 +94,8 @@ internal sealed class HistoryWriter : IDisposable
     private int count;
     private ulong min = ulong.MaxValue, max;
     public string TemporaryPath { get; }
+    public Guid Id { get; } = Guid.NewGuid();
+    public SourceStamp SealedStamp => sealedFile!.Value.Stamp;
     public FileKey Key { get; }
 
     private readonly Func<int, bool> reserve;
@@ -94,22 +107,34 @@ internal sealed class HistoryWriter : IDisposable
     private FileSnapshot? sealedFile;
     public bool Discarded { get; private set; }
 
-    public HistoryWriter(string root, FileKey key, Func<int, bool> reserve, Func<string, bool>? registered = null)
+    public HistoryWriter(string root, FileKey key, Func<int, bool> reserve, Func<string, bool>? registered = null,
+        Action<Guid>? recordStage = null)
     {
         this.reserve = reserve;
         this.registered = registered;
         Key = key;
         header = key.Header;
         evidence = new(Convert.ToHexString(header));
-        TemporaryPath = Path.Combine(root, "history-" + Guid.NewGuid() + ".tmp");
+        TemporaryPath = Path.Combine(root, $"history-{Id:D}.tmp");
         rows = new BinaryWriter(buffer);
         if (!reserve(header.Length))
         {
             Discarded = true;
             return;
         }
+        recordStage?.Invoke(Id);
         file = new FileStream(TemporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-        file.Write(header);
+        try
+        {
+            file.Write(header);
+            // Even a process exit during the first block must leave evidence.
+            file.Flush();
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
         ownsTemporaryPath = true;
     }
 

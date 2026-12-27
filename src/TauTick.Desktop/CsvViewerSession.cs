@@ -24,6 +24,7 @@ public sealed class CsvViewerSession
     public CsvViewerSession(IHistoricalBarReader reader, ICsvFilePicker picker) : this(() => reader, picker) { }
 
     private CancellationTokenSource? _operation;
+    private IDisposable? chartLease;
 
     internal WorkspaceSource? Source { get; private set; }
 
@@ -57,6 +58,7 @@ public sealed class CsvViewerSession
         using var operation = new CancellationTokenSource();
         _operation = operation;
         var token = operation.Token;
+        IDisposable? pendingLease = null;
         IsBusy = true;
         Error = null;
         Status = "Choose a Databento file…";
@@ -105,7 +107,7 @@ public sealed class CsvViewerSession
                     result = await Task.Run(async () =>
                     {
                         var loaded = await RecordingSelection.LoadAsync(paths, expected, year, Choose, progress, token,
-                            historyCache, restoreAnchors, calendar?.Selection);
+                            historyCache, restoreAnchors, calendar?.Selection, lease => pendingLease = lease);
                         if (inspect is not null && loaded.Source?.Day is { } day)
                         {
                             await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
@@ -127,6 +129,9 @@ public sealed class CsvViewerSession
                     Symbol = source.Instrument.Symbol,
                     InstrumentId = uint.Parse(source.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture)
                 };
+                chartLease?.Dispose();
+                chartLease = pendingLease;
+                pendingLease = null;
                 Source = source;
                 Dataset = source.Overview;
                 Status = "Loaded.";
@@ -175,6 +180,7 @@ public sealed class CsvViewerSession
         }
         finally
         {
+            pendingLease?.Dispose();
             _operation = null;
             CanCancel = false;
             if (!IsClosed)
@@ -205,6 +211,8 @@ public sealed class CsvViewerSession
         Dataset = null;
         InputReference = null;
         Source = null;
+        chartLease?.Dispose();
+        chartLease = null;
         // CancelAsync marks the token immediately and executes reader callbacks off the UI thread.
         if (_operation is { } operation) _ = ObserveCancellationAsync(operation);
     }

@@ -678,6 +678,37 @@ public sealed partial class RecordingSelectionTests : IDisposable
         finally { session.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task OnlyTheAcceptedChartKeepsItsCacheLeaseUntilReplacementOrClose()
+    {
+        var first = Write(0);
+        var second = Write(1);
+        var chart = Chart();
+        var library = new LocalMarketData(Cache);
+        var stop = TestContext.Current.CancellationToken;
+        try
+        {
+            picker.Paths = [first];
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            var preview = library.PreviewCache(cancellation: stop);
+            Assert.NotEmpty(preview.Items);
+            Assert.All(preview.Items, i => Assert.Contains("Active", i.Protection));
+            Assert.All(library.ManageCache(preview, CacheAction.Clear, stop), r => Assert.Equal(CacheOutcome.Skipped, r.Outcome));
+            picker.Paths = [Write(2, partial: true)];
+            await chart.OpenInputAsync();
+            Assert.NotNull(chart.Session.Error);
+            Assert.Equal(0, library.PreviewCache(recordings: [first], cancellation: stop).ReclaimableBytes);
+            picker.Paths = [second];
+            await chart.OpenInputAsync();
+            Assert.Null(chart.Session.Error);
+            Assert.True(library.PreviewCache(recordings: [first], cancellation: stop).ReclaimableBytes > 0);
+            Assert.Equal(0, library.PreviewCache(recordings: [second], cancellation: stop).ReclaimableBytes);
+        }
+        finally { chart.Close(); }
+        Assert.All(library.PreviewCache(cancellation: stop).Items, i => Assert.True(i.CanClear));
+    }
+
     private ChartDocument Chart() => new(Guid.NewGuid(), picker: picker, historyCache: new(Cache));
     private Dictionary<string, DateTime> CacheStamps() =>
         Directory.GetFiles(Cache, "*.m1.bin").ToDictionary(p => p, File.GetLastWriteTimeUtc);

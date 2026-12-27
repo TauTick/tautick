@@ -35,6 +35,8 @@ An ordinary interactive launch uses the user's desktop and identifies its PID/di
 
 Use `--scene library`, Ctrl+4 or **Menu → Data Library…**. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
 
+Reset, select November and choose **Manage cache…** (`ManageCache`). The **Selected folder** preview lists 32 KiB eligible and 84 KiB pinned. Choose **Rebuild** (`RebuildCache`) then **Cancel** (`CancelCache`) and check the previous data is retained. **Preview again** (`RefreshCache`) returns to preview. **Clear cache** (`ClearCache`) reduces the next estimate to zero. Ctrl+R restores the sample. Select one or more files before opening the panel to make **Selected recordings** available in `CacheScope`. Review the rows in `CacheDetails` at both widths. These commands only simulate results. [Native checks](VALIDATION.md#cache-maintenance)
+
 ## Calendar scenes
 
 Start with `--scene calendar --compact`. These scenes use the shared [HistoryPicker](../../src/TauTick.UI/README.md#data-library) and invented presentation labels. **Add / rescan folders…** switches to the library scene. Open and Cancel return focus to the filter without reading files.
