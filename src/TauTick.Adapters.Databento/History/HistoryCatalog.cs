@@ -64,19 +64,21 @@ internal sealed partial class HistoryCatalog : IDisposable
     private readonly HistoryLease held = new();
     public HistoryCache Cache { get; }
 
-    public HistoryCatalog(string root)
+    public HistoryCatalog(string root, bool readOnly = false)
     {
         directory = root;
         Cache = HistoryCache.For(root);
-        Directory.CreateDirectory(root);
+        if (!readOnly) Directory.CreateDirectory(root);
         connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(root, "history.sqlite"),
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
             Pooling = false
         }.ToString());
         try
         {
             connection.Open();
+            if (readOnly) return;
             using var command = connection.CreateCommand();
             command.CommandText = """
                 CREATE TABLE IF NOT EXISTS recordings (
@@ -87,6 +89,11 @@ internal sealed partial class HistoryCatalog : IDisposable
                     path TEXT PRIMARY KEY, version INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS previous_recordings (
                     revision TEXT PRIMARY KEY, header TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS recording_revisions (
+                    revision TEXT NOT NULL, path TEXT NOT NULL, verification TEXT, PRIMARY KEY(path,revision));
+                CREATE TABLE IF NOT EXISTS cleared_entries (
+                    name TEXT PRIMARY KEY, revision TEXT NOT NULL, symbol TEXT NOT NULL,
+                    instrument INTEGER NOT NULL, series TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS definition_evidence (
                     directory TEXT NOT NULL, symbol TEXT NOT NULL, instrument INTEGER NOT NULL,
                     evidence BLOB NOT NULL, digest BLOB NOT NULL,
@@ -98,6 +105,9 @@ internal sealed partial class HistoryCatalog : IDisposable
                 CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS retired_evidence (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, digest BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS staging (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS replacing (
+                    id TEXT PRIMARY KEY, previous TEXT NOT NULL, incoming TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS publishing (
                     name TEXT PRIMARY KEY, revision TEXT NOT NULL, symbol TEXT NOT NULL,
                     instrument INTEGER NOT NULL, series TEXT NOT NULL);
@@ -244,25 +254,31 @@ internal sealed partial class HistoryCatalog : IDisposable
     public RecordingHeader Register(RecordingHeader header, long observation, FileSnapshot stamp, Verification? verification = null)
     {
         using var transaction = connection.BeginTransaction();
-        header = Register(transaction, header, observation, stamp, verification);
+        header = Register(transaction, header, observation, stamp, verification).Header;
         transaction.Commit();
         return header;
     }
 
-    private RecordingHeader Register(SqliteTransaction transaction, RecordingHeader header, long observation, FileSnapshot stamp,
+    private (RecordingHeader Header, bool Accepted) Register(SqliteTransaction transaction, RecordingHeader header, long observation, FileSnapshot stamp,
         Verification? verification = null)
     {
         // Only pair the header with metadata from the file actually inspected.
         string path = RecordingPath(header.Path, transaction);
         if (header.Path != path) header = header with { Path = path };
         string json = JsonSerializer.Serialize(header);
-        if (!Accept(transaction, header.Path, observation, verification == null ? json : null)) return header;
+        if (!Accept(transaction, header.Path, observation, verification == null ? json : null)) return (header, false);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
+            INSERT OR REPLACE INTO recording_revisions
+            SELECT json_extract(verification,'$.Revision'),path,
+                CASE WHEN json_extract(verification,'$.RejectedPayload') IS NULL THEN verification END FROM recordings
+            WHERE path=$path AND verification IS NOT NULL AND
+                (header<>$header OR ($verification IS NOT NULL AND
+                    json_extract(verification,'$.Revision')<>json_extract($verification,'$.Revision')));
             INSERT OR IGNORE INTO previous_recordings
             SELECT json_extract(verification,'$.Revision'),header FROM recordings
-            WHERE path=$path AND verification IS NOT NULL AND
+            WHERE path=$path AND verification IS NOT NULL AND json_extract(verification,'$.RejectedPayload') IS NULL AND
                 (header<>$header OR ($verification IS NOT NULL AND
                     json_extract(verification,'$.Revision')<>json_extract($verification,'$.Revision')));
             INSERT INTO recordings VALUES ($path, $day, $header, $stamp, $verification)
@@ -277,28 +293,38 @@ internal sealed partial class HistoryCatalog : IDisposable
         command.Parameters.AddWithValue("$stamp", JsonSerializer.Serialize(stamp));
         command.Parameters.AddWithValue("$verification", verification == null ? DBNull.Value : JsonSerializer.Serialize(verification));
         command.ExecuteNonQuery();
-        return header;
+        return (header, true);
     }
 
-    public void RequireReverification(string path, long observation, string? revision = null, string? observedRevision = null)
+    public void RequireReverification(string path, long observation, string? revision = null, string? observedRevision = null,
+        string? rejectedPayload = null)
     {
-        // Keep the last verified revision for offline reads. Only a successful hash and
-        // header check can restore the metadata shortcut, even across a process restart.
+        // Keep the prior digest for offline reads. Reinstating an invalidated
+        // verification requires a readable payload or a completed preparation.
         using var transaction = connection.BeginTransaction();
-        path = RecordingPath(path, transaction);
+        RequireReverification(transaction, RecordingPath(path, transaction), observation, revision, observedRevision, rejectedPayload);
+        transaction.Commit();
+    }
+
+    private void RequireReverification(SqliteTransaction transaction, string path, long observation,
+        string? revision, string? observedRevision = null, string? rejectedPayload = null)
+    {
         if (!Accept(transaction, path, observation)) return;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            UPDATE recordings SET registered_stamp='null', verification=json_set(verification, '$.Stamp', NULL)
+            UPDATE recordings SET registered_stamp='null', verification=CASE
+                WHEN json_extract(verification,'$.Revision')=$rejected
+                THEN json_set(verification,'$.Stamp',NULL,'$.RejectedPayload',1)
+                ELSE json_set(verification,'$.Stamp',NULL) END
             WHERE path=$path AND ($revision IS NULL OR json_extract(verification, '$.Revision')=$revision)
               AND ($observed IS NULL OR json_extract(verification, '$.Revision') IS NOT $observed)
             """;
         command.Parameters.AddWithValue("$path", path);
         command.Parameters.AddWithValue("$revision", (object?)revision ?? DBNull.Value);
         command.Parameters.AddWithValue("$observed", (object?)observedRevision ?? DBNull.Value);
+        command.Parameters.AddWithValue("$rejected", (object?)rejectedPayload ?? DBNull.Value);
         command.ExecuteNonQuery();
-        transaction.Commit();
     }
 
     public long HeaderBytesRead { get; private set; }
@@ -654,12 +680,53 @@ internal sealed partial class HistoryCatalog : IDisposable
         return actual;
     }
 
+    // Read the same five columns everywhere. A narrowing cast could otherwise
+    // let a corrupt instrument (e.g. 2^32 + 7) authorize a change to instrument 7.
+    private static bool ReadKey(SqliteDataReader row, out string name, out FileKey key)
+    {
+        name = row[0] as string ?? "";
+        uint? instrument = row[3] is long id and >= 0 and <= uint.MaxValue ? (uint)id : null;
+        key = new(row[1] as string ?? "", row[2] as string ?? "", instrument ?? 0, row[4] as string ?? "");
+        return instrument != null && key.Matches(name);
+    }
+
+    // SQLite column affinity does not enforce storage types. Validate before
+    // reading either checksum or trusting an entry as evidence of ownership.
+    private const string ValidEntryFields = """
+        typeof(digest)='blob' AND length(digest)=32 AND typeof(coverage_hash)='blob' AND length(coverage_hash)=32
+        AND typeof(coverage)='text' AND typeof(damaged)='integer' AND damaged IN (0,1)
+        """;
+
+    // A preview or inventory can be stale even with the same SQLite rowid.
+    // Recheck the identity under the write lock before trusting file evidence.
+    public bool IdentityIntact(string name, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT name,revision,symbol,instrument,series,{ValidEntryFields} FROM entries WHERE name=$name
+            UNION ALL SELECT name,revision,symbol,instrument,series,1 FROM cleared_entries WHERE name=$name
+            UNION ALL SELECT name,revision,symbol,instrument,series,1 FROM publishing WHERE name=$name
+            """;
+        command.Parameters.AddWithValue("$name", name);
+        using var rows = command.ExecuteReader();
+        while (rows.Read())
+            if (!ReadKey(rows, out _, out _) || !rows.GetBoolean(5)) return false;
+        return true;
+    }
+
+    private void RequireIdentity(string name, SqliteTransaction? transaction = null)
+    {
+        if (!IdentityIntact(name, transaction)) throw new CacheIdentityException();
+    }
+
     // Discovery treats a registered original as absent from the cache. Once
     // a reader needs the key, rebuilding at that path is unsafe as well.
     public Entry? FindForRead(FileKey key)
     {
         var entry = Find(key);
         if (entry != null) return entry;
+        RequireIdentity(key.Name);
         string path = Path.Combine(directory, key.Name);
         if (IsOriginal(path))
             throw new IOException($"Cannot use {key.Series} cache path occupied by a registered original: {path}");
@@ -675,8 +742,13 @@ internal sealed partial class HistoryCatalog : IDisposable
         // A registered recording can occupy a former cache path. Its old
         // catalog row is no longer evidence of coverage or prepared detail.
         command.CommandText = "SELECT digest,CAST(coverage AS BLOB),coverage_hash,damaged,rowid FROM entries " +
-            $"WHERE name=$name AND NOT EXISTS ({OriginalLookup})";
+            "WHERE name=$name AND revision=$revision AND symbol=$symbol AND instrument=$instrument AND series=$series " +
+            $"AND {ValidEntryFields} AND NOT EXISTS ({OriginalLookup})";
         command.Parameters.AddWithValue("$name", key.Name);
+        command.Parameters.AddWithValue("$revision", key.Revision);
+        command.Parameters.AddWithValue("$symbol", key.Symbol);
+        command.Parameters.AddWithValue("$instrument", key.Instrument);
+        command.Parameters.AddWithValue("$series", key.Series);
         command.Parameters.AddWithValue("$path", Path.Combine(directory, key.Name));
         using var row = command.ExecuteReader();
         if (!row.Read())
@@ -704,14 +776,20 @@ internal sealed partial class HistoryCatalog : IDisposable
 
     public void Quarantine(FileKey key)
     {
+        using var transaction = connection.BeginTransaction();
+        RequireIdentity(key.Name, transaction);
+        RequireRestored(key.Name, transaction);
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE entries SET damaged=1 WHERE name=$name";
         command.Parameters.AddWithValue("$name", key.Name);
         command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
-    public void Publish(string root, List<(HistoryWriter Writer, byte[] Digest)> files,
-        RecordingFacts facts, Func<HistoryWriter, bool> needed, CancellationToken cancellation)
+    public void Publish(string root, string sourcePath, List<(HistoryWriter Writer, byte[] Digest)> files,
+        RecordingFacts facts, Func<HistoryWriter, bool> needed, CancellationToken cancellation,
+        CacheReplacement? replacement = null)
     {
         string metadata = JsonSerializer.Serialize(facts);
         // Record ownership before renaming any file. Even a failed commit or
@@ -724,6 +802,8 @@ internal sealed partial class HistoryCatalog : IDisposable
             foreach (var (writer, _) in files)
             {
                 var key = writer.Key;
+                RequireIdentity(key.Name, intent);
+                RequireRestored(key.Name, intent);
                 using var command = connection.CreateCommand();
                 command.Transaction = intent;
                 command.CommandText = """
@@ -741,20 +821,23 @@ internal sealed partial class HistoryCatalog : IDisposable
                     throw new IOException($"Cannot publish over an original or unowned file: {path}");
                 if (!newEntry && File.Exists(path))
                 {
-                    var id = Guid.NewGuid();
+                    var id = writer.Id;
                     command.Parameters.Clear();
                     command.CommandText = "SELECT digest FROM entries WHERE name=$name";
                     command.Parameters.AddWithValue("$name", key.Name);
                     var previous = (byte[])command.ExecuteScalar()!;
                     var evidence = new HistoryFileEvidence(key.Name[..64], previous);
                     if (!Owns(new(path), evidence, intent))
-                        throw new IOException($"Cannot replace a file with unverified ownership: {path}");
+                        throw new IOException(UnknownOwnership(path));
                     command.CommandText = """
                         INSERT INTO retired VALUES ($id);
-                        INSERT INTO retired_evidence VALUES ($id,$name,$digest)
+                        INSERT INTO retired_evidence VALUES ($id,$name,$digest);
+                        INSERT INTO replacing VALUES ($id,$previous,$incoming)
                         """;
                     command.Parameters.AddWithValue("$id", id.ToString("D"));
                     command.Parameters.AddWithValue("$digest", previous);
+                    command.Parameters.AddWithValue("$previous", JsonSerializer.Serialize(SourceStamp.Read(path)));
+                    command.Parameters.AddWithValue("$incoming", JsonSerializer.Serialize(writer.SealedStamp));
                     command.ExecuteNonQuery();
                     replacements.Add(key, (RetiredPath(id), evidence));
                 }
@@ -773,12 +856,32 @@ internal sealed partial class HistoryCatalog : IDisposable
             catch (IOException) when (!needed(file.Writer)) { continue; }
             if (needed(file.Writer)) validated.Add(file);
         }
+        using var protection = replacement == null ? null : LockForChange(replacement.Item, transaction);
+        // The input can be superseded before its reader accepts the result.
+        // Commit ownership with the files without setting a live verification.
+        if (validated.Count > 0)
+        {
+            using var ownership = connection.CreateCommand();
+            ownership.Transaction = transaction;
+            ownership.CommandText = "INSERT OR IGNORE INTO recording_revisions(path,revision) VALUES ($path,$revision)";
+            ownership.Parameters.AddWithValue("$path", RecordingPath(sourcePath, transaction));
+            ownership.Parameters.AddWithValue("$revision", validated[0].Writer.Key.Revision);
+            ownership.ExecuteNonQuery();
+        }
         foreach (var (writer, digest) in validated)
         {
             var key = writer.Key;
+            RequireIdentity(key.Name, transaction);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "INSERT OR REPLACE INTO entries VALUES ($name,$rev,$symbol,$id,$series,$digest,$coverage,$hash,0)";
+            command.CommandText = """
+                DELETE FROM replacing WHERE id=$stage;
+                DELETE FROM staging WHERE id=$stage;
+                DELETE FROM publishing WHERE name=$name;
+                DELETE FROM cleared_entries WHERE name=$name;
+                INSERT OR REPLACE INTO entries VALUES ($name,$rev,$symbol,$id,$series,$digest,$coverage,$hash,0)
+                """;
+            command.Parameters.AddWithValue("$stage", writer.Id.ToString("D"));
             command.Parameters.AddWithValue("$name", key.Name);
             command.Parameters.AddWithValue("$rev", key.Revision);
             command.Parameters.AddWithValue("$symbol", key.Symbol);
@@ -792,24 +895,25 @@ internal sealed partial class HistoryCatalog : IDisposable
             command.Parameters.AddWithValue("$hash", SHA256.HashData(Encoding.UTF8.GetBytes(ranges)));
             command.ExecuteNonQuery();
         }
-        ClearPublication(transaction);
         cancellation.ThrowIfCancellationRequested();
         if (new DriveInfo(directory).AvailableFreeSpace < Cache.Options.FreeSpaceReserveBytes)
             throw InsufficientSpace();
         foreach (var (writer, _) in validated)
         {
             string target = Path.Combine(root, writer.Key.Name);
+            if (replacement?.Original is { } original && !original.Verification!.Matches(FileSnapshot.Read(original.Header.Path)))
+                throw new IOException("Original changed during preparation. Check integrity and retry.");
             // The journal only records intent. Revalidate under the publication
             // transaction, including the backup that File.Replace could overwrite.
             if (IsOriginal(writer.TemporaryPath, transaction) || IsOriginal(target, transaction))
                 throw new IOException($"Cannot publish over an original. Staging ownership changed for {target}.");
-            if (replacements.TryGetValue(writer.Key, out var replacement))
+            if (replacements.TryGetValue(writer.Key, out var previous))
             {
-                var backup = new FileInfo(replacement.Backup);
-                if (!Owns(new(target), replacement.Evidence, transaction)
+                var backup = new FileInfo(previous.Backup);
+                if (!Owns(new(target), previous.Evidence, transaction)
                     || IsOriginal(backup.FullName, transaction) || backup.Exists || backup.LinkTarget != null)
                     throw new IOException($"Cannot replace a file with unverified ownership: {target}");
-                writer.Publish(target, replacement.Backup);
+                writer.Publish(target, previous.Backup);
             }
             else writer.Publish(target);
         }
@@ -817,12 +921,27 @@ internal sealed partial class HistoryCatalog : IDisposable
         if (replacements.Count != 0) ReclaimRetired();
     }
 
-    private void ClearPublication(SqliteTransaction? transaction = null)
+    private void ClearPublication(SqliteTransaction transaction)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "DELETE FROM publishing";
+        // Keep disputed intents. Dropping one would let a later writer treat
+        // the destination as an abandoned rename with no catalog evidence.
+        command.CommandText = "DELETE FROM staging";
         command.ExecuteNonQuery();
+        command.CommandText = "SELECT name FROM publishing";
+        var names = new List<string>();
+        using (var rows = command.ExecuteReader())
+            while (rows.Read())
+                if (rows[0] is string name) names.Add(name);
+        command.CommandText = "DELETE FROM publishing WHERE name=$name";
+        var parameter = command.Parameters.Add("$name", SqliteType.Text);
+        foreach (var name in names)
+        {
+            if (!IdentityIntact(name, transaction)) continue;
+            parameter.Value = name;
+            command.ExecuteNonQuery();
+        }
     }
 
     public void Dispose()

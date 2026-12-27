@@ -124,6 +124,8 @@ This assumes archival files normally stay unchanged. The [indexed reader](local-
 
 ## Checking the binary cache
 
+The regular workspace now offers [Manage cache](workspace.md#manage-cache). Its explicit integrity check reports damage and leaves replacement to an explicit rebuild or a later ordinary read. The [maintenance contract](local-history.md#cache-maintenance) covers selected scopes, shared copies and protected files. The automatic repair below applies to normal reads.
+
 When opening a cached file, verify the header and the entire block index before using it to locate trades or bars. A damaged timestamp in the index could otherwise hide a block containing a late trade.
 
 On a normal lookup, verify each block as it is read, before returning any rows from it. A one-minute request can skip unrelated blocks. To detect damage in those blocks before a later read, the trader can run **Check integrity**. This checks every block in the selected cache files as well as [verifying the originals](#when-to-verify-a-recording).

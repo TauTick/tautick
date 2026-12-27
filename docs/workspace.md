@@ -110,6 +110,32 @@ Keep browsing the chart during a scan. **Cancel**, Escape in the library or clos
 
 Scanning leaves files in place and never opens a chart or prepares candles. Use the [chart calendar](#open-a-chart-by-date) or [Open Databento file…](#browse-several-daily-recordings) for a selection. Loading a whole archive can take a long time. For research queries, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
 
+### Manage cache
+
+Open **Menu → Data Library…** and select a folder. To narrow the work, select recordings in the lower list with Ctrl or Shift. Choose **Manage cache…** and check **Scope**. **Whole library** includes recordings opened directly or registered through Research. A folder covers its immediate files only.
+
+Review the paths, last verified revisions, contract IDs, prepared series and estimated reclaimable space. Identical verified copies share one set of files. The listed UTC trade dates can include an earlier day when a correction arrived after midnight. An event clock locates publications. M1 supplies the longer candle widths, and trades supply 15-second candles. **Back to folders** or Escape leaves the preview without making changes.
+
+| Action | What to expect |
+| --- | --- |
+| **Check integrity** | Read and hash each selected original, checking the recording through its final event. Check every block of current prepared series, including shared files identified on this first check. Restore unreadable recordings or check access. If the file changed, restore it or rescan and explicitly open the replacement. A stale preview cannot accept a replacement. |
+| **Clear cache** | Remove eligible prepared files. Original recordings, folder registrations, pins, workspaces and research references stay in place. A cleared current-format series remains listed for a later rebuild. |
+| **Rebuild** | Prepare eligible series again from verified copies of the same revision. Leave room for temporary files. A recording that has never been prepared needs a first chart load. |
+
+An unverified copy can show zero series until the first check identifies its shared data. **Preview again** shows those files and any protection. **Legacy format** entries count toward space and support clearing only. Check verifies any associated originals. Open a chart to prepare current data.
+
+**Whole library** also lists older series under **No recording path** when the catalog has lost their link to an original. You can clear eligible files here. A folder or recording selection leaves them alone. To rebuild current-format series, register and verify an exact copy of the recording first.
+
+**Damaged catalog identity or checksum** means the catalog and cache filename disagree or an entry has malformed fields. The file stays protected. You can still manage the other series. Close clients using this cache and preserve the existing store, including its pins. Restore a matching catalog backup if available, then run **Check integrity**. Otherwise, register the originals in a fresh cache. A new cache starts without the old pins.
+
+**Cannot establish cache ownership** identifies a file that TauTick cannot safely replace. Keep all original recordings in place. If you can confirm the file at the reported cache path is derived cache data, move only that file outside the cache. Choose **Preview again**, then **Rebuild**. If unsure, leave the file alone and register the originals in a fresh cache.
+
+If an older library recorded a failed import, run **Check integrity** on the unreadable replacement. A rejected saved chart leaves the replacement unverified. If any contract in a replacement recording fails to decode, restore the exact original, choose **Rescan**, then **Manage cache… → Rebuild**. You can rebuild its prepared series without opening a chart first. An older library can show a prior verified revision with an unknown verification time. If it lists multiple prior revisions without a known order, open the intended recording to confirm it, then preview again.
+
+If a rebuild stops before saving its result, choose **Preview again**. For an **Interrupted rebuild**, choose **Rebuild** to retry, even if you previously cleared that series. If the series had a usable file before the interruption, the next read or writer can restore it automatically. If recovery is blocked, close active readers and check the reported file or access problem.
+
+Clear and rebuild skip pinned files, active readers and data still shared outside the selection. Close the chart or include all verified copies if appropriate. **Cancel** or Escape stops work between safe steps. Completed changes remain. Check the per-file results, correct the reported problem and choose **Preview again** to retry. **Rescan** only updates discovery. [Storage and protection](local-history.md#cache-maintenance) · [Validation](workspace-validation.md#cache-maintenance)
+
 ## Browse several daily recordings
 
 Use **Ctrl+O** and select daily `.dbn.zst` files together with Ctrl or Shift.

@@ -1,3 +1,9 @@
+# Cache maintenance
+
+2026-12-27, TAU-57 working changes on `e6a9c69`, Debug gallery with Avalonia 12.1.5, scale 1. Windows build 26300 used SDK 10.0.302, UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114, a private Xvfb display, D-Bus, Openbox and XDG profile with AT-SPI and XTEST. Both runs started the [library scene](README.md#data-library-scene) at 560 DIP. Inspected captures showed the action row, 32 KiB eligible and 84 KiB pinned. Cancel during simulated rebuild retained the prior data. Ctrl+R reset the scene. The wide preview at 1040 DIP retained the rows. A simulated clear reduced the next estimate to zero.
+
+On both platforms a temporary AXAML label change to **Review cache…** appeared in the running process. An invalid button property reported a reload error. Correcting it to **Inspect cache…** and restoring **Manage cache…** updated the accessible name. The restored action opened the preview again. WSL did not detect the change on the Windows mount, so the Linux reload check used a disposable copy of the gallery and its dependencies on the Linux filesystem. [Production checks](../../docs/workspace-validation.md#cache-maintenance)
+
 # Recording calendar
 
 On 2026-12-27 the TAU-55 working changes on `1a499d7` ran in disposable Debug gallery copies with Avalonia 12.1.5 at scale 1. Windows 11 Pro 10.0.26300 used SDK 10.0.302, PID-scoped UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114, a private Xvfb display, D-Bus, Openbox and XDG directories with PID-scoped AT-SPI and XTEST.

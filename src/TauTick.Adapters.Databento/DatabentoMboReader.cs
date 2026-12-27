@@ -13,16 +13,11 @@ public sealed class DatabentoMboReader : IOrderBookSource
 {
     private readonly DecompressionStream input;
     private readonly CancellationToken cancellation;
-    private readonly byte[] buffer;
-    private readonly int recordSize;
+    private readonly RecordBuffer records;
     private const ulong NanosecondsPerDay = 86_400_000_000_000;
-    private readonly ulong utcDay;
-    private readonly bool tsOut;
     private readonly Dictionary<byte, (ReplayPosition First, ReplayPosition Maximum, ReplayPosition? Untimed)> initialChannelGaps = [];
     private Queue<OrderBookUpdate>? initialUpdates;
     private byte? selectedChannel;
-    private int offset;
-    private int length;
     private ulong coverageThrough;
     private ulong eventTime;
     private bool coverageGapPending;
@@ -37,7 +32,7 @@ public sealed class DatabentoMboReader : IOrderBookSource
     internal bool AllRecordsIndexed { get; private set; } = true;
     public uint InstrumentId { get; }
     public DateTimeOffset DayStartUtc { get; }
-    public long RecordsRead { get; private set; }
+    public long RecordsRead => records.Count;
 
     public DatabentoMboReader(Stream compressed, string? symbol = null, int bufferRecords = 1024,
         CancellationToken cancellation = default, uint? instrumentId = null)
@@ -56,12 +51,9 @@ public sealed class DatabentoMboReader : IOrderBookSource
                 throw new InvalidDataException("Expected one mapped contract for the UTC day. Select it with --symbol.");
             (Symbol, InstrumentId) = selected[0];
             HasSingleContract = contracts.Length == 1;
-            utcDay = metadata.Start / NanosecondsPerDay;
-            DayStartUtc = DateTimeOffset.UnixEpoch.AddDays(utcDay);
+            DayStartUtc = DateTimeOffset.UnixEpoch.AddDays(metadata.Start / NanosecondsPerDay);
             coverageThrough = metadata.Start;
-            tsOut = metadata.TsOut;
-            recordSize = MboMsg.WireSize + (tsOut ? sizeof(ulong) : 0);
-            buffer = new byte[recordSize * bufferRecords];
+            records = new(metadata, bufferRecords);
         }
         catch
         {
@@ -107,34 +99,17 @@ public sealed class DatabentoMboReader : IOrderBookSource
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (offset == length)
+            if (!records.TryRead(input, out var mbo))
             {
-                length = input.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-                offset = 0;
-                if (length == 0)
-                {
-                    update = default;
-                    return false;
-                }
+                update = default;
+                return false;
             }
-            if (length - offset < recordSize)
-                throw new InvalidDataException($"Truncated MBO record {RecordsRead + 1}. Depth at EOF is unavailable.");
-
-            var record = new RecordRef(buffer.AsSpan(offset, recordSize), tsOut);
-            if (!record.TryGet(out MboMsg mbo) || record.SizeInBytes != recordSize)
-                throw new InvalidDataException($"Expected a full MBO record at {RecordsRead + 1}.");
-            offset += recordSize;
-            RecordsRead++;
-            if (mbo.Header.PublisherId != (ushort)Publisher.GlbxMdp3Glbx)
-                throw new InvalidDataException($"Unexpected publisher at record {RecordsRead}.");
             // The DBN MBO file index is receive time, including for other instruments.
             // An exchange event can belong to an earlier UTC date and still arrive in this file.
             if (mbo.IndexTs == DbnConstants.UndefTimestamp || mbo.Flags.HasFlag(FlagSet.BadTsRecv))
                 AllRecordsIndexed = false;
             if (mbo.IndexTs != DbnConstants.UndefTimestamp)
             {
-                if (mbo.IndexTs / NanosecondsPerDay != utcDay)
-                    throw new InvalidDataException($"Select an MBO file covering a single UTC day. Record {RecordsRead} has a receive time outside that day.");
                 FirstFileIndexNanoseconds = Math.Min(FirstFileIndexNanoseconds ?? mbo.IndexTs, mbo.IndexTs);
                 LastFileIndexNanoseconds = Math.Max(LastFileIndexNanoseconds ?? 0, mbo.IndexTs);
             }
@@ -241,6 +216,74 @@ public sealed class DatabentoMboReader : IOrderBookSource
         using var input = new DecompressionStream(compressed, leaveOpen: true);
         var metadata = MetadataDecoder.Decode(input);
         return (Contracts(metadata), metadata.Start, metadata.End);
+    }
+
+    // Validate every mapped instrument in a single pass, without preparing
+    // chart data or reopening a multi-contract recording for each symbol.
+    internal static (RecordedContract[] Contracts, ulong Start, ulong? End) ValidateRecording(
+        Stream compressed, CancellationToken token, bool onlyIfMultiple = false)
+    {
+        using var input = new DecompressionStream(compressed, checkEndOfStream: true, leaveOpen: true);
+        var metadata = MetadataDecoder.Decode(input);
+        var contracts = Contracts(metadata);
+        if (onlyIfMultiple && contracts.Length == 1) return (contracts, metadata.Start, metadata.End);
+        var mapped = contracts.Select(c => c.Id).ToHashSet();
+        var unfinished = new HashSet<uint>();
+        var records = new RecordBuffer(metadata, 1024);
+        while (records.TryRead(input, out var mbo))
+        {
+            token.ThrowIfCancellationRequested();
+            uint id = mbo.Header.InstrumentId;
+            if (!mapped.Contains(id)) continue;
+            if (Normalize(mbo, records.Count).EndsEvent) unfinished.Remove(id);
+            else unfinished.Add(id);
+        }
+        if (unfinished.Count != 0) throw new InvalidDataException("Recording ends inside an unfinished event.");
+        return (contracts, metadata.Start, metadata.End);
+    }
+
+    private sealed class RecordBuffer
+    {
+        private readonly byte[] buffer;
+        private readonly int recordSize;
+        private readonly ulong utcDay;
+        private readonly bool tsOut;
+        private int offset, length;
+        public long Count { get; private set; }
+
+        public RecordBuffer(Metadata metadata, int capacity)
+        {
+            utcDay = metadata.Start / NanosecondsPerDay;
+            tsOut = metadata.TsOut;
+            recordSize = MboMsg.WireSize + (tsOut ? sizeof(ulong) : 0);
+            buffer = new byte[recordSize * capacity];
+        }
+
+        public bool TryRead(DecompressionStream input, out MboMsg mbo)
+        {
+            if (offset == length)
+            {
+                length = input.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+                offset = 0;
+                if (length == 0)
+                {
+                    mbo = default;
+                    return false;
+                }
+            }
+            if (length - offset < recordSize)
+                throw new InvalidDataException($"Truncated MBO record {Count + 1}. Depth at EOF is unavailable.");
+            var record = new RecordRef(buffer.AsSpan(offset, recordSize), tsOut);
+            if (!record.TryGet(out mbo) || record.SizeInBytes != recordSize)
+                throw new InvalidDataException($"Expected a full MBO record at {Count + 1}.");
+            offset += recordSize;
+            Count++;
+            if (mbo.Header.PublisherId != (ushort)Publisher.GlbxMdp3Glbx)
+                throw new InvalidDataException($"Unexpected publisher at record {Count}.");
+            if (mbo.IndexTs != DbnConstants.UndefTimestamp && mbo.IndexTs / NanosecondsPerDay != utcDay)
+                throw new InvalidDataException($"Select an MBO file covering a single UTC day. Record {Count} has a receive time outside that day.");
+            return true;
+        }
     }
 
     private static RecordedContract[] Contracts(Metadata metadata)

@@ -8,6 +8,8 @@ Open **Menu → Research & replay…** for the [historical research workspace](r
 
 **Menu → Data Library…** opens the [manual folder inventory](workspace.md#manage-recording-folders) alongside those panes. Add and rescan several daily GLBX.MDP3 MBO folders. The catalog shares registrations with Research and direct opens. A scan reads file metadata and new or changed headers. [Windows and Linux checks](workspace-validation.md#data-library)
 
+**[Manage cache](workspace.md#manage-cache)** previews the whole library, a folder or selected recordings. Check original recordings and current-format cache files, clear eligible files or rebuild prepared series. Legacy files support clearing only. The [shared history adapter](local-history.md#cache-maintenance) protects pins, active readers and revisions shared outside the selection. [Native checks and limits](workspace-validation.md#cache-maintenance)
+
 Choose **Data Library…** on a regular chart to [select a dated contract and UTC recording days](workspace.md#open-a-chart-by-date). Choose one path or an omission for each conflicting date. Calendar and direct file selections share the regular candle loader. This picker supports daily MBO only. [Windows and Linux checks and picker timings](workspace-validation.md#recording-calendar)
 
 The following table covers the regular layout-managed panes.

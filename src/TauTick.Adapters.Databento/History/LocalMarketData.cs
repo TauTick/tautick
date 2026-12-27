@@ -151,6 +151,7 @@ public sealed partial class LocalMarketData : IHistoryReader
         CancellationToken cancellation, HistoryLease? pin = null)
     {
         var catalog = plan.Catalog;
+        catalog.RecoverBeforeRead(cancellation);
         // A candidate excluded by its saved mapping has no contributing segment.
         // Keep its warning on the request, separate from the selected files.
         void Unavailable(string path)

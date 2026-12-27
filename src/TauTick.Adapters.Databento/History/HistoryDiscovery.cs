@@ -77,7 +77,10 @@ internal sealed partial class HistoryCatalog
             // A rename can change ctime at any point, including during rewind.
             using var digest = detachedRevision == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var input = new ObservedStream(file, _ => cancellation.ThrowIfCancellationRequested(), digest);
-            var header = LocalMarketData.ReadHeader(path, input);
+            // A selected series proves only its own contract. Before accepting
+            // a shared digest, check every mapping, even on a prepared hit.
+            var (contracts, start, end) = DatabentoMboReader.ValidateRecording(input, cancellation, onlyIfMultiple: true);
+            var header = new RecordingHeader(path, contracts, start, end);
             var current = FileSnapshot.Read(file.SafeFileHandle);
             var live = FileSnapshot.Read(path);
             if (live == opened && current == opened)

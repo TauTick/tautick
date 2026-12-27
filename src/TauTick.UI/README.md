@@ -83,6 +83,8 @@ Call `HistoryPicker.BeginRefresh` and `FocusFilter` before awaiting catalog retr
 
 `WindowHeader` raises `LibraryRequested` for **Menu → Data Library…**. `DataLibraryPanel` raises `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
 
+The inventory supports multiple recording selections. **Manage cache…** (`ManageCache`) opens an inline preview. `PreviewRequested` carries a `CacheScope` with the selected folder and file names when applicable. The host supplies formatted `CacheLine` rows, totals and availability through `ShowCache`. Use `ShowCacheProgress` during work. The panel raises separate `CheckRequested`, `ClearRequested` and `RebuildRequested` events. Cancel uses the existing cancellation event. `CacheClosed` returns to inventory. No path, revision, protection or storage decisions live in the panel. [Gallery walkthrough](../../samples/TauTick.UI.Gallery/README.md#data-library-scene)
+
 ## Resources, fonts and component authoring
 
 Load framework `FluentTheme`, `DockFluentTheme`, then `new TauTick.UI.Theme()`. Both gallery and desktop use that order and `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.

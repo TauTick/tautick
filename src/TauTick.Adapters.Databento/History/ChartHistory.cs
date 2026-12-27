@@ -21,7 +21,7 @@ public sealed partial class LocalMarketData
     /// explicit online originals are eligible, including when restoring a layout.</summary>
     public ChartHistory ReadChartHistory(RecordedContract contract, IReadOnlyList<ChartRecording> files,
         CancellationToken cancellation, Action<int>? processed = null, bool includeDayLocalPrices = false, int? savedYear = null,
-        int? calendarYear = null)
+        int? calendarYear = null, Action<IDisposable>? retain = null)
     {
         if (files.Count == 0) throw new ArgumentException("Select daily recordings.", nameof(files));
         var selected = files.OrderBy(f => f.Header.DeclaredStart).ToArray();
@@ -120,6 +120,23 @@ public sealed partial class LocalMarketData
                 cancellation.ThrowIfCancellationRequested();
                 rows.AddRange(HistoryProjection.Bars(segments, coverage, start, end, timeframe.Width()));
             }
+        }
+        // Transfer just the disk reservations to the document, never decoded
+        // blocks, the selection plan, or its database connection.
+        if (retain != null)
+        {
+            var lease = new HistoryLease();
+            try
+            {
+                foreach (var load in loads)
+                {
+                    var key = new FileKey(load.Origin.Revision, contract.Symbol, contract.Id, "m1");
+                    plan.Catalog.Protect(key, lease);
+                    plan.Catalog.Protect(key with { Series = "clock" }, lease);
+                }
+                retain(lease);
+            }
+            catch { lease.Dispose(); throw; }
         }
         return new(identity, loads.Select(l => new VerifiedChartRecording(l.Origin, l.OriginalLength)).ToArray(),
             loads[^1].Facts.LastIndex, timeline, views.ToDictionary(v => v.Key,

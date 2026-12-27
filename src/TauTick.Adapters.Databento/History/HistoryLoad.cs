@@ -30,6 +30,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private string selectionReason = "";
     private string path = "";
     private Verification verified = null!;
+    private bool pendingVerification;
     private Recording[]? verifiedCopies;
     private FileKey clockKey = null!;
     private FileKey dataKey = null!;
@@ -172,7 +173,11 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
                 Complete = clock.Position.Record == file.LastRecord;
                 return clock;
             });
-            if (retry) return false;
+            if (retry)
+            {
+                AcceptPreparedInput();
+                return false;
+            }
         }
         Coverage = window.VisibleCoverage(Facts, Clock);
         needsData = window.NeedsSeries(Header, Facts, dataKey.Series, Clock.Position.Record);
@@ -182,7 +187,18 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             if (minuteOverview?.FinalClock == null && catalog.FindForRead(dataKey) == null)
                 Prepare(clock: false, data: true);
         }
+        AcceptPreparedInput();
         return true;
+    }
+
+    // Hashing establishes the key used to find or prepare this recording.
+    // Only a completed decode or an existing preparation proves the payload.
+    // Publish with the original observation so later checks always win.
+    private void AcceptPreparedInput()
+    {
+        if (!pendingVerification) return;
+        catalog.Register(Header, verified);
+        pendingVerification = false;
     }
 
     // Keep only the accepted input, never a disposed chart plan or its cancellation token.
@@ -197,6 +213,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         {
             token.ThrowIfCancellationRequested();
             using var catalog = new HistoryCatalog(root);
+            catalog.RecoverBeforeRead(token);
             using var lease = new HistoryLease();
             var load = new HistoryLoad(root, request, catalog, progress, token)
             {
@@ -370,6 +387,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private RecordingHeader Resolve(Recording recording)
     {
         var old = recording.Verification;
+        Verification? registered;
         Verification current;
         RecordingHeader header;
         try
@@ -377,7 +395,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             var live = FileSnapshot.Read(path);
             // A research reader keeps its binding across requests. Its saved
             // stamp cannot override a newer digest or an invalidated stamp.
-            var registered = (researchInput == null && !RequireOriginal) || request.CheckIntegrity
+            registered = (researchInput == null && !RequireOriginal) || request.CheckIntegrity
                 ? old : catalog.RegisteredVerification(path);
             if (!request.CheckIntegrity && registered?.Matches(live) == true && registered.Revision == old?.Revision)
             {
@@ -437,11 +455,26 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             return recording.Header;
         }
         // Moving a registration to a different day requires an explicit rescan.
-        // On the same day a fresh verification supersedes the old mapping even
-        // if the symbol or research revision that prompted it has disappeared.
         if (header.DeclaredStart / HistoryProjection.Day != recording.Header.DeclaredStart / HistoryProjection.Day)
             throw new InvalidDataException($"Recording {path} changed UTC day. Register again.");
-        catalog.Register(header, current);
+        // A changed mapping still needs to be discoverable when the requested
+        // symbol disappears. Older writers could save a digest before failing
+        // to decode it. An invalidated digest needs the same proof as a new one.
+        pendingVerification = registered?.Stamp == null || current.Revision != registered.Revision;
+        if (pendingVerification && header.UniqueInstrument(request.Symbol) == null)
+        {
+            // No preparation will run for a removed symbol. ReadHashedHeader
+            // has already validated the payload for multiple mappings.
+            if (header.Contracts.Length == 1)
+            {
+                using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                var (_, revision) = LocalMarketData.ReadRecording(path, file, n => Observe("verify", n), cancellation);
+                if (revision != current.Revision || !current.Snapshot()!.Value.Matches(file, path))
+                    throw new InvalidDataException($"Recording changed during verification: {path}");
+            }
+            pendingVerification = false;
+        }
+        if (!pendingVerification) catalog.Register(header, current);
         if (researchInput is { } expected && current.Revision != expected.Revision)
             throw new InvalidDataException($"Required recording changed. Found {current.Revision}.");
         if (old != null && old.Revision != current.Revision)
@@ -532,7 +565,19 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         throw new IOException($"Original recording required for {dataKey.Series}: {path}", failure);
     }
 
-    private Preparation Build(bool clock, Func<BuildDemand[]> demands)
+    // The maintenance caller already holds the writer. Use the same hash,
+    // staging and validation path as repair, without quarantining good data
+    // or making room by evicting an unrelated recording.
+    public void Rebuild(Recording input, CacheItem item)
+    {
+        path = input.Header.Path;
+        dataKey = item.Key;
+        clockKey = dataKey with { Series = "clock" };
+        var demand = new BuildDemand([input], null, null, cancellation);
+        Build(dataKey.Series == "clock", () => [demand], new(item, input));
+    }
+
+    private Preparation Build(bool clock, Func<BuildDemand[]> demands, CacheReplacement? replacement = null)
     {
         Report("prepare", 0);
         var rejected = new HashSet<string>(StringComparer.Ordinal);
@@ -541,20 +586,20 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
             cancellation.ThrowIfCancellationRequested();
             long observation = catalog.BeginObservation();
             using var source = OpenInput(demands(), rejected);
-            if (BuildFrom(source, observation, clock, demands, rejected) is { } records)
+            if (BuildFrom(source, observation, clock, demands, rejected, replacement) is { } records)
                 return new(bytes, rejected, records);
         }
     }
 
     private long? BuildFrom(FileStream source, long observation, bool clock, Func<BuildDemand[]> demands,
-        HashSet<string> rejected)
+        HashSet<string> rejected, CacheReplacement? replacement)
     {
         // The clock is common to every reader. Stage a compatible derivative
         // in the same pass, but give clock blocks priority over speculative data.
         var derivative = clock ? demands().Select(d => d.Series).OfType<FileKey>()
             .FirstOrDefault(k => catalog.Find(k) == null) : null;
         if (derivative != null) dataKey = derivative;
-        var reserve = catalog.Allocator(catalog.Cache.Options, cancellation);
+        var reserve = catalog.Allocator(catalog.Cache.Options, cancellation, evict: replacement == null);
         long speculative = 0;
         HistoryWriter? stagedSeries = null;
 
@@ -656,7 +701,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
         foreach (var (writer, _) in files) writer.Seal();
         Report("publish", records);
         DropUnusedSeries();
-        catalog.Publish(root, files, facts, Needed, cancellation);
+        catalog.Publish(root, path, files, facts, Needed, cancellation, replacement);
         return records;
     }
 

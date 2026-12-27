@@ -165,12 +165,25 @@ internal sealed partial class HistoryCatalog
     // The small coordination files are permanent, avoiding unlink/recreate races.
     public void Protect(FileKey key, HistoryLease lease)
     {
-        var handle = File.OpenHandle(Path.Combine(directory, key.Name + ".use"), FileMode.OpenOrCreate,
-            FileAccess.ReadWrite, FileShare.ReadWrite);
-        lease.OnRelease(handle.Dispose);
+        // A maintenance probe or final rename holds the exclusive handle only
+        // briefly. A simultaneous new reader can retry before resolving the entry.
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var handle = File.OpenHandle(Path.Combine(directory, key.Name + ".use"), FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite, FileShare.ReadWrite);
+                lease.OnRelease(handle.Dispose);
+                return;
+            }
+            catch (IOException ex) when (ex.HResult is 11 or 32 or unchecked((int)0x80070020) && attempt < 10)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 
-    public IDisposable Writer(CancellationToken token)
+    public IDisposable Writer(CancellationToken token, bool recover = true, CacheItem? retry = null)
     {
         var path = Path.Combine(directory, "history.writer");
         for (int attempt = 0; ; attempt++)
@@ -185,13 +198,20 @@ internal sealed partial class HistoryCatalog
             }
             try
             {
+                RestoreReplacements();
+                if (!recover) return writer;
                 // Discovery can precede deletion by a directory scan. Recheck
                 // both registration and the current bytes at the mutation.
                 var unfinished = Inventory(unpublishedOnly: true);
                 using (var transaction = connection.BeginTransaction())
                 {
+                    // A retry can meet a reader or a different occupant after
+                    // preview. Recheck before removing the uncommitted output.
+                    using var lease = retry is { Cleared: true, Interrupted: true } && File.Exists(Path.Combine(directory, retry.Name))
+                        ? LockForChange(retry, transaction, recovering: true) : null;
                     foreach (var item in unfinished)
-                        if (Owns(item.File, item.Evidence, transaction)) item.File.Delete();
+                        if (item.Evidence != null && IdentityIntact(item.File.Name, transaction) &&
+                            Owns(item.File, item.Evidence, transaction)) item.File.Delete();
                     ClearPublication(transaction);
                     transaction.Commit();
                 }
@@ -222,22 +242,40 @@ internal sealed partial class HistoryCatalog
     }
 
     public HistoryWriter Stage(FileKey key, Func<int, bool> reserve) =>
-        new(directory, key, reserve, path => IsOriginal(path));
+        new(directory, key, reserve, path => IsOriginal(path), id =>
+        {
+            // An unaccepted input has no registration proving its digest yet.
+            // Journal just this temporary name and the expected binary identity.
+            using var command = connection.CreateCommand();
+            command.CommandText = "INSERT INTO staging VALUES ($id,$name)";
+            command.Parameters.AddWithValue("$id", id.ToString("D"));
+            command.Parameters.AddWithValue("$name", key.Name);
+            command.ExecuteNonQuery();
+        });
 
     private bool Owns(FileInfo file, HistoryFileEvidence evidence, SqliteTransaction? transaction = null) =>
         !IsOriginal(file.FullName, transaction) && evidence.Matches(file);
 
-    private List<(Guid Id, FileInfo File, HistoryFileEvidence? Evidence)> Retired()
+    private List<(Guid Id, FileInfo File, HistoryFileEvidence? Evidence)> Retired(bool reclaim = false)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id,name,digest FROM retired LEFT JOIN retired_evidence USING(id)";
+        command.CommandText = "SELECT id,name,digest FROM retired LEFT JOIN retired_evidence USING(id)" +
+            (reclaim ? " WHERE id NOT IN (SELECT id FROM replacing)" : "");
         using var rows = command.ExecuteReader();
         var result = new List<(Guid, FileInfo, HistoryFileEvidence?)>();
         while (rows.Read())
         {
             var id = Guid.ParseExact(rows.GetString(0), "D");
             var file = new FileInfo(RetiredPath(id));
-            result.Add((id, file, rows.IsDBNull(1) ? null : new(rows.GetString(1)[..64], (byte[])rows[2])));
+            if (rows.IsDBNull(1))
+            {
+                // Pre-journal rows carry no evidence and only need catalog cleanup.
+                if (reclaim) result.Add((id, file, null));
+            }
+            else if (rows[1] is string name && FileKey.IsName(name) && rows[2] is byte[] { Length: 32 } digest)
+                result.Add((id, file, new(name[..64], digest)));
+            else if (!reclaim && file.Exists && file.LinkTarget == null && !IsOriginal(file.FullName))
+                result.Add((id, file, null));
         }
         return result;
     }
@@ -247,7 +285,7 @@ internal sealed partial class HistoryCatalog
     // Only the writer uses these names, so no new reader can open the backup.
     private void ReclaimRetired()
     {
-        foreach (var (id, file, evidence) in Retired())
+        foreach (var (id, file, evidence) in Retired(reclaim: true))
         {
             using var transaction = connection.BeginTransaction();
             try
@@ -269,26 +307,37 @@ internal sealed partial class HistoryCatalog
         }
     }
 
-    private sealed record Stored(FileInfo File, HistoryFileEvidence Evidence, bool Pinned, bool Retired = false);
+    // Unknown ownership still reserves disk space, but supplies no evidence
+    // for recovery or eviction.
+    private sealed record Stored(FileInfo File, HistoryFileEvidence? Evidence, bool Pinned, bool Retired = false);
     private List<Stored> Inventory(bool unpublishedOnly = false)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT name,revision,symbol,instrument,series,0,1,NULL FROM publishing
+        command.CommandText = $"""
+            SELECT name,revision,symbol,instrument,series,0,1,NULL,1 FROM publishing
             WHERE NOT EXISTS(SELECT 1 FROM entries WHERE entries.name=publishing.name)
             UNION ALL
-            SELECT name,revision,symbol,instrument,series,EXISTS(SELECT 1 FROM pin_files WHERE file=name),0,digest
+            SELECT name,revision,symbol,instrument,series,EXISTS(SELECT 1 FROM pin_files WHERE file=name),0,digest,{ValidEntryFields}
             FROM entries
             """;
         using var rows = command.ExecuteReader();
         var files = new List<Stored>();
         var catalogued = new HashSet<string>(StringComparer.Ordinal);
+        var disputed = new Dictionary<string, bool>(StringComparer.Ordinal);
         while (rows.Read())
         {
-            string name = rows.GetString(0);
-            var key = new FileKey(rows.GetString(1), rows.GetString(2), (uint)rows.GetInt64(3), rows.GetString(4));
-            if (key.Series is not ("clock" or "m1" or "trades") || name != key.Name && name != key.LegacyName)
-                throw new InvalidDataException("Invalid history file identity.");
+            if (!ReadKey(rows, out var name, out var key) || !rows.GetBoolean(8))
+            {
+                // Either the key or the name might be wrong. Neither side
+                // may make a file look like an abandoned pre-journal rename.
+                if (FileKey.IsName(name)) disputed[name] = rows.GetBoolean(5);
+                if (key.Series is "clock" or "m1" or "trades")
+                {
+                    disputed.TryAdd(key.Name, false);
+                    disputed.TryAdd(key.LegacyName, false);
+                }
+                continue;
+            }
             catalogued.Add(name);
             bool pending = rows.GetBoolean(6);
             if (unpublishedOnly && !pending) continue;
@@ -303,18 +352,24 @@ internal sealed partial class HistoryCatalog
             files.Add(new(file, evidence, rows.GetBoolean(5)));
         }
         rows.Close();
-        files.AddRange(InterruptedFiles(catalogued));
+        files.AddRange(InterruptedFiles(catalogued, disputed));
         if (!unpublishedOnly)
             foreach (var (_, file, evidence) in Retired())
-                if (evidence != null && Owns(file, evidence)) files.Add(new(file, evidence, Pinned: false, Retired: true));
+                if (evidence == null || Owns(file, evidence)) files.Add(new(file, evidence, Pinned: false, Retired: true));
         return files;
     }
 
     // Older writers renamed files before committing the catalog. Recover only
     // files whose identity header matches a verified recording and contract.
     // A filename alone never establishes ownership of a user's file.
-    private IEnumerable<Stored> InterruptedFiles(HashSet<string> catalogued)
+    private IEnumerable<Stored> InterruptedFiles(HashSet<string> catalogued, Dictionary<string, bool> disputed)
     {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id,name FROM staging";
+        var staging = new Dictionary<string, string>();
+        using (var rows = command.ExecuteReader())
+            while (rows.Read())
+                if (FileKey.IsName(rows.GetString(1))) staging.Add($"history-{rows.GetString(0)}.tmp", rows.GetString(1));
         HashSet<string>? names = null;
         foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
         {
@@ -328,8 +383,12 @@ internal sealed partial class HistoryCatalog
             if (!staged && (name.IndexOf('.') != 64 || name[64..] is not (".clock.bin" or ".m1.bin" or ".trades.bin")))
                 continue;
             if (IsOriginal(file.FullName)) continue;
-            names ??= DerivedNames(catalogued);
-            if (!staged && !names.Contains(name)) continue;
+            if (disputed.TryGetValue(name, out bool pinned))
+            {
+                if (file.LinkTarget == null) yield return new(file, null, pinned);
+                continue;
+            }
+            if (!staged && !(names ??= DerivedNames(catalogued)).Contains(name)) continue;
             string? identity;
             try
             {
@@ -338,7 +397,8 @@ internal sealed partial class HistoryCatalog
             // A live writer already reserves its own staging bytes.
             catch (IOException ex) when (staged && ex.HResult is 11 or 32 or unchecked((int)0x80070020)) { continue; }
             if (identity == null) continue;
-            if (staged ? names.Any(n => n.StartsWith(identity, StringComparison.Ordinal))
+            if (staged ? staging.GetValueOrDefault(name)?.StartsWith(identity, StringComparison.Ordinal) == true
+                    || (names ??= DerivedNames(catalogued)).Any(n => n.StartsWith(identity, StringComparison.Ordinal))
                 : name.StartsWith(identity, StringComparison.Ordinal))
                 yield return new(file, new(identity), Pinned: false);
         }
@@ -380,14 +440,14 @@ internal sealed partial class HistoryCatalog
     public static IOException InsufficientSpace() =>
         new("Insufficient history cache space. Check the disk budget, free-space reserve, pins and active readers.");
 
-    public Func<long, bool> Allocator(HistoryCacheOptions options, CancellationToken token)
+    public Func<long, bool> Allocator(HistoryCacheOptions options, CancellationToken token, bool evict = true)
     {
         var files = Inventory();
         long remaining = options.DiskBytes - files.Sum(f => f.File.Length);
         var drive = new DriveInfo(directory);
         long Free() => drive.AvailableFreeSpace - options.FreeSpaceReserveBytes;
         long available = Free();
-        var candidates = new Queue<Stored>(files.Where(f => !f.Pinned && !f.Retired).OrderBy(f => f.File.LastAccessTimeUtc)
+        var candidates = new Queue<Stored>(files.Where(f => f.Evidence != null && !f.Pinned && !f.Retired).OrderBy(f => f.File.LastAccessTimeUtc)
             .ThenBy(f => f.File.Name, StringComparer.Ordinal));
         return bytes =>
         {
@@ -398,7 +458,7 @@ internal sealed partial class HistoryCatalog
             while (bytes >= 0 && (remaining < bytes || available < bytes))
             {
                 token.ThrowIfCancellationRequested();
-                if (!candidates.TryDequeue(out var candidate))
+                if (!evict || !candidates.TryDequeue(out var candidate))
                     return false;
                 var file = candidate.File;
                 Microsoft.Win32.SafeHandles.SafeFileHandle exclusive;
@@ -410,10 +470,12 @@ internal sealed partial class HistoryCatalog
                 using (exclusive)
                 {
                     using var transaction = connection.BeginTransaction();
-                    if (candidate.Evidence.IndexDigest == null || !Owns(file, candidate.Evidence, transaction)) continue;
+                    if (candidate.Evidence?.IndexDigest == null || !IdentityIntact(file.Name, transaction) ||
+                        !Owns(file, candidate.Evidence, transaction)) continue;
                     using var command = connection.CreateCommand();
                     command.Transaction = transaction;
-                    command.CommandText = "DELETE FROM entries WHERE name=$name AND NOT EXISTS(SELECT 1 FROM pin_files WHERE file=$name)";
+                    command.CommandText = "DELETE FROM entries WHERE name=$name AND NOT EXISTS(SELECT 1 FROM pin_files WHERE file=$name)" +
+                        $" AND NOT EXISTS({AwaitingRestore})";
                     command.Parameters.AddWithValue("$name", file.Name);
                     if (command.ExecuteNonQuery() != 1) continue;
                     long size = file.Length;

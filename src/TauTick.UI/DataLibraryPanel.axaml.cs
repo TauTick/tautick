@@ -13,6 +13,16 @@ public sealed record FolderItem(string Path, string Result, string Caption, IRea
     public override string ToString() => $"{Path} {Result}";
 }
 
+public sealed record CacheLine(string Heading, string Detail)
+{
+    public override string ToString() => $"{Heading} {Detail}";
+}
+
+public sealed record CacheScope(string Label, string? Folder = null, IReadOnlyList<string>? Files = null)
+{
+    public override string ToString() => Label;
+}
+
 public partial class DataLibraryPanel : UserControl
 {
     private IReadOnlyList<FolderItem> folders = [];
@@ -20,6 +30,9 @@ public partial class DataLibraryPanel : UserControl
     private string status = "";
     public event Action<string?>? AddRequested;
     public event Action? RescanRequested, CancelRequested;
+    public event Action<CacheScope>? PreviewRequested;
+    public event Action? CheckRequested, ClearRequested, RebuildRequested, CacheClosed;
+    public bool Managing => Maintenance.IsVisible;
 
     public DataLibraryPanel() { InitializeComponent(); InitializeComponentState(); }
 
@@ -34,6 +47,14 @@ public partial class DataLibraryPanel : UserControl
         };
         Rescan.Click += (_, _) => RescanRequested?.Invoke();
         Cancel.Click += (_, _) => CancelRequested?.Invoke();
+        Manage.Click += (_, _) => OpenCache();
+        Back.Click += (_, _) => CloseCache();
+        Scope.SelectionChanged += (_, _) => RequestPreview();
+        Refresh.Click += (_, _) => RequestPreview();
+        Stop.Click += (_, _) => CancelRequested?.Invoke();
+        Check.Click += (_, _) => CheckRequested?.Invoke();
+        Clear.Click += (_, _) => ClearRequested?.Invoke();
+        Rebuild.Click += (_, _) => RebuildRequested?.Invoke();
         Folders.SelectionChanged += (_, _) => ShowFiles();
         ShowInventory(folders);
         ShowStatus(status, busy);
@@ -61,13 +82,78 @@ public partial class DataLibraryPanel : UserControl
 
     public void ClearPath() => FolderPath.Text = null;
 
+    private void OpenCache()
+    {
+        List<CacheScope> choices = [];
+        if (Folders.SelectedItem is FolderItem folder)
+        {
+            var files = Files.SelectedItems!.Cast<InventoryItem>().Select(f => f.Name).ToArray();
+            if (files.Length > 0) choices.Add(new($"Selected recordings ({files.Length})", folder.Path, files));
+            choices.Add(new("Selected folder", folder.Path));
+        }
+        choices.Add(new("Whole library"));
+        Scope.ItemsSource = choices;
+        Inventory.IsVisible = false;
+        Maintenance.IsVisible = true;
+        Scope.SelectedIndex = 0;
+        Back.Focus();
+    }
+
+    public void CloseCache()
+    {
+        if (!Managing || Stop.IsVisible) return;
+        Maintenance.IsVisible = false;
+        Inventory.IsVisible = true;
+        Scope.ItemsSource = null;
+        Details.ItemsSource = null;
+        Manage.Focus();
+        CacheClosed?.Invoke();
+    }
+
+    private void RequestPreview()
+    {
+        if (Managing && Scope.SelectedItem is CacheScope choice) PreviewRequested?.Invoke(choice);
+    }
+
+    public void ShowCacheProgress(string message, bool loadingPreview = false)
+    {
+        if (loadingPreview)
+        {
+            Totals.Text = "";
+            Details.ItemsSource = null;
+        }
+        Feedback.Text = message;
+        ToolTip.SetTip(Feedback, message);
+        Scope.IsEnabled = Back.IsEnabled = false;
+        Check.IsVisible = Clear.IsVisible = Rebuild.IsVisible = Refresh.IsVisible = false;
+        Stop.IsVisible = true;
+    }
+
+    public void ShowCache(string totals, IReadOnlyList<CacheLine> lines, string message,
+        bool canCheck = false, bool canClear = false, bool canRebuild = false, bool results = false)
+    {
+        Totals.Text = totals;
+        Details.ItemsSource = lines;
+        if (lines.Count != 0) Details.ScrollIntoView(0);
+        CacheHint.IsVisible = !results;
+        Feedback.Text = message;
+        ToolTip.SetTip(Feedback, message);
+        Scope.IsEnabled = Back.IsEnabled = true;
+        Check.IsVisible = Clear.IsVisible = Rebuild.IsVisible = !results;
+        Check.IsEnabled = canCheck;
+        Clear.IsEnabled = canClear;
+        Rebuild.IsEnabled = canRebuild;
+        Stop.IsVisible = false;
+        Refresh.IsVisible = results;
+    }
+
     public void ShowStatus(string message, bool scanning)
     {
         status = message;
         busy = scanning;
         Status.Text = message;
         ToolTip.SetTip(Status, message);
-        FolderPath.IsEnabled = Add.IsEnabled = !busy;
+        FolderPath.IsEnabled = Add.IsEnabled = Manage.IsEnabled = !busy;
         Rescan.IsEnabled = !busy && folders.Count != 0;
         Cancel.IsEnabled = busy;
     }
