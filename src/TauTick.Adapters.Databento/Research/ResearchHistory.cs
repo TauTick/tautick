@@ -210,7 +210,7 @@ public sealed partial class LocalMarketData
         var problems = new List<string>();
         var bindings = new Dictionary<string, FileSnapshot>(StringComparer.Ordinal);
         using var catalog = new HistoryCatalog(root);
-        foreach (string path in locations.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal))
+        foreach (string path in locations.Select(Path.GetFullPath).Distinct(PathComparer))
         {
             cancellation.ThrowIfCancellationRequested();
             try
@@ -230,10 +230,10 @@ public sealed partial class LocalMarketData
                 if (header.UniqueInstrument(dataset.Symbol) != dataset.InstrumentId)
                     throw new InvalidDataException($"Required revision {revision} does not map the saved instrument.");
                 var verified = Verification.FromHash(opened, revision, observation);
-                catalog.Register(header, verified);
+                header = catalog.Register(header, verified);
                 if (!found.TryGetValue(revision, out var copies)) found.Add(revision, copies = []);
                 copies.Add(new(header, verified, opened));
-                if (bindPaths) bindings.Add(path, opened);
+                if (bindPaths) bindings.Add(header.Path, opened);
                 else progress?.Invoke(new("research-verified", path, stamp.Length));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException

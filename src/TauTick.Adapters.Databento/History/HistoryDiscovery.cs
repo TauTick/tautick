@@ -36,7 +36,7 @@ public sealed partial class LocalMarketData
         cancellation.ThrowIfCancellationRequested();
         long observation = catalog.BeginObservation();
         var (header, stamp, bytes) = catalog.ScanHeader(path, observation);
-        catalog.Register(header, observation, stamp);
+        header = catalog.Register(header, observation, stamp);
         progress?.Invoke(new("register", path, bytes));
         return header;
     }
@@ -55,7 +55,7 @@ internal sealed partial class HistoryCatalog
     {
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT verification,registered_stamp,header FROM recordings WHERE path=$path AND verification IS NOT NULL";
-        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$path", RecordingPath(path));
         using var row = command.ExecuteReader();
         if (!row.Read()) return null;
         var verified = JsonSerializer.Deserialize<Verification>(row.GetString(0));
@@ -103,17 +103,20 @@ internal sealed partial class HistoryCatalog
 
     // Both an explicit rescan and a candidate refresh supersede the metadata
     // shortcut when the original can no longer supply a valid header.
-    public (RecordingHeader Header, FileSnapshot Stamp, long Bytes) ScanHeader(string path, long observation)
+    public (RecordingHeader Header, FileSnapshot Stamp, long Bytes) ScanHeader(string path, long observation,
+        CancellationToken cancellation = default)
     {
         try
         {
             using var file = File.OpenRead(path);
             var stamp = FileSnapshot.Read(file.SafeFileHandle);
-            var header = LocalMarketData.ReadHeader(path, file);
+            using var input = new ObservedStream(file, _ => cancellation.ThrowIfCancellationRequested());
+            var header = LocalMarketData.ReadHeader(path, input);
             if (!stamp.Matches(file, path))
                 throw new IOException($"Recording changed during registration: {path}");
             return (header, stamp, file.Position);
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
         catch
         {
             RequireReverification(path, observation);
@@ -134,7 +137,7 @@ internal sealed partial class HistoryCatalog
     public IReadOnlyList<RecordingInventory> Discover(string? symbol, CancellationToken token)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT header,verification,registered_stamp FROM recordings ORDER BY day,path";
+        command.CommandText = $"SELECT header,verification,registered_stamp FROM {CurrentRecordings} ORDER BY day,path";
         using var rows = command.ExecuteReader();
         var result = new List<RecordingInventory>();
         while (rows.Read())

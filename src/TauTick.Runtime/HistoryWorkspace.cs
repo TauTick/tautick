@@ -67,7 +67,8 @@ public sealed class HistoryWorkspace(LocalMarketData library)
             request.StartUtc.UtcDateTime.Date < request.EndUtc.AddTicks(-1).UtcDateTime.Date)
         {
             var days = library.Discover(request.Symbol, stop)
-                .Where(r => request.SourcePaths == null || request.SourcePaths.Contains(r.Path))
+                .Where(r => request.SourcePaths == null || request.SourcePaths.Contains(r.Path,
+                    OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
                 .GroupBy(r => DateOnly.FromDateTime(Utc(r.DeclaredStart).Date))
                 .Where(g => g.Key >= DateOnly.FromDateTime(request.StartUtc.Date) &&
                     g.Key < DateOnly.FromDateTime(request.EndUtc.AddTicks(-1).Date))

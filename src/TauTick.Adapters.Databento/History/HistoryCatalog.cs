@@ -107,12 +107,58 @@ internal sealed partial class HistoryCatalog : IDisposable
                     coverage TEXT NOT NULL, coverage_hash BLOB NOT NULL, damaged INTEGER NOT NULL DEFAULT 0);
                 """;
             command.ExecuteNonQuery();
+            if (OperatingSystem.IsWindows()) InitializeWindowsPaths();
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    // Keep the original spelling in headers, pins and cursor digests. The extra
+    // index maps Windows lookups to those existing keys, including non-ASCII
+    // names which SQLite's built-in NOCASE collation does not fold.
+    private void InitializeWindowsPaths()
+    {
+        connection.CreateFunction("path_key", (string? path) => path == null ? null : LocalMarketData.PathKey(path),
+            isDeterministic: true);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_schema WHERE name='windows_recording_paths'";
+        if (command.ExecuteScalar() != null) return;
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS windows_recording_paths (key TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE);
+            INSERT OR IGNORE INTO windows_recording_paths
+                SELECT path_key(path),path FROM recordings ORDER BY verification IS NULL,rowid;
+            INSERT OR IGNORE INTO windows_recording_paths
+                SELECT path_key(path),path FROM recording_observations WHERE path<>'';
+            """;
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    // Older catalogs could contain multiple spellings. Offer one candidate
+    // while leaving exact, previously issued cursor selections addressable.
+    private static readonly string CurrentRecordings = OperatingSystem.IsWindows()
+        ? "(SELECT r.* FROM recordings r JOIN windows_recording_paths USING (path))" : "recordings";
+
+    // Claim a new spelling only under the same write lock as the observation.
+    private string RecordingPath(string path, SqliteTransaction? claim = null)
+    {
+        if (!OperatingSystem.IsWindows()) return path;
+        using var command = connection.CreateCommand();
+        command.Transaction = claim;
+        command.Parameters.AddWithValue("$key", LocalMarketData.PathKey(path));
+        if (claim != null)
+        {
+            command.CommandText = "INSERT OR IGNORE INTO windows_recording_paths VALUES ($key,$path)";
+            command.Parameters.AddWithValue("$path", path);
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = "SELECT path FROM windows_recording_paths WHERE key=$key";
+        return command.ExecuteScalar() as string ?? path;
     }
 
     // Reserve an order before opening the input. The empty key is the catalog-wide
@@ -142,7 +188,7 @@ internal sealed partial class HistoryCatalog : IDisposable
     {
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT version FROM recording_observations WHERE path=$path";
-        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$path", RecordingPath(path));
         return (long?)command.ExecuteScalar() ?? 0;
     }
 
@@ -150,7 +196,7 @@ internal sealed partial class HistoryCatalog : IDisposable
     {
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT verification FROM recordings WHERE path=$path";
-        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$path", RecordingPath(path));
         return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<Verification>(json) : null;
     }
 
@@ -192,15 +238,25 @@ internal sealed partial class HistoryCatalog : IDisposable
         return command.ExecuteNonQuery() != 0;
     }
 
-    public void Register(RecordingHeader header, Verification verification) =>
+    public RecordingHeader Register(RecordingHeader header, Verification verification) =>
         Register(header, verification.Observation, verification.Snapshot()!.Value, verification);
 
-    public void Register(RecordingHeader header, long observation, FileSnapshot stamp, Verification? verification = null)
+    public RecordingHeader Register(RecordingHeader header, long observation, FileSnapshot stamp, Verification? verification = null)
+    {
+        using var transaction = connection.BeginTransaction();
+        header = Register(transaction, header, observation, stamp, verification);
+        transaction.Commit();
+        return header;
+    }
+
+    private RecordingHeader Register(SqliteTransaction transaction, RecordingHeader header, long observation, FileSnapshot stamp,
+        Verification? verification = null)
     {
         // Only pair the header with metadata from the file actually inspected.
+        string path = RecordingPath(header.Path, transaction);
+        if (header.Path != path) header = header with { Path = path };
         string json = JsonSerializer.Serialize(header);
-        using var transaction = connection.BeginTransaction();
-        if (!Accept(transaction, header.Path, observation, verification == null ? json : null)) return;
+        if (!Accept(transaction, header.Path, observation, verification == null ? json : null)) return header;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -221,7 +277,7 @@ internal sealed partial class HistoryCatalog : IDisposable
         command.Parameters.AddWithValue("$stamp", JsonSerializer.Serialize(stamp));
         command.Parameters.AddWithValue("$verification", verification == null ? DBNull.Value : JsonSerializer.Serialize(verification));
         command.ExecuteNonQuery();
-        transaction.Commit();
+        return header;
     }
 
     public void RequireReverification(string path, long observation, string? revision = null, string? observedRevision = null)
@@ -229,6 +285,7 @@ internal sealed partial class HistoryCatalog : IDisposable
         // Keep the last verified revision for offline reads. Only a successful hash and
         // header check can restore the metadata shortcut, even across a process restart.
         using var transaction = connection.BeginTransaction();
+        path = RecordingPath(path, transaction);
         if (!Accept(transaction, path, observation)) return;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -253,13 +310,14 @@ internal sealed partial class HistoryCatalog : IDisposable
         ulong to = window.To;
         long first = window.FirstReceiveDay;
         long last = (long)((to - 1) / HistoryProjection.Day);
-        string? selected = request.SourcePath is null ? null : Path.GetFullPath(request.SourcePath);
+        string FullPath(string path) => RecordingPath(Path.GetFullPath(path));
+        string? selected = request.SourcePath is null ? null : FullPath(request.SourcePath);
         var saved = request.AsOf?.Selection?.Origins;
         if (saved != null && (saved.Count == 0 || saved.Any(o => o == null || string.IsNullOrWhiteSpace(o.Path)
             || string.IsNullOrWhiteSpace(o.Revision)) || saved[^1] != request.AsOf!.Origin))
             throw new ArgumentException("Expected a complete ordered cursor selection ending at the cursor recording.");
         var required = saved?.Select(o => o.Path).ToHashSet(StringComparer.Ordinal)
-            ?? request.SourcePaths?.Select(Path.GetFullPath).ToHashSet(StringComparer.Ordinal);
+            ?? request.SourcePaths?.Select(FullPath).ToHashSet(StringComparer.Ordinal);
         if (saved != null && required!.Count != saved.Count)
             throw new ArgumentException("Expected distinct cursor recording paths.");
         // Selection can fail before the per-recording reader gets to verify
@@ -297,8 +355,8 @@ internal sealed partial class HistoryCatalog : IDisposable
             last++; // The final UTC minute can receive prints in the next daily extract.
 
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT header,verification,registered_stamp FROM recordings
+        command.CommandText = $"""
+            SELECT header,verification,registered_stamp FROM {(request.AsOf == null ? CurrentRecordings : "recordings")}
             WHERE day BETWEEN $first AND $last
               AND ($selected IS NULL OR path=$selected)
               AND ($paths IS NULL OR path IN (SELECT value FROM json_each($paths)))

@@ -16,6 +16,7 @@ public partial class WindowHeader : UserControl
 
     public ContentTabBar Tabs { get; } = new() { Name = "ContentTabs" };
     public event Action? ResearchRequested;
+    public event Action? LibraryRequested;
     public event Action? AddChartRequested;
     public event Action? SaveWorkspaceRequested;
     public event Action? LoadWorkspaceRequested;
@@ -52,6 +53,7 @@ public partial class WindowHeader : UserControl
         this.FindControl<MenuItem>("SaveWorkspace")!.Click += (_, _) => SaveWorkspaceRequested?.Invoke();
         this.FindControl<MenuItem>("LoadWorkspace")!.Click += (_, _) => LoadWorkspaceRequested?.Invoke();
         this.FindControl<MenuItem>("Research")!.Click += (_, _) => ResearchRequested?.Invoke();
+        this.FindControl<MenuItem>("Library")!.Click += (_, _) => LibraryRequested?.Invoke();
         this.FindControl<MenuItem>("AddChart")!.Click += (_, _) => AddChartRequested?.Invoke();
         this.FindControl<MenuItem>("ExitApplication")!.Click += (_, _) => ExitRequested?.Invoke();
         this.FindControl<Button>("MinimizeWindow")!.Click += (_, _) => { if (_window is not null) _window.WindowState = WindowState.Minimized; };

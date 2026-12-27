@@ -12,12 +12,19 @@ public sealed partial class LocalMarketData : IHistoryReader
     private readonly string root;
     private readonly HistoryCache cache;
     private readonly Action<HistoryProgress>? progress;
+    private readonly string? folderDatabase;
 
-    public LocalMarketData(string directory, Action<HistoryProgress>? progress = null, HistoryCacheOptions? options = null)
+    internal static StringComparer PathComparer => OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    internal static string PathKey(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+
+    public LocalMarketData(string directory, Action<HistoryProgress>? progress = null, HistoryCacheOptions? options = null,
+        string? folderDatabase = null)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         cache = HistoryCache.For(root);
         this.progress = progress;
+        this.folderDatabase = folderDatabase == null ? null : Path.GetFullPath(folderDatabase);
         if (options != null) ConfigureCache(options);
     }
 
