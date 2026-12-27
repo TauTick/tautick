@@ -52,6 +52,15 @@ public static class FuturesContract
         return false;
     }
 
+    internal static bool CrossesEarlierMaturity(string symbol, Instant first, DateOnly maturity) =>
+        CrossesPossibleMaturity(symbol, first, new LocalDate(maturity.Year, maturity.Month, 1).AtMidnight().InUtc().ToInstant());
+
+    internal static bool AtOrAfterExpectedExpiry(string symbol, DateOnly maturity, Instant time)
+    {
+        TryResolve(symbol, maturity.Year, out _, out bool esOrNq);
+        return time >= MissingExpirationLimit(maturity, esOrNq);
+    }
+
     public static Interval RecordingWindow(ulong start, ulong? end, CachedRecording? recording)
         => RecordingWindow(start, end, recording?.FirstFileIndexNanoseconds, recording?.LastFileIndexNanoseconds,
             recording?.AllRecordsIndexed == true);
@@ -148,14 +157,31 @@ public static class FuturesContract
                 recording.LastSelectedEventNanoseconds, stop);
 
         internal (InstrumentIdentity Instrument, decimal? ApplicableTick) Resolve(
-            Interval window, ulong? firstActivity, ulong? lastActivity, CancellationToken stop)
+            Interval window, ulong? firstActivity, ulong? lastActivity, CancellationToken stop, ulong? calendarStart = null)
         {
             // A definition beside any selected file is evidence for this contract. Apply
             // the same receipt cutoff as a single-file lookup, even on a daily cache hit.
             var definitions = matches.Where(d => d.Received is null || d.Received < window.End).ToArray();
-            if (hasDeclaredYear && product.ContractMonth is { } declared && definitions.Any(d => d.Month is { } month && month != declared
-                && !d.Deleted && d.Overlaps(window.Start, window.End)))
-                throw new InvalidDataException($"Instrument definitions conflict with the declared maturity for {Contract}.");
+            if (hasDeclaredYear && product.ContractMonth is { } declared)
+            {
+                var start = window.Start;
+                if (calendarStart is { } nanos)
+                {
+                    // A header can begin at expiry while a late print belongs to the previous
+                    // contract. Check the supplied year without changing the tick's receive window.
+                    var earliest = DbnTime.ToInstant(nanos);
+                    if (CrossesEarlierMaturity(Contract.Symbol, earliest, declared))
+                        throw new InvalidDataException($"Selected activity or coverage conflicts with the declared maturity for {Contract}.");
+                    // A snapshot alone cannot establish a late exchange event for an
+                    // abbreviated code. Its recording start must fit the supplied lifetime.
+                    if (firstActivity == null && TryResolve(Contract.Symbol, null, out var raw) && raw.ContractMonth == null &&
+                        !WithinLifetime(Contract.Symbol, declared, definitions, earliest, earliest))
+                        throw new InvalidDataException($"Cannot verify the declared maturity for {Contract} without exchange activity.");
+                    start = Instant.Min(start, earliest);
+                }
+                if (definitions.Any(d => d.Month is { } month && month != declared && !d.Deleted && d.Overlaps(start, window.End)))
+                    throw new InvalidDataException($"Instrument definitions conflict with the declared maturity for {Contract}.");
+            }
             var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop);
             if (ticks.Conflicting)
                 throw new InvalidDataException($"Conflicting tick sizes for {Contract}. Check the local instrument definitions.");
@@ -258,8 +284,7 @@ public static class FuturesContract
         var updates = definitions.Where(d => d.Month == month).GroupBy(d => d.Received).OrderBy(g => g.Key).ToArray();
         if (updates.Length == 0)
         {
-            TryResolve(symbol, month.Year, out _, out bool esOrNq);
-            return last < MissingExpirationLimit(month, esOrNq);
+            return !AtOrAfterExpectedExpiry(symbol, month, last);
         }
 
         // The first definition can identify a lifetime even if it arrived too late

@@ -25,6 +25,81 @@ public static class TestAppBuilder
 public sealed class PresentationTests
 {
     [AvaloniaFact]
+    public void CalendarAcceptsFilterInputDuringRefreshWithoutRestoringStaleChoicesOrMovingFocus()
+    {
+        var picker = new HistoryPicker();
+        var window = new Window { Content = picker };
+        window.Show();
+        try
+        {
+            PickerContract Item(string symbol) => new(symbol, symbol, false, new(2023, 10, 30),
+                _ => null, _ => new(symbol, true, []));
+            var contracts = picker.FindControl<ComboBox>("Contract")!;
+            var open = picker.FindControl<Button>("Open")!;
+            var cancel = picker.FindControl<Button>("Cancel")!;
+            picker.ShowContracts([Item("NQZ2023")], ["M15"], "M15");
+            Assert.True(open.IsEnabled);
+            picker.BeginRefresh();
+            picker.FocusFilter();
+            window.KeyTextInput("e");
+            window.KeyTextInput("s");
+            Assert.Equal("es", picker.FindControl<TextBox>("Filter")!.Text);
+            Assert.Null(contracts.SelectedItem);
+            Assert.False(open.IsEnabled);
+            Assert.True(cancel.Focus());
+
+            var match = Item("ESZ2023");
+            picker.ShowContracts([Item("NQZ2023"), match], ["M15"], "M15");
+            Assert.Same(match, Assert.Single(contracts.Items));
+            Assert.True(open.IsEnabled);
+            Assert.True(cancel.IsFocused);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void CalendarUsesKeyboardAcrossMonthsAndRequiresAnExplicitConflictChoice()
+    {
+        var window = new GalleryWindow(new("conflict", true));
+        window.Show();
+        try
+        {
+            var picker = Assert.Single(window.GetVisualDescendants().OfType<HistoryPicker>());
+            var open = picker.FindControl<Button>("Open")!;
+            Assert.False(open.IsEnabled);
+            var box = picker.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Source-2023-10-30");
+            box.SelectedIndex = 1;
+            Assert.True(open.IsEnabled);
+            picker.FindControl<CheckBox>("Range")!.IsChecked = true;
+            var start = picker.GetVisualDescendants().OfType<Button>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Date-2023-10-30");
+            Assert.Contains("UTC recording day", AutomationProperties.GetName(start));
+            Assert.Equal(0, Grid.GetColumn(start)); // Monday, even when the month starts on a Sunday.
+            Assert.Equal(5, Grid.GetRow(start));
+            Assert.True(start.Focus());
+            void Press(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+            }
+            Press(Key.Enter, PhysicalKey.Enter);
+            Assert.False(open.IsEnabled);
+            Press(Key.Right, PhysicalKey.ArrowRight);
+            Press(Key.Right, PhysicalKey.ArrowRight);
+            Press(Key.Enter, PhysicalKey.Enter);
+            var summary = picker.FindControl<TextBlock>("Summary")!.Text;
+            Assert.Contains("2023-10-30 – 2023-11-01", summary);
+            Assert.Contains("2 recordings · 1 missing", summary);
+            Assert.True(open.IsEnabled);
+            window.ResetScene();
+            window.UpdateLayout();
+            Assert.False(window.GetVisualDescendants().OfType<HistoryPicker>().Single().FindControl<Button>("Open")!.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void AddMenuAndChooserDispatchOnlyTheSelectedAction()
     {
         var header = new WindowHeader();
@@ -358,6 +433,9 @@ public sealed class PresentationTests
     [InlineData("toolbar")]
     [InlineData("settings")]
     [InlineData("library")]
+    [InlineData("empty")]
+    [InlineData("calendar")]
+    [InlineData("conflict")]
     public void EveryStartupSceneCanResetAndCompact(string scene)
     {
         var window = new GalleryWindow(new(scene, true)); window.Show();

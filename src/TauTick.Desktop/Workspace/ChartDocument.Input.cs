@@ -8,16 +8,25 @@ public sealed partial class ChartDocument
     private bool openingInput;
     internal bool CanChangeMembership => !IsClosed && !IsRestoring && !Session.IsBusy && !openingInput;
 
-    internal async Task OpenInputAsync()
+    internal async Task OpenInputAsync(Func<Task<HistoryChoice?>>? pickHistory = null)
     {
         if (!CanChangeMembership) return;
         openingInput = true;
         try
         {
             Changed?.Invoke();
+            HistoryChoice? choice = null;
+            if (pickHistory != null)
+            {
+                var previous = Session.Source;
+                choice = await pickHistory();
+                if (choice == null || IsClosed || IsRestoring || Session.IsBusy || !ReferenceEquals(previous, Session.Source)) return;
+            }
             if ((Replay?.GroupId is not null || UnresolvedGroup.HasValue && !HasUnidentifiedMembership && !CanClearSavedReplay) &&
                 (WindowOwner?.Invoke() is not { } host || !await ConfirmReplacement(host))) return;
-            if (!IsClosed) await Session.OpenAsync();
+            if (IsClosed) return;
+            if (choice != null) await Session.OpenCalendarAsync(choice);
+            else await Session.OpenAsync();
         }
         finally
         {

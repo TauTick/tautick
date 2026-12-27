@@ -293,7 +293,7 @@ public sealed partial class ChartDocument : IChartDocument
             Frame = IsRestoring ? PendingRestoreFrame() : null;
             Picking = RangePick.None;
             RetireFootprints();
-            if (!IsRestoring && Session.Source?.History is not null) TimeframePreference = ChartTimeframe.M5;
+            if (!IsRestoring && Session.Source?.History is not null) TimeframePreference = Session.Source.Timeframe;
             Source = Session.Source?.WithTimeframe(TimeframePreference);
             _accepted = accepted;
             if (!IsRestoring) { ClearReplayReference(); PinnedPriceNanos = null; }

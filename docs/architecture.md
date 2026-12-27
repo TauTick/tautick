@@ -37,7 +37,7 @@ MarketData combines visible contributions across recordings by exchange time.
 Desktop publishes all six timeframes together and passes prepared intervals and
 priced bars to Charting. A single recording also carries the identity needed to request replay boundaries.
 
-The [Data Library](workspace.md#data-library) uses the same adapter directly. Desktop owns the modeless window, folder picker and cancellation. The UI library presents formatted rows and emits requests. LocalMarketData owns [manual discovery](local-history.md#manual-folder-scans), the durable folder list and publication of scan results with the shared SQLite registrations. Scanning never calls Charting or the replay engine.
+The [Data Library](workspace.md#data-library) uses the same adapter directly. Desktop owns the modeless folder manager, the chart’s modal calendar, cancellation and publication to the originating document. The UI library presents labels, dates and source choices. LocalMarketData owns [manual discovery](local-history.md#manual-folder-scans), the durable folder list, shared SQLite registrations and [calendar selection](local-history.md#calendar-selection). Calendar and direct file choices converge in the regular chart loader. Scanning never calls Charting or the replay engine.
 
 In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
 Purple components use Avalonia. Blue and green components build independently of Avalonia.

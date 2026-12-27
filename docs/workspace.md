@@ -79,6 +79,21 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
 
 ## Data Library
 
+### Open a chart by date
+
+Choose **Data Library…** on an empty chart, under the loaded symbol, or in the chart’s **…** menu. This picker belongs to that pane. You can type in the symbol filter while the catalog loads. Escape closes the picker and returns focus to the control that opened it. **Open Databento file…** and Ctrl+O still select files directly.
+
+1. Choose **Add / rescan folders…** if the list is empty or out of date. Once the saved inventory loads, press Tab to enter a path or [add or rescan folders](#manage-recording-folders) with the buttons. Escape cancels an active operation. When idle, Escape closes the folder window, refreshes the picker and returns focus to your symbol filter. You can try the [synthetic ESZ2023 folder](../tests/TauTick.Desktop.Tests/Fixtures).
+2. Filter by raw symbol, then check the contract, instrument ID and recording dates in the list. An abbreviated symbol such as ESZ3 requires the verified four-digit contract year. Check your source if unsure. When a short code appears in several recording years, choose a **Go to** entry to start there. You can still select across years. An ambiguous mapping within one file cannot be used.
+3. Choose a timeframe from M1 through H4, including M15. Click a date or move with the arrow keys and press Enter. For **Inclusive range**, select both endpoints. Use **Prev**, **Next**, Page Up or Page Down to cross months. These are UTC recording days. An exchange session may span several such days.
+4. Read the focused day’s details below the calendar. **Header** means provisional receive bounds. An unknown end stays unknown. Checked exchange coverage can include both quiet intervals and gaps. **Cached candles** describes stored data separately. Missing or unreadable files and files changed since registration need attention. Restore access or rescan. A dash means no recording for this mapping.
+5. On each **Choice** day, scroll to the dated source list and choose a specific path or **Omit this day**. Check the preview for the exact contract, period, timeframe, recording count, missing days, known gaps and provisional inputs. Monday through Wednesday without Tuesday leaves Tuesday blank. Unselected paths never fill the hole.
+6. If the preview warns of a possible late trade or symbol reuse at expiry, check the contract year and dates. Choose **Open chart**. The chart checks the selected originals, exchange activity and definitions. A trade executed before expiry can arrive in a later recording. A different expiry blocks the load. Canceling the picker or import, or a failed check, keeps the prior chart and studies. A normal restart reopens the saved dates, timeframe, paths and revisions, including the same holes even if new files arrive.
+
+Opening this picker checks the catalog and file metadata. Changing contracts and paging use that snapshot. Only an explicit load prepares market data. [Selection contract](local-history.md#calendar-selection) · [Native checks and timings](workspace-validation.md#recording-calendar)
+
+### Manage recording folders
+
 Open **Menu → Data Library…** in a workspace window. Paste an absolute path and press Enter, or leave the field blank and choose **Add folder** to browse. Try the [synthetic recording folder](../tests/TauTick.Desktop.Tests/Fixtures). Repeat for each folder containing daily Databento GLBX.MDP3 MBO files. Add subfolders separately. Adding the same path again checks that folder once.
 
 After a download, choose **Rescan** to check all saved folders. Select a folder to inspect the result at the displayed UTC time. Each path has one row even if it maps several contracts. The preview shows up to three symbols and instrument IDs. Header bounds are provisional receive times with an exclusive end. An unknown end stays unknown. A verified revision identifies the bytes checked on a prior load. It says nothing about continuous trade coverage.
@@ -93,7 +108,7 @@ After a download, choose **Rescan** to check all saved folders. Select a folder 
 
 Keep browsing the chart during a scan. **Cancel**, Escape in the library or closing it stops pending work. Completed folders remain saved. An interrupted folder keeps its previous inventory. Rescan to finish. Reopening the window shows saved results without visiting the original folders. Folder preferences apply across named layouts.
 
-Scanning leaves files in place and never opens a chart or prepares candles. Use [Open Databento file…](#browse-several-daily-recordings) to select dates explicitly. Loading a whole archive can take a long time. For a period query, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
+Scanning leaves files in place and never opens a chart or prepares candles. Use the [chart calendar](#open-a-chart-by-date) or [Open Databento file…](#browse-several-daily-recordings) for a selection. Loading a whole archive can take a long time. For research queries, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
 
 ## Browse several daily recordings
 

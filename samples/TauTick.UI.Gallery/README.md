@@ -25,7 +25,7 @@ Windows PowerShell, from the same repository root:
 dotnet .\samples\TauTick.UI.Gallery\bin\Debug\net10.0\TauTick.UI.Gallery.dll --scene toolbar
 ```
 
-Use `--scene controls|toolbar|settings|library`, optionally `--compact`. Unknown/missing option values exit with usage and code 2. Closing the native window stops this direct process and its in-process watcher. The default is `controls`. Scene changes and Reset create a fresh deterministic sample. Ctrl+1/2/3/4 selects the four scenes, Ctrl+R resets. The header also offers scene selection, Reset, Compact (560 DIP) and Wide (1040 DIP). Resize normally for other sizes. Vertical scrolling is available. There are no runtime design overrides or saved gallery settings.
+Use `--scene controls|toolbar|settings|library|empty|calendar|conflict`, optionally `--compact`. Unknown/missing option values exit with usage and code 2. Closing the native window stops this direct process and its in-process watcher. The default is `controls`. Scene changes and Reset create a fresh deterministic sample. Ctrl+1 through Ctrl+7 select the scenes in order. Ctrl+R resets. The header also offers scene selection, Reset, Compact (560 DIP) and Wide (1040 DIP). Resize normally for other sizes. Vertical scrolling is available. There are no runtime design overrides or saved gallery settings.
 
 In the toolbar scene choose **Menu → Research & replay…** to exercise `ResearchRequested`. The scene reports the request and owns no market data.
 
@@ -34,6 +34,16 @@ An ordinary interactive launch uses the user's desktop and identifies its PID/di
 ## Data Library scene
 
 Use `--scene library`, Ctrl+4 or **Menu → Data Library…**. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
+
+## Calendar scenes
+
+Start with `--scene calendar --compact`. These scenes use the shared [HistoryPicker](../../src/TauTick.UI/README.md#data-library) and invented presentation labels. **Add / rescan folders…** switches to the library scene. Open and Cancel return focus to the filter without reading files.
+
+- **Ctrl+5** (`empty`) shows the add/rescan explanation with Open disabled.
+- **Ctrl+6** (`calendar`) starts at SYNZ2023 on Monday 30 October. Check `SymbolFilter`, `PickerContract`, `PickerTimeframe`, `PickerRange` and the accessible UTC name on `Date-2023-10-30`. Enable the range, click that day, press Right twice and Enter. Expect two recordings, 31 October missing and 1 November included in `PickerSummary`. Inspect the quiet, gap, missing and changed labels in November. Check both widths and scroll for the focused day’s details.
+- **Ctrl+7** (`conflict`) starts with `OpenHistory` disabled. Tab from 30 October to `Source-2023-10-30`, choose primary or backup and check Open. Ctrl+R must require the choice again.
+
+[Native calendar checks](VALIDATION.md#recording-calendar)
 
 ## Warm editing and recovery
 

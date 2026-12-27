@@ -14,6 +14,250 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class RecordingSelectionTests
 {
+    [AvaloniaTheory]
+    [InlineData("ESZ6", true)]
+    [InlineData("ESZ6", false)]
+    [InlineData("CLZ6", false)]
+    public async Task CalendarKeepsBothRecordingsWhenALateTradeArrivesAtExpiry(string symbol, bool definition)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var day = symbol == "ESZ6" ? new DateOnly(2026, 12, 18) : new DateOnly(2027, 1, 1);
+        ulong start = HistoryProjection.Nanos(new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero));
+        ulong expiry = symbol == "ESZ6" ? start + (14 * 60 + 30) * HistoryProjection.Minute : start;
+        string first = Path.Combine(folder.FullName, "first.dbn.zst");
+        string late = Path.Combine(folder.FullName, "late.dbn.zst");
+        using (var file = new SyntheticMboFile(start - Day, true, start, symbol))
+        {
+            file.Row('T', price: 101, size: 2, eventTime: start - Day + 1, receiveTime: start - Day + 1);
+            File.WriteAllBytes(first, file.Compress());
+        }
+        using (var file = new SyntheticMboFile(expiry, true, start + Day, symbol))
+        {
+            file.Row('T', price: 99, size: 2, eventTime: expiry - 1, receiveTime: expiry + 10);
+            File.WriteAllBytes(late, file.Compress());
+        }
+        if (definition)
+            SyntheticDefinition.Write(Path.Combine(folder.FullName, "previous.definition.dbn"), symbol, 7,
+                2026, 12, start - 2 * Day, 250_000_000, expiration: expiry + 100);
+        var library = new LocalMarketData(Cache);
+        library.AddFolder(folder.FullName, stop);
+        var dates = new RecordingDates(day.AddDays(-1), day);
+        var chart = Chart();
+        var direct = new ChartDocument(Guid.NewGuid(), picker: picker, historyCache: new(Path.Combine(folder.FullName, "direct")));
+        var restored = Chart();
+        try
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var calendar = Assert.Single(library.RecordingCalendars(stop));
+                var preview = calendar.Preview(dates, 2026, new Dictionary<DateOnly, string>());
+                Assert.Equal(0, preview.MissingDays);
+                Assert.True(preview.PossibleReuse);
+                var selected = Assert.IsType<CalendarSelection>(preview.Selection);
+                Assert.Equal([first, late], selected.Files.Select(f => f.Header.Path));
+                await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(new(selected, ChartTimeframe.M15)));
+                Assert.Null(chart.Session.Error);
+                Assert.Equal(new DateOnly(2026, 12, 1), chart.Source!.Instrument.ContractMonth);
+                Assert.Equal(ChartTimeframe.M15, chart.Source.Timeframe);
+                Assert.Equal([101m, 99m], chart.Dataset!.Bars.Select(b => b.Close));
+                picker.Paths = [first, late];
+                await direct.OpenInputAsync();
+                Assert.Null(direct.Session.Error);
+                direct.SetTimeframe(ChartTimeframe.M15);
+                Assert.Equal(direct.Source!.Intervals, chart.Source.Intervals);
+            }
+            var state = JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(chart.Capture()))!;
+            Assert.Equal(2026, state.InputContractYear);
+            Assert.Equal(dates, state.Input!.CalendarDates);
+            Assert.Equal([first, late], state.Input.Recordings!.Select(f => f.Path));
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Session.Error);
+            Assert.Equal(chart.Source!.Instrument, restored.Source!.Instrument);
+            Assert.Equal(ChartTimeframe.M15, restored.Source.Timeframe);
+            Assert.Equal(chart.Source.Intervals, restored.Source.Intervals);
+            Assert.Equal(state.Input.Recordings, restored.Capture().Input!.Recordings);
+            Assert.Equal(dates, restored.Capture().Input!.CalendarDates);
+        }
+        finally { chart.Close(); direct.Close(); restored.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CalendarYearCannotRelabelAPreExpiryTradeOnOpenOrRestore(bool multiple, bool definitions)
+    {
+        const string symbol = "ESZ6";
+        var stop = TestContext.Current.CancellationToken;
+        ulong start = HistoryProjection.Nanos(new DateTimeOffset(2026, 12, 18, 0, 0, 0, TimeSpan.Zero));
+        ulong expiry = start + (14 * 60 + 30) * HistoryProjection.Minute;
+        ulong later = HistoryProjection.Nanos(new DateTimeOffset(2036, 11, 3, 0, 0, 0, TimeSpan.Zero));
+        string first = Path.Combine(folder.FullName, "old.dbn.zst");
+        string last = Path.Combine(folder.FullName, "new.dbn.zst");
+        using (var file = new SyntheticMboFile(expiry, true, start + Day, symbol))
+        {
+            file.Row('T', price: 99, size: 2, eventTime: expiry - 1, receiveTime: expiry + 10);
+            File.WriteAllBytes(first, file.Compress());
+        }
+        if (multiple)
+        {
+            using var file = new SyntheticMboFile(later, true, later + Day, symbol);
+            file.Row('T', price: 300, size: 3, eventTime: later + 1000, receiveTime: later + 1000);
+            File.WriteAllBytes(last, file.Compress());
+        }
+        if (definitions)
+        {
+            SyntheticDefinition.Write(Path.Combine(folder.FullName, "old.definition.dbn"), symbol, 7,
+                2026, 12, start - Day, 250_000_000, expiration: expiry);
+            SyntheticDefinition.Write(Path.Combine(folder.FullName, "new.definition.dbn"), symbol, 7,
+                2036, 12, later - Day, 250_000_000);
+        }
+        var library = new LocalMarketData(Cache);
+        library.AddFolder(folder.FullName, stop);
+        var calendar = Assert.Single(library.RecordingCalendars(stop));
+        var dates = new RecordingDates(calendar.First, calendar.Last);
+        var selection = calendar.Preview(dates, 2036, new Dictionary<DateOnly, string>()).Selection!;
+        var choice = new HistoryChoice(selection, ChartTimeframe.M15);
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            picker.Paths = [Write(0, "ESZ2023")];
+            await chart.OpenInputAsync();
+            var source = chart.Source;
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            var result = Assert.IsType<VwapResult>(study.Result);
+            async Task RejectReplacement()
+            {
+                await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
+                Assert.Contains("maturity", chart.Session.Error);
+                Assert.Contains(first, chart.Session.Error);
+                Assert.Same(source, chart.Source);
+                Assert.Same(study, Assert.Single(chart.Studies.Instances));
+                Assert.Same(result, study.Result);
+            }
+            await RejectReplacement();
+            var writes = CacheStamps();
+            Assert.Equal(multiple ? 3 : 2, writes.Count);
+            await RejectReplacement();
+
+            // Recreate a workspace saved before the loader checked the earlier exchange event.
+            var files = library.Discover(symbol, stop).OrderBy(r => r.DeclaredStart)
+                .Select(r => new CsvInputReference(r.Path, r.Revision!, new FileInfo(r.Path).Length)).ToArray();
+            var input = multiple ? CsvInputReference.Selection(files) with { UsesSharedHistory = true } : files[0];
+            var saved = restored.Capture() with
+            {
+                Input = input with { Symbol = symbol, InstrumentId = 7, CalendarDates = dates },
+                InputContractYear = 2036, Timeframe = ChartTimeframe.M15
+            };
+            var state = JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(saved))!;
+            await restored.RestoreAsync(state);
+            Assert.Contains("maturity", restored.Session.Error);
+            Assert.Null(restored.Source);
+            Assert.Same(state.Input, restored.Capture().Input);
+            if (multiple)
+            {
+                picker.Paths = [first, last];
+                await chart.OpenInputAsync();
+                Assert.Contains("maturity", chart.Session.Error);
+                Assert.Same(source, chart.Source);
+            }
+            Assert.Equal(writes, CacheStamps());
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CalendarEdgesStayEmptyAndAnOlderPickerCannotReplaceANewerDataset()
+    {
+        var catalog = new LocalMarketData(Cache);
+        var token = TestContext.Current.CancellationToken;
+        string path = Write(0, "ESZ2023");
+        catalog.RegisterFile(path, token);
+        var calendar = Assert.Single(catalog.RecordingCalendars(token));
+        var dates = new RecordingDates(calendar.First.AddDays(-1), calendar.Last.AddDays(1));
+        var preview = calendar.Preview(dates, null, new Dictionary<DateOnly, string>());
+        var choice = new HistoryChoice(preview.Selection!, ChartTimeframe.M15);
+        var chart = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
+            Assert.Null(chart.Session.Error);
+            Assert.Equal(Start.AddDays(-1).Ticks, chart.Extent!.StartUtcTicks);
+            Assert.Equal(Start.AddDays(2).Ticks, chart.Extent.EndUtcTicks);
+            Assert.Equal(path, chart.Capture().Input!.Path);
+            await restored.RestoreAsync(chart.Capture());
+            Assert.Equal(chart.Extent, restored.Extent);
+            Assert.Equal(chart.Source!.Intervals, restored.Source!.Intervals);
+
+            var pending = new TaskCompletionSource<HistoryChoice?>();
+            var attempt = chart.OpenInputAsync(() => pending.Task);
+            picker.Paths = [Write(2, "ESZ2023")];
+            await chart.Session.OpenAsync();
+            var newSource = chart.Source;
+            Assert.Equal(ChartTimeframe.M5, newSource!.Timeframe);
+            pending.SetResult(choice);
+            await attempt;
+            Assert.Same(newSource, chart.Source);
+        }
+        finally { chart.Close(); restored.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CalendarAndExplicitFilesMatchThroughMidnightAndRestoreOnlyChosenInputs()
+    {
+        string first = Write(0), last = Write(3), correction = NextDayWithCorrection();
+        Write(1, price: 888);
+        Write(4, price: 999);
+        var catalog = new LocalMarketData(Cache);
+        catalog.AddFolder(folder.FullName, TestContext.Current.CancellationToken);
+        var calendar = Assert.Single(catalog.RecordingCalendars(TestContext.Current.CancellationToken));
+        DateOnly day = DateOnly.FromDateTime(Start.Date);
+        var dates = new RecordingDates(day, day.AddDays(3));
+        var preview = calendar.Preview(dates, 2023, new Dictionary<DateOnly, string> { [day.AddDays(1)] = correction });
+        Assert.Equal(1, preview.MissingDays);
+        var choice = new HistoryChoice(preview.Selection!, ChartTimeframe.M15);
+        var chart = Chart();
+        var direct = Chart();
+        var restored = Chart();
+        try
+        {
+            await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
+            Assert.Null(chart.Session.Error);
+            Assert.Equal(ChartTimeframe.M15, chart.Source!.Timeframe);
+            Assert.Equal(correction, chart.Source.Intervals[95].CorrectionOrigin!.Path);
+            Assert.Equal(105, chart.Source.Intervals[95].Values!.Close);
+            Assert.DoesNotContain(chart.Source.Intervals, b => b.StartUtc.Date == Start.AddDays(2).Date);
+            picker.Paths = [first, correction, last];
+            await direct.OpenInputAsync();
+            direct.SetTimeframe(ChartTimeframe.M15);
+            Assert.Equal(direct.Source!.Intervals, chart.Source.Intervals);
+            var state = JsonSerializer.Deserialize<ChartState>(JsonSerializer.Serialize(chart.Capture()))!;
+            Assert.Equal(dates, state.Input!.CalendarDates);
+            Assert.Equal(picker.Paths, state.Input.Recordings!.Select(f => f.Path));
+            catalog.RegisterFile(Write(2), TestContext.Current.CancellationToken);
+            await restored.RestoreAsync(state);
+            Assert.Null(restored.Session.Error);
+            Assert.Equal(chart.Source.Intervals, restored.Source!.Intervals);
+            Assert.Equal(ChartTimeframe.M15, restored.Source.Timeframe);
+            Assert.Equal(chart.VisibleTimeRange, restored.VisibleTimeRange);
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            var source = chart.Source;
+            await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(null));
+            Assert.Same(source, chart.Source);
+            File.Delete(correction);
+            await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
+            Assert.NotNull(chart.Session.Error);
+            Assert.Same(source, chart.Source);
+            Assert.Same(study, Assert.Single(chart.Studies.Instances));
+        }
+        finally { chart.Close(); direct.Close(); restored.Close(); }
+    }
+
     private string NextDayWithCorrection(bool includeCorrection = true, decimal price = 105)
     {
         ulong edge = HistoryProjection.Nanos(Start.AddDays(1));
