@@ -26,6 +26,7 @@ public partial class ChartToolbar : UserControl
     public static readonly StyledProperty<bool> CanEditYearProperty = AvaloniaProperty.Register<ChartToolbar, bool>(nameof(CanEditYear), true);
     public bool CanEditYear { get => GetValue(CanEditYearProperty); set => SetValue(CanEditYearProperty, value); }
     public event EventHandler? OpenRequested;
+    public event Action<Button>? LibraryRequested;
     public event EventHandler? FitRequested;
     public event EventHandler? IndicatorsRequested;
     public event Action? SelectRequested, AdjustStartRequested, AdjustEndRequested, PlayRequested, PauseRequested,
@@ -93,6 +94,9 @@ public partial class ChartToolbar : UserControl
         void RequestOverview() => OverviewRequested?.Invoke();
 
         Wire("OpenCsv", RequestOpenCsv);
+        Wire("Library", () => LibraryRequested?.Invoke(ActionButton("Library")));
+        Alternate("InstrumentLibrary", "Library", () => LibraryRequested?.Invoke(ActionButton("Instrument")), "Instrument");
+        Alternate("MenuLibrary", "Library", () => LibraryRequested?.Invoke(ActionButton("Pane")));
         Wire("FitData", RequestFitData);
         Wire("OpenIndicators", RequestOpenIndicators);
         Wire("SelectRange", RequestSelectRange);
@@ -300,6 +304,7 @@ public partial class ChartToolbar : UserControl
         if (range && tight) symbolWidth = Math.Min(symbolWidth, width - target - timeframe - 5 * icon);
         double symbol = loaded ? Grow(symbolWidth) : 0;
         Slot("OpenCsv", loaded ? 0 : Grow(162));
+        Slot("Library", !loaded && Fits(108) ? Reserve(108) : 0);
         if (select && Fits(66)) primary += Reserve(66);
         if (picking && position) clock += Grow(142);
         // Keep financial values whole. Allow a full digit per character, and

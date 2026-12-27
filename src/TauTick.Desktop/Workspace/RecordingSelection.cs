@@ -15,7 +15,8 @@ internal static class RecordingSelection
     internal static async Task<(WorkspaceSource? Source, CsvInputReference? Input)> LoadAsync(
         string[] paths, CsvInputReference? expected, int? year,
         Func<IReadOnlyList<RecordedContract>, Task<RecordedContract?>> choose,
-        IProgress<string> progress, CancellationToken stop, LocalMarketData? cache = null, bool restoreAnchors = false)
+        IProgress<string> progress, CancellationToken stop, LocalMarketData? cache = null, bool restoreAnchors = false,
+        CalendarSelection? calendar = null)
     {
         if (paths.Length == 0 || expected is not null &&
             (!expected.IsValid || (expected.Recordings?.Length ?? 1) != paths.Length))
@@ -42,7 +43,7 @@ internal static class RecordingSelection
                     if (!path.EndsWith(".dbn.zst", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Choose only daily MBO .dbn.zst files together.");
                     var saved = expected?.Recordings?[i] ?? expected;
-                    headers.Add(new(library.ChartHeader(path, stop), saved?.Sha256, saved?.Length));
+                    headers.Add(calendar?.Files[i] ?? new(library.ChartHeader(path, stop), saved?.Sha256, saved?.Length));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add(Explain(path, ex)); }
             }
@@ -56,7 +57,8 @@ internal static class RecordingSelection
             .Where(c => paths.Length == 1 || FuturesContract.TryResolve(c.Symbol, null, out _)).ToArray();
         if (paths.Length > 1) contracts = contracts.OrderBy(c => c.Symbol, StringComparer.Ordinal).ToArray();
         RecordedContract? selected;
-        if (expected is { Symbol: not null } or { InstrumentId: not null })
+        if (calendar != null) selected = calendar.Contract;
+        else if (expected is { Symbol: not null } or { InstrumentId: not null })
         {
             var matches = contracts.Where(c => c.Id == expected.InstrumentId && (expected.Symbol is null || expected.Symbol == c.Symbol)).ToArray();
             if (matches.Length != 1)
@@ -84,6 +86,12 @@ internal static class RecordingSelection
             else valid.Add(file);
         }
 
+        var dates = calendar?.Dates ?? expected?.CalendarDates;
+        if (dates != null && (year == null || dates.First.Year < 1970 || dates.Last.Year > 2554 ||
+            dates.First > DateOnly.FromDateTime(DbnTime.ToInstant(headers[0].Header.DeclaredStart).ToDateTimeUtc()) ||
+            dates.Last < DateOnly.FromDateTime(DbnTime.ToInstant(headers[^1].Header.DeclaredStart).ToDateTimeUtc())))
+            throw new InvalidDataException("Invalid calendar selection. Reopen the Data Library.");
+
         // Check the remaining bodies even when a different file failed header validation.
         ChartHistory? history = null;
         await Slots.WaitAsync(stop);
@@ -92,7 +100,8 @@ internal static class RecordingSelection
             if (valid.Count > 0)
                 history = library.ReadChartHistory(selected, valid, stop, count =>
                     progress.Report($"Processed {count} of {paths.Length} recordings"),
-                    includeDayLocalPrices: restoreAnchors && expected is { UsesSharedHistory: false }, savedYear: year);
+                    includeDayLocalPrices: restoreAnchors && expected is { UsesSharedHistory: false }, savedYear: year,
+                    calendarYear: dates == null ? null : year);
         }
         catch (InvalidDataException ex) { errors.Add(ex.Message); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -102,11 +111,12 @@ internal static class RecordingSelection
         finally { Slots.Release(); }
         stop.ThrowIfCancellationRequested();
         if (errors.Count != 0) throw new InvalidDataException(string.Join("\n", errors));
-        return Combine(history!, headers, selected, expected, year, restoreAnchors, stop);
+        return Combine(history!, headers, selected, expected, year, restoreAnchors, stop, dates);
     }
 
     private static (WorkspaceSource, CsvInputReference) Combine(ChartHistory history, List<ChartRecording> headers,
-        RecordedContract selected, CsvInputReference? expected, int? year, bool restoreAnchors, CancellationToken stop)
+        RecordedContract selected, CsvInputReference? expected, int? year, bool restoreAnchors, CancellationToken stop,
+        RecordingDates? dates)
     {
         var identity = history.Instrument;
         if (year.HasValue && identity.ContractMonth?.Year != year)
@@ -114,6 +124,7 @@ internal static class RecordingSelection
         var files = history.Recordings.Select(r =>
             new CsvInputReference(r.Origin.Path, r.Origin.Revision.ToLowerInvariant(), r.Length)).ToArray();
         var reference = files.Length == 1 ? files[0] : CsvInputReference.Selection(files) with { UsesSharedHistory = true };
+        if (dates != null) reference = reference with { CalendarDates = dates };
         if (expected is not null && !reference.MatchesContent(expected)) throw new ChangedCsvInputException();
         var source = new DataSourceIdentity("Databento", "GLBX.MDP3", "mbo",
             files.Length == 1 ? Path.GetFileName(files[0].Path) : $"{files.Length} daily recordings",
@@ -134,6 +145,14 @@ internal static class RecordingSelection
             var intervals = rows.Where(b => b.StartUtc >= first && b.StartUtc <= final).ToArray();
             var priced = intervals.Select(i => i.Values).OfType<Bar>().ToArray();
             var extent = new ChartTimeRange(first.Ticks, (final + timeframe.Width()).Ticks);
+            if (dates != null)
+            {
+                var left = dates.First < DateOnly.FromDateTime(first.UtcDateTime)
+                    ? dates.First.ToDateTime(TimeOnly.MinValue).Ticks : extent.StartUtcTicks;
+                var right = dates.Last > DateOnly.FromDateTime(final.UtcDateTime)
+                    ? dates.Last.AddDays(1).ToDateTime(TimeOnly.MinValue).Ticks : extent.EndUtcTicks;
+                extent = new(left, right);
+            }
             var overview = priced.Length == 0 ? null : new BarDataset(identity, source, priced);
             // An anchor may belong to another width than the saved viewport.
             BarDataset? dayLocal = null;

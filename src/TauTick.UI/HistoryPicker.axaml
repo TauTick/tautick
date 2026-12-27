@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="using:TauTick.UI"
+             x:Class="TauTick.UI.HistoryPicker" Classes="tau">
+  <Grid Margin="{DynamicResource TauPanelPadding}" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Classes="tauHeading" FontWeight="SemiBold" Text="Data Library" VerticalAlignment="Center" />
+      <Button x:Name="Folders" Grid.Column="1" Classes="tau" Content="Add / rescan folders…" AutomationProperties.AutomationId="ManageFolders" />
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="6" Margin="2,2,12,4">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBox x:Name="Filter" PlaceholderText="Filter by symbol" AutomationProperties.AutomationId="SymbolFilter"
+                   AutomationProperties.Name="Filter by symbol" />
+          <ComboBox Grid.Column="1" x:Name="WidthChoice" MinWidth="94" AutomationProperties.AutomationId="PickerTimeframe"
+                    AutomationProperties.Name="Candle timeframe" />
+        </Grid>
+        <ComboBox x:Name="Contract" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="PickerContract"
+                  AutomationProperties.Name="Contract, instrument ID and recording dates">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="ui:PickerContract">
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="310" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock x:Name="Empty" TextWrapping="Wrap" AutomationProperties.AutomationId="PickerMessage"
+                   AutomationProperties.LiveSetting="Polite" Text="Reading the saved catalog…" />
+        <StackPanel x:Name="Calendar" IsVisible="False" Spacing="5">
+          <Grid x:Name="YearRow" ColumnDefinitions="*,100" ColumnSpacing="8">
+            <TextBlock Text="Abbreviated symbol · enter the verified contract year" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBox x:Name="Year" Grid.Column="1" PlaceholderText="YYYY" MaxLength="4"
+                     AutomationProperties.Name="Verified contract year" AutomationProperties.AutomationId="PickerYear" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="UTC recording days" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <CheckBox x:Name="Range" Grid.Column="1" Content="Inclusive range" AutomationProperties.AutomationId="PickerRange" />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Button x:Name="Previous" Classes="tau tauCompact" Content="‹ Prev" AutomationProperties.Name="Previous month" AutomationProperties.AutomationId="PreviousMonth" />
+            <TextBlock x:Name="Month" Grid.Column="1" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="Next" Grid.Column="2" Classes="tau tauCompact" Content="Next ›" AutomationProperties.Name="Next month" AutomationProperties.AutomationId="NextMonth" />
+          </Grid>
+          <UniformGrid Columns="7" Rows="1">
+            <TextBlock HorizontalAlignment="Center" Text="Mon" /><TextBlock HorizontalAlignment="Center" Text="Tue" />
+            <TextBlock HorizontalAlignment="Center" Text="Wed" /><TextBlock HorizontalAlignment="Center" Text="Thu" />
+            <TextBlock HorizontalAlignment="Center" Text="Fri" /><TextBlock HorizontalAlignment="Center" Text="Sat" />
+            <TextBlock HorizontalAlignment="Center" Text="Sun" />
+          </UniformGrid>
+          <Grid x:Name="Days" ColumnDefinitions="*,*,*,*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" />
+          <TextBlock Text="Arrows move · PgUp / PgDn change month · Enter selects. Header = provisional. A dash means no recording." TextWrapping="Wrap" />
+          <StackPanel x:Name="Sources" Spacing="6" />
+          <TextBlock x:Name="Detail" TextWrapping="Wrap" AutomationProperties.AutomationId="DayDetail" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <StackPanel Grid.Row="2" Spacing="6">
+      <TextBlock x:Name="Summary" TextWrapping="Wrap" AutomationProperties.AutomationId="PickerSummary" AutomationProperties.LiveSetting="Polite" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="Cancel" Classes="tau" Content="Cancel" AutomationProperties.AutomationId="CancelPicker" />
+        <Button x:Name="Open" Classes="tau" Content="Open chart" IsEnabled="False" AutomationProperties.AutomationId="OpenHistory" />
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</UserControl>

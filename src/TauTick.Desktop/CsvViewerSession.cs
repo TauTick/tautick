@@ -37,6 +37,10 @@ public sealed class CsvViewerSession
 
     public Task OpenAsync() => OpenCoreAsync(picker.PickAsync, null);
 
+    internal Task OpenCalendarAsync(HistoryChoice choice) => OpenCoreAsync(() =>
+        Task.FromResult<CsvFile?>(CsvFile.Recordings(choice.Selection.Files.Select(f => f.Header.Path).ToArray())),
+        null, calendar: choice);
+
     public Task RestoreAsync(CsvInputReference input) => RestoreAsync(input, null);
 
     internal Task RestoreAsync(CsvInputReference input, Action<WorkspaceSource, Stream, CancellationToken>? inspect,
@@ -45,7 +49,8 @@ public sealed class CsvViewerSession
             ? CsvFile.Recordings(files.Select(f => f.Path).ToArray()) : CsvFile.Local(input.Path)), input, inspect, restoreAnchors);
 
     private async Task OpenCoreAsync(Func<Task<CsvFile?>> select, CsvInputReference? expected,
-        Action<WorkspaceSource, Stream, CancellationToken>? inspect = null, bool restoreAnchors = false)
+        Action<WorkspaceSource, Stream, CancellationToken>? inspect = null, bool restoreAnchors = false,
+        HistoryChoice? calendar = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (IsBusy || IsClosed) return;
@@ -74,7 +79,7 @@ public sealed class CsvViewerSession
             // Keep the stream alive until the reader really finishes, including after cancellation.
             if (choose is not null)
             {
-                var year = restoreYear!();
+                var year = calendar?.Selection.Year ?? restoreYear!();
                 Task<RecordedContract?> Choose(IReadOnlyList<RecordedContract> contracts) => choose(contracts, token);
                 Task<(WorkspaceSource? Source, CsvInputReference? Input)> LoadCsv() =>
                     CsvInputSnapshot.ReadAsync(file, async stream =>
@@ -99,7 +104,8 @@ public sealed class CsvViewerSession
                     });
                     result = await Task.Run(async () =>
                     {
-                        var loaded = await RecordingSelection.LoadAsync(paths, expected, year, Choose, progress, token, historyCache, restoreAnchors);
+                        var loaded = await RecordingSelection.LoadAsync(paths, expected, year, Choose, progress, token,
+                            historyCache, restoreAnchors, calendar?.Selection);
                         if (inspect is not null && loaded.Source?.Day is { } day)
                         {
                             await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
@@ -115,6 +121,7 @@ public sealed class CsvViewerSession
                 token.ThrowIfCancellationRequested();
                 if (IsClosed) return;
                 if (source is null) { Status = "Selection canceled."; return; }
+                if (calendar != null) source = source.WithTimeframe(calendar.Timeframe);
                 InputReference = reference is null ? null : reference with
                 {
                     Symbol = source.Instrument.Symbol,

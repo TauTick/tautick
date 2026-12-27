@@ -1,3 +1,13 @@
+# Recording calendar
+
+On 2026-12-27 the TAU-55 working changes on `1a499d7` ran in disposable Debug gallery copies with Avalonia 12.1.5 at scale 1. Windows 11 Pro 10.0.26300 used SDK 10.0.302, PID-scoped UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114, a private Xvfb display, D-Bus, Openbox and XDG directories with PID-scoped AT-SPI and XTEST.
+
+On both platforms the [calendar scenes](README.md#calendar-scenes) opened at 560 DIP. Clicking 30 October 2023, moving right twice and pressing Enter in range mode included 1 November and left one missing day. The accessible starting label included the ISO date, UTC recording day, provisional status, unknown end and cache state. Reset returned to one date. Ctrl+5 showed the empty message and Ctrl+7 required a source. Inspected captures at 560 and 1040 DIP showed aligned weekday columns and a scrollable calendar above the fixed summary. Tab from the conflict date reached the dated source selector. A keyboard choice enabled Open and Reset disabled it again.
+
+In the same gallery process on each platform a temporary shared AXAML edit changed **Open chart** to **Open selection**. An invalid button property produced a reload error. Correcting it to **View selection**, restoring **Open chart** and exercising the picker again verified recovery.
+
+After the refresh and focus changes, both compact galleries reported no matches for `xyz`. Ctrl+R restored the sample, the cross-month range again showed two recordings and one missing day, and Ctrl+7 showed the source selector. These checks cover native controls and accessible names. Screen-reader speech, physical DPI changes, GPU latency and Wayland remain unverified. [Production chart and timing checks](../../docs/workspace-validation.md#recording-calendar)
+
 # Data Library
 
 2026-12-27, TAU-51 working changes on `cb44470`, Debug, Avalonia 12.1.5. The [library scene](README.md#data-library-scene) ran from disposable source copies at scale 1. Windows 11 build 26300 used SDK 10.0.302, PID-scoped UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114 with isolated Xvfb, Openbox, D-Bus, XDG profile, AT-SPI and XTEST.

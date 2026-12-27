@@ -26,11 +26,18 @@ internal sealed class DataLibraryWindow : Window
         panel.CancelRequested += Cancel;
         KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || active == null) return;
+            if (e.Key != Key.Escape) return;
             e.Handled = true;
-            Cancel();
+            if (active == null) Close();
+            else Cancel();
         };
-        Opened += async (_, _) => await Run(readOnly: true);
+        Opened += async (_, _) =>
+        {
+            // A pointer-opened X11 dialog can leave keyboard focus on its disabled owner.
+            // Request activation only at open, never when the inventory finishes loading.
+            if (IsDialog && !IsActive && Owner is Window { IsActive: true }) Activate();
+            await Run(readOnly: true);
+        };
         Closed += (_, _) => { closed = true; active?.Cancel(); };
     }
 
@@ -157,7 +164,7 @@ internal sealed class DataLibraryWindow : Window
         return $"{symbols} · {Timestamp(header.DeclaredStart)} to {end} · {action}";
     }
 
-    private static string Timestamp(ulong nanoseconds)
+    internal static string Timestamp(ulong nanoseconds)
     {
         var time = DateTimeOffset.FromUnixTimeSeconds((long)(nanoseconds / 1_000_000_000));
         ulong fraction = nanoseconds % 1_000_000_000;

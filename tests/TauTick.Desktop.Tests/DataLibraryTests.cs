@@ -1,13 +1,92 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using TauTick.Desktop.Workspace;
+using TauTick.MarketData;
 using TauTick.UI;
 
 namespace TauTick.Desktop.Tests;
 
 public sealed class DataLibraryTests
 {
+    [AvaloniaFact]
+    public async Task ChartCalendarAcceptsTheFirstKeyAndCanCloseDuringCatalogRefresh()
+    {
+        var chart = new ChartDocument(Guid.NewGuid());
+        var main = new Window { Content = new ChartView(chart), Width = 1200, Height = 800 };
+        main.Show();
+        try
+        {
+            var opener = Assert.Single(main.GetVisualDescendants().OfType<ChartToolbar>()).FindControl<Button>("Library")!;
+            foreach (bool type in new[] { false, true })
+            {
+                opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var dialog = Assert.Single(main.OwnedWindows.OfType<HistoryPickerWindow>());
+                var picker = Assert.IsType<HistoryPicker>(dialog.Content);
+                var filter = picker.FindControl<TextBox>("Filter")!;
+                Assert.True(filter.IsFocused);
+                if (type)
+                {
+                    dialog.KeyTextInput("es");
+                    Assert.Equal("es", filter.Text);
+                }
+                dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                await Task.Yield();
+                Assert.Empty(main.OwnedWindows);
+                Assert.Null(chart.Source);
+                Assert.True(opener.IsFocused);
+            }
+        }
+        finally { main.Close(); chart.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task CalendarFolderDialogAcceptsTabAndReturnsToTheFilterOnEscape()
+    {
+        var profile = Directory.CreateTempSubdirectory("tau-calendar-folders-");
+        var calendar = new HistoryPickerWindow(profile.FullName, ChartTimeframe.M15);
+        calendar.Show();
+        try
+        {
+            var picker = Assert.IsType<HistoryPicker>(calendar.Content);
+            var folders = picker.FindControl<Button>("Folders")!;
+            var filter = picker.FindControl<TextBox>("Filter")!;
+            async Task WaitForCalendar()
+            {
+                for (int i = 0; i < 1000 && !folders.IsEnabled; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+                Assert.True(folders.IsEnabled);
+                Assert.True(filter.IsFocused);
+            }
+            await WaitForCalendar();
+            calendar.KeyTextInput("es");
+            foreach (bool enterPath in new[] { false, true })
+            {
+                folders.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var library = Assert.Single(calendar.OwnedWindows.OfType<DataLibraryWindow>());
+                Assert.True(library.IsDialog);
+                var panel = Assert.IsType<DataLibraryPanel>(library.Content);
+                await Wait(panel);
+                if (enterPath)
+                {
+                    library.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    var path = panel.FindControl<TextBox>("FolderPath")!;
+                    Assert.True(path.IsFocused);
+                    library.KeyTextInput(profile.FullName);
+                    Assert.Equal(profile.FullName, path.Text);
+                }
+                library.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                await Task.Yield();
+                Assert.Empty(calendar.OwnedWindows);
+                await WaitForCalendar();
+                Assert.Equal("es", filter.Text);
+            }
+        }
+        finally { calendar.Close(); profile.Delete(true); }
+    }
+
     [AvaloniaFact]
     public async Task WorkspaceOpensModelessInventoryAndRetainsChart()
     {
@@ -21,6 +100,7 @@ public sealed class DataLibraryTests
             Open();
             Open();
             var library = Assert.Single(main.OwnedWindows.OfType<DataLibraryWindow>());
+            Assert.False(library.IsDialog);
             Assert.True(main.IsEnabled);
             Assert.Same(chart, main.Chart);
             await Wait((DataLibraryPanel)library.Content!);

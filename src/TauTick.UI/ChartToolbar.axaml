@@ -7,6 +7,8 @@
         <Button x:Name="OpenCsv" Classes="chartAction primary" AutomationProperties.AutomationId="OpenCsv"
                 ToolTip.Tip="Open Databento file (Ctrl+O)" AutomationProperties.Name="Open Databento file"
                 Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}" />
+        <Button x:Name="Library" Content="Data Library…" Classes="chartAction" AutomationProperties.AutomationId="ChartLibrary"
+                IsEnabled="{Binding CanOpen, ElementName=Root}" />
         <Button x:Name="Instrument" Classes="chartAction" FontWeight="SemiBold" AutomationProperties.AutomationId="Instrument">
           <TextBlock x:Name="Symbol" TextTrimming="CharacterEllipsis" />
           <Button.Flyout>
@@ -20,6 +22,7 @@
                            IsEnabled="{Binding CanEditYear, ElementName=Root}" MaxLength="4" PlaceholderText="2025"
                            AutomationProperties.Name="Full contract year" IsVisible="{Binding ShowContractYear, ElementName=Root}"
                            Text="{Binding ContractYearText, ElementName=Root, Mode=TwoWay}" />
+                  <Button x:Name="InstrumentLibrary" Classes="tau tauCompact" Content="Data Library…" AutomationProperties.AutomationId="InstrumentLibrary" />
                   <Button x:Name="ReplaceFile" Classes="tau tauCompact" Content="Open Databento file…" AutomationProperties.AutomationId="ReplaceFile" />
                 </StackPanel>
               </ScrollViewer>
@@ -134,6 +137,7 @@
               <ScrollViewer Width="222" MaxHeight="290">
                 <StackPanel Spacing="2">
                   <Button x:Name="MenuOpen" Classes="chartMenu" Content="Open Databento file…" AutomationProperties.AutomationId="MenuOpen" />
+                  <Button x:Name="MenuLibrary" Classes="chartMenu" Content="Data Library…" AutomationProperties.AutomationId="MenuLibrary" />
                   <Button x:Name="MenuFit" Classes="chartMenu" Content="Fit    Ctrl+0" AutomationProperties.AutomationId="MenuFit" />
                   <Button x:Name="MenuIndicators" Classes="chartMenu" Content="Indicators…    Ctrl+I" AutomationProperties.AutomationId="MenuIndicators" />
                   <Button x:Name="MenuStep" Classes="chartMenu" Content="Step event" AutomationProperties.AutomationId="MenuStep" />

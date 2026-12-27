@@ -340,7 +340,8 @@ public sealed partial class LocalMarketData : IHistoryReader
     }
 
     private static (InstrumentIdentity? Contract, decimal? TickConstraint) ResolveSelection(
-        HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads, int? contractYear, CancellationToken cancellation)
+        HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads, int? contractYear, CancellationToken cancellation,
+        bool fromCalendar = false)
     {
         string symbol = request.Symbol;
         string[] paths = loads.Select(l => l.Origin.Path).ToArray();
@@ -356,12 +357,11 @@ public sealed partial class LocalMarketData : IHistoryReader
                 var facts = load.Facts;
                 var window = FuturesContract.RecordingWindow(load.Header.DeclaredStart, load.Header.DeclaredEnd,
                     facts.FirstIndex, facts.LastIndex, facts.AllIndexed);
-                return definitions.Resolve(window, facts.FirstActivity, facts.LastActivity, cancellation);
+                return definitions.Resolve(window, facts.FirstActivity, facts.LastActivity, cancellation,
+                    calendarStart: fromCalendar ? load.IdentityStart : null);
             }).ToArray();
 
-            // Coverage can start before the first event, and a late print can
-            // predate the header. Both count when ruling out a possible expiry.
-            ulong earliest = loads.Min(l => Math.Min(l.Header.DeclaredStart, l.Facts.FirstActivity ?? l.Header.DeclaredStart));
+            ulong earliest = loads.Min(l => l.IdentityStart);
             ulong latest = loads.Max(l => l.Facts.LastActivity ?? l.Header.DeclaredStart);
             if (identities.Select(d => d.Instrument.ContractMonth).Distinct().Count() > 1
                 || identities[0].Instrument.ContractMonth == null && FuturesContract.CrossesPossibleMaturity(symbol,

@@ -90,6 +90,14 @@ internal sealed partial class ChartView : UserControl
         Grid.SetRow(Chart, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { _toolbar, Chart, _importPanel } };
         _toolbar.OpenRequested += async (_, _) => { document.Activate?.Invoke(); await document.OpenInputAsync(); };
+        _toolbar.LibraryRequested += async opener =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window host) return;
+            document.Activate?.Invoke();
+            await document.OpenInputAsync(() => new HistoryPickerWindow(DesktopStorage.Root, document.TimeframePreference)
+                .ShowDialog<HistoryChoice?>(host));
+            if (_attached && !document.IsClosed && host.IsActive && !opener.Focus()) Chart.Focus();
+        };
         _toolbar.FitRequested += (_, _) => { document.Activate?.Invoke(); document.FitToData(); };
         AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel, true);
         AddHandler(GotFocusEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Bubble, true);

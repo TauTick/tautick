@@ -13,6 +13,7 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
 {
     // A regular chart accepts a local file, never an offline catalog substitute.
     public bool RequireOriginal { get; init; }
+    public FileSnapshot? OriginalSnapshot => verified.Snapshot();
     public long OriginalLength => verified.Stamp!.Length;
     private long bytes;
     private int blocksRead;
@@ -34,6 +35,8 @@ internal sealed class HistoryLoad(string root, HistoryRequest request, HistoryCa
     private FileKey dataKey = null!;
     public RecordingHeader Header { get; private set; } = null!;
     public RecordingFacts Facts { get; private set; } = null!;
+    // Coverage can start before the first event, and a late print can predate the header.
+    public ulong IdentityStart => Math.Min(Header.DeclaredStart, Facts.FirstActivity ?? Header.DeclaredStart);
     public HistoryOrigin Origin { get; private set; } = null!;
     public HistoryClock Clock { get; private set; }
     public bool Offline => offline;

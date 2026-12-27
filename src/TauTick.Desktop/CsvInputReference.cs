@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop;
@@ -14,6 +15,10 @@ public sealed record CsvInputReference(string Path, string Sha256, long Length, 
     // Once upgraded, incompatible bindings must stay incompatible on restart.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool UsesSharedHistory { get; init; }
+
+    // Include empty days at the edges without widening the set of verified paths.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RecordingDates? CalendarDates { get; init; }
 
     internal static CsvInputReference Selection(CsvInputReference[] recordings)
     {

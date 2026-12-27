@@ -44,7 +44,7 @@ public sealed class GalleryWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.Control) return;
-            if (e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4) { _selector.SelectedIndex = (int)e.Key - (int)Key.D1; e.Handled = true; }
+            if (e.Key is >= Key.D1 and <= Key.D7) { _selector.SelectedIndex = (int)e.Key - (int)Key.D1; e.Handled = true; }
             else if (e.Key == Key.R) { ResetScene(); e.Handled = true; }
         };
         Opened += (_, _) =>
@@ -67,6 +67,7 @@ public sealed class GalleryWindow : Window
             "toolbar" => new ToolbarScene(chrome),
             "settings" => new SettingsScene(),
             "library" => LibraryScene.Create(),
+            "empty" or "calendar" or "conflict" => CalendarScene.Create(Scene, () => _selector.SelectedItem = "library"),
             _ => new ControlsScene()
         };
         if (Scene != "toolbar")

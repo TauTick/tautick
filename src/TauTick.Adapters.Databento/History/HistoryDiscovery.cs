@@ -45,7 +45,7 @@ public sealed partial class LocalMarketData
     public IReadOnlyList<RecordingInventory> Discover(string? symbol = null, CancellationToken cancellation = default)
     {
         using var catalog = new HistoryCatalog(root);
-        return catalog.Discover(symbol, cancellation);
+        return catalog.Discover(symbol, cancellation).Select(row => row.Item).ToList().AsReadOnly();
     }
 }
 
@@ -134,24 +134,26 @@ internal sealed partial class HistoryCatalog
             registered.Value.ChangeTime == null && registered.Value.Stamp == live.Stamp);
     }
 
-    public IReadOnlyList<RecordingInventory> Discover(string? symbol, CancellationToken token)
+    public IEnumerable<(RecordingInventory Item, RecordingHeader Header, FileSnapshot? Snapshot)> Discover(
+        string? symbol, CancellationToken token, bool calendar = false)
     {
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT header,verification,registered_stamp FROM {CurrentRecordings} ORDER BY day,path";
         using var rows = command.ExecuteReader();
-        var result = new List<RecordingInventory>();
         while (rows.Read())
         {
             token.ThrowIfCancellationRequested();
             var header = JsonSerializer.Deserialize<RecordingHeader>(rows.GetString(0))!;
             var verified = rows.IsDBNull(1) ? null : JsonSerializer.Deserialize<Verification>(rows.GetString(1));
             RecordingAvailability status;
+            FileSnapshot? snapshot = null;
             try
             {
                 var live = FileSnapshot.Read(header.Path);
                 var registered = JsonSerializer.Deserialize<FileSnapshot?>(rows.GetString(2));
                 status = !MatchesRegistration(live, registered, verified) ? RecordingAvailability.Changed :
                     verified == null ? RecordingAvailability.Registered : RecordingAvailability.Verified;
+                if (registered == live || status != RecordingAvailability.Changed) snapshot = live;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -161,6 +163,7 @@ internal sealed partial class HistoryCatalog
             foreach (var contract in header.Contracts.Where(c => symbol == null || c.Symbol == symbol))
             {
                 token.ThrowIfCancellationRequested();
+                if (calendar && !FuturesContract.TryResolve(contract.Symbol, null, out _)) continue;
                 Entry? Cached(string series)
                 {
                     if (verified == null || status == RecordingAvailability.Changed) return null;
@@ -168,7 +171,8 @@ internal sealed partial class HistoryCatalog
                     return Find(key) is { Damaged: false } entry && File.Exists(Path.Combine(directory, key.Name))
                         ? entry : null;
                 }
-                var facts = Cached("clock")?.Facts;
+                var minutes = Cached("m1");
+                var facts = Cached("clock")?.Facts ?? (calendar ? minutes?.Minutes?.Overview : null);
                 var coverage = facts?.Coverage.ToArray() ?? [];
                 var gaps = new List<TradeCoverageRange>();
                 var quiet = new List<TradeCoverageRange>();
@@ -198,11 +202,11 @@ internal sealed partial class HistoryCatalog
                     }
                     if (header.DeclaredEnd is { } endTime && cursor < endTime) gaps.Add(new(cursor, endTime));
                 }
-                result.Add(new(header.Path, contract, header.DeclaredStart, header.DeclaredEnd, status,
+                var item = new RecordingInventory(header.Path, contract, header.DeclaredStart, header.DeclaredEnd, status,
                     verified?.Revision, verified?.VerifiedUtc, facts != null, coverage,
-                    HistoryProjection.MergeCoverage(quiet), gaps.AsReadOnly(), Cached("m1") != null, Cached("trades") != null));
+                    HistoryProjection.MergeCoverage(quiet), gaps.AsReadOnly(), minutes != null, Cached("trades") != null);
+                yield return (item, header, snapshot);
             }
         }
-        return result.AsReadOnly();
     }
 }

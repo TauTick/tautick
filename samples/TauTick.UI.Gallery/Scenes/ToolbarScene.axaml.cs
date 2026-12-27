@@ -52,6 +52,7 @@ public partial class ToolbarScene : UserControl
         groups.LeaveRequested += () => { linked = false; Refresh(); };
         toolbar.TimeframeRequested += item => { timeframe = (string)item; Refresh(); };
         toolbar.StepRequested += () => Report("Step event requested.");
+        toolbar.LibraryRequested += _ => Report("Data Library requested.");
         toolbar.SeekRequested += utc => Report("Seek UTC requested: " + utc);
         toolbar.PlayRequested += () => { playing = true; Refresh(); };
         toolbar.PauseRequested += () => { playing = false; Refresh(); };

@@ -80,6 +80,17 @@
     <Setter Property="MinHeight" Value="28" />
   </Style>
   <Style Selector="Button.tau"><Setter Property="Theme" Value="{DynamicResource TauButton}" /></Style>
+  <Style Selector="Button.tau.recordingDay">
+    <Setter Property="Padding" Value="1,2" />
+    <Setter Property="Margin" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <Style Selector="Button.tau.recordingDay.selected">
+    <Setter Property="Background" Value="{DynamicResource TauPressed}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TauAccent}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
   <Style Selector="Button.tauCompact">
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="Padding" Value="8,3" />

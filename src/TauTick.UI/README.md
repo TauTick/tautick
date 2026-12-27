@@ -75,6 +75,12 @@ the callback on other platforms.
 
 ### Data Library
 
+`ChartToolbar.LibraryRequested` passes the opener for focus return. Use `ChartLibrary` on an empty pane when space permits, `InstrumentLibrary` in the symbol flyout or `MenuLibrary` in **…**. These share `CanOpen` with the file actions. Desktop owns the modal window and chart replacement.
+
+Call `HistoryPicker.BeginRefresh` and `FocusFilter` before awaiting catalog retrieval. The filter and Cancel stay available while the previous selection is unavailable. The host owns native window activation. Completing a refresh applies the current filter and leaves focus where the user moved it.
+
+`HistoryPicker.ShowContracts` receives presentation labels, timeframe names and callbacks for date descriptions and preview text. `PickerDates` reports both inclusive dates, year text, timeframe and explicit choices by date. A choice key is opaque to the control. Desktop supplies the adapter’s valid choices, omission option and final validation. The picker raises `OpenRequested`, `FoldersRequested` and `Canceled`. Use the [calendar scenes](../../samples/TauTick.UI.Gallery/README.md#calendar-scenes) to check keyboard traversal, labels and reset.
+
 `WindowHeader` raises `LibraryRequested` for **Menu → Data Library…**. `DataLibraryPanel` raises `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
 
 ## Resources, fonts and component authoring

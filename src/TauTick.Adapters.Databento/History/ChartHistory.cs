@@ -4,7 +4,10 @@ using ZstdSharp;
 
 namespace TauTick.Adapters.Databento;
 
-public sealed record ChartRecording(RecordingHeader Header, string? ExpectedRevision = null, long? ExpectedLength = null);
+public sealed record ChartRecording(RecordingHeader Header, string? ExpectedRevision = null, long? ExpectedLength = null)
+{
+    internal FileSnapshot? ExpectedSnapshot { get; init; }
+}
 
 public sealed record VerifiedChartRecording(HistoryOrigin Origin, long Length);
 
@@ -17,7 +20,8 @@ public sealed partial class LocalMarketData
     /// <summary>One verified selection and one lease for all overview widths. Only
     /// explicit online originals are eligible, including when restoring a layout.</summary>
     public ChartHistory ReadChartHistory(RecordedContract contract, IReadOnlyList<ChartRecording> files,
-        CancellationToken cancellation, Action<int>? processed = null, bool includeDayLocalPrices = false, int? savedYear = null)
+        CancellationToken cancellation, Action<int>? processed = null, bool includeDayLocalPrices = false, int? savedYear = null,
+        int? calendarYear = null)
     {
         if (files.Count == 0) throw new ArgumentException("Select daily recordings.", nameof(files));
         var selected = files.OrderBy(f => f.Header.DeclaredStart).ToArray();
@@ -42,7 +46,8 @@ public sealed partial class LocalMarketData
             var header = file.Header;
             try
             {
-                if (load.Instrument != contract.Id || !PathComparer.Equals(load.Header.Path, header.Path) ||
+                if (file.ExpectedSnapshot is { } snapshot && snapshot != load.OriginalSnapshot ||
+                    load.Instrument != contract.Id || !PathComparer.Equals(load.Header.Path, header.Path) ||
                     load.Header.DeclaredStart != header.DeclaredStart || load.Header.DeclaredEnd != header.DeclaredEnd ||
                     !load.Header.Contracts.SequenceEqual(header.Contracts) ||
                     file.ExpectedLength is { } length && length != load.OriginalLength ||
@@ -65,8 +70,12 @@ public sealed partial class LocalMarketData
         {
             // A legacy single-file workspace can supply the verified decade.
             // Recheck conflicting evidence even when its series is already cached.
-            int? year = loads.Length == 1 && selected[0].ExpectedRevision is not null ? savedYear : null;
-            try { identity = ResolveSelection(plan.Catalog, request, ready.ToArray(), year, cancellation).Contract!; }
+            int? year = calendarYear ?? (loads.Length == 1 && selected[0].ExpectedRevision is not null ? savedYear : null);
+            try
+            {
+                identity = ResolveSelection(plan.Catalog, request, ready.ToArray(), year, cancellation,
+                    fromCalendar: calendarYear.HasValue).Contract!;
+            }
             catch (InvalidDataException ex) { errors.Add(ex.Message); }
         }
         if (errors.Count > 0) throw new InvalidDataException(string.Join("\n", errors));
