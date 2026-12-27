@@ -6,6 +6,8 @@ Use this page to find where a workflow runs, what it can show and which checks c
 
 Open **Menu → Research & replay…** for the [historical research workspace](research-workspace.md). It uses the shared MBO library for progressive multi-day charts, explicit detail, grouped footprints, ordinal tick and range bars, depth heatmaps and portable bookmarks. Paired replay charts share a completed-event cursor. Minute CSV offers candle-only playback. [Validation and limitations](workspace-validation.md#historical-research-workspace)
 
+**Menu → Data Library…** opens the [manual folder inventory](workspace.md#data-library) alongside those panes. Add and rescan several daily GLBX.MDP3 MBO folders. The catalog shares registrations with Research and direct opens. A scan reads file metadata and new or changed headers. Chart selection stays explicit. [Windows and Linux checks](workspace-validation.md#data-library)
+
 The following table covers the regular layout-managed panes.
 
 | Workflow | What you can use | Evidence and limits |

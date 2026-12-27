@@ -21,6 +21,8 @@ Make availability visible across charts. The proposed display uses thin strips b
 
 ## Registering a folder
 
+The [regular workspace Data Library](workspace.md#data-library) now implements manual registration and incremental rescans for daily GLBX.MDP3 MBO folders. See the [catalog contract](local-history.md#manual-folder-scans). Other schemas, calendar selection and strategy loads remain proposals.
+
 Adding a file or folder to the library [registers metadata only](adr/0007-load-history-and-choose-its-source.md). Leave the originals in place. Record paths, sizes, modification times and file identities where available. Read provider headers for the dataset, data type, contract mappings and time bounds they supply. Skip full-file hashing, market event decoding and cache generation during registration.
 
 Show what the catalog knows. The existing [Databento MBO header reader](../src/TauTick.Adapters.Databento/DatabentoMboReader.cs) returns contract mappings, a start time and an optional end time for supported daily recordings. Show declared ranges as provisional. Leave missing details unknown until the relevant records are checked. A header alone cannot establish continuous coverage for every contract.

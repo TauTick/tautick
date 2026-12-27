@@ -208,8 +208,9 @@ internal sealed partial class HistoryCatalog
 
     private string RetiredPath(Guid id) => Path.Combine(directory, $"history-{id:D}.retired");
 
-    private static readonly string OriginalLookup = "SELECT 1 FROM recordings WHERE path=$path" +
-        (OperatingSystem.IsWindows() ? " COLLATE NOCASE" : "");
+    private static readonly string OriginalLookup = OperatingSystem.IsWindows()
+        ? "SELECT 1 FROM windows_recording_paths JOIN recordings USING (path) WHERE key=path_key($path)"
+        : "SELECT 1 FROM recordings WHERE path=$path";
 
     private bool IsOriginal(string path, SqliteTransaction? transaction = null)
     {

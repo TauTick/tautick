@@ -357,6 +357,7 @@ public sealed class PresentationTests
     [InlineData("controls")]
     [InlineData("toolbar")]
     [InlineData("settings")]
+    [InlineData("library")]
     public void EveryStartupSceneCanResetAndCompact(string scene)
     {
         var window = new GalleryWindow(new(scene, true)); window.Show();
@@ -365,6 +366,36 @@ public sealed class PresentationTests
             window.SceneState.DisplayName = "Changed"; window.ResetScene(); window.UpdateLayout();
             Assert.Equal(scene, window.Scene); Assert.Equal("Research chart", window.SceneState.DisplayName);
             Assert.True(window.Bounds.Width < 700);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void LibraryActionsKeepInventoryDuringScanAndResetTheScene()
+    {
+        var window = new GalleryWindow(new("toolbar")); window.Show();
+        try
+        {
+            T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+            Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>()).FindControl<MenuItem>("Library")!
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.UpdateLayout();
+            Assert.Equal("library", window.Scene);
+            void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(4, Find<ListBox>("Files").ItemCount);
+            Click("Add");
+            Assert.Equal(2, Find<ListBox>("Folders").ItemCount);
+            Click("Rescan");
+            Assert.False(Find<Button>("Add").IsEnabled);
+            Assert.False(Find<Button>("Rescan").IsEnabled);
+            Assert.True(Find<Button>("Cancel").IsEnabled);
+            Assert.Equal(1, Find<ListBox>("Files").ItemCount);
+            Click("Cancel");
+            Assert.Contains("Canceled", Find<TextBlock>("Status").Text);
+            Assert.True(Find<Button>("Rescan").IsEnabled);
+            window.ResetScene(); window.UpdateLayout();
+            Assert.Equal(1, Find<ListBox>("Folders").ItemCount);
+            Assert.False(Find<Button>("Cancel").IsEnabled);
         }
         finally { window.Close(); }
     }

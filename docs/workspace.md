@@ -77,6 +77,24 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    accepting replacement bytes. Restore the original input or use **Open Databento file…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
 
+## Data Library
+
+Open **Menu → Data Library…** in a workspace window. Paste an absolute path and press Enter, or leave the field blank and choose **Add folder** to browse. Try the [synthetic recording folder](../tests/TauTick.Desktop.Tests/Fixtures). Repeat for each folder containing daily Databento GLBX.MDP3 MBO files. Add subfolders separately. Adding the same path again checks that folder once.
+
+After a download, choose **Rescan** to check all saved folders. Select a folder to inspect the result at the displayed UTC time. Each path has one row even if it maps several contracts. The preview shows up to three symbols and instrument IDs. Header bounds are provisional receive times with an exclusive end. An unknown end stays unknown. A verified revision identifies the bytes checked on a prior load. It says nothing about continuous trade coverage.
+
+| Result | Next step |
+| --- | --- |
+| New or changed | Open the recording when needed. The reader verifies the revision before relying on prepared history. |
+| Unchanged | The file metadata matched. A header-only registration can still need verification on load. |
+| Missing | The folder was listed but the path was absent. Restore the original and rescan. |
+| Unreadable | Check access and the file format, replace a damaged download and rescan. Any retained header is from the last successful registration. |
+| Folder unavailable | Check the path, reconnect the drive or restore permissions and retry. The previous inventory stays visible with availability unknown. |
+
+Keep browsing the chart during a scan. **Cancel**, Escape in the library or closing it stops pending work. Completed folders remain saved. An interrupted folder keeps its previous inventory. Rescan to finish. Reopening the window shows saved results without visiting the original folders. Folder preferences apply across named layouts.
+
+Scanning leaves files in place and never opens a chart or prepares candles. Use [Open Databento file…](#browse-several-daily-recordings) to select dates explicitly. Loading a whole archive can take a long time. For a period query, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
+
 ## Browse several daily recordings
 
 Use **Ctrl+O** and select daily `.dbn.zst` files together with Ctrl or Shift.

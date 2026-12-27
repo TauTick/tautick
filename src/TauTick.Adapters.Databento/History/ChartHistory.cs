@@ -42,7 +42,7 @@ public sealed partial class LocalMarketData
             var header = file.Header;
             try
             {
-                if (load.Instrument != contract.Id || load.Header.Path != header.Path ||
+                if (load.Instrument != contract.Id || !PathComparer.Equals(load.Header.Path, header.Path) ||
                     load.Header.DeclaredStart != header.DeclaredStart || load.Header.DeclaredEnd != header.DeclaredEnd ||
                     !load.Header.Contracts.SequenceEqual(header.Contracts) ||
                     file.ExpectedLength is { } length && length != load.OriginalLength ||

@@ -8,5 +8,5 @@ internal static class DesktopStorage
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick");
 
     internal static LocalMarketData History(string root, Action<HistoryProgress>? progress = null) =>
-        new(Path.Combine(root, "history"), progress);
+        new(Path.Combine(root, "history"), progress, folderDatabase: Path.Combine(root, "folders.sqlite"));
 }

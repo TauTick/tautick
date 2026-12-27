@@ -49,6 +49,11 @@ public sealed class MainWindow : Window
         Controller = controller; Model = model ?? controller.Windows[0]; Model.Host = this;
         Store = store; _startup = startup;
         _header.ResearchRequested += () => new Research.ResearchWindow().Show(this);
+        _header.LibraryRequested += () =>
+        {
+            if (OwnedWindows.OfType<DataLibraryWindow>().FirstOrDefault() is { } library) library.Activate();
+            else new DataLibraryWindow(DesktopStorage.Root).Show(this);
+        };
         _header.AddChartRequested += () => Controller.AddChart(Model.SelectedTab);
         _header.SaveWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: true);
         _header.LoadWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: false);

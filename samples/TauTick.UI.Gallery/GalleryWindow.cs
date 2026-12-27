@@ -44,7 +44,7 @@ public sealed class GalleryWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.Control) return;
-            if (e.Key is Key.D1 or Key.D2 or Key.D3) { _selector.SelectedIndex = (int)e.Key - (int)Key.D1; e.Handled = true; }
+            if (e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4) { _selector.SelectedIndex = (int)e.Key - (int)Key.D1; e.Handled = true; }
             else if (e.Key == Key.R) { ResetScene(); e.Handled = true; }
         };
         Opened += (_, _) =>
@@ -61,7 +61,14 @@ public sealed class GalleryWindow : Window
         SceneState = new GalleryState();
         var chrome = new WindowHeader();
         _chrome.Content = chrome;
-        Control scene = Scene switch { "toolbar" => new ToolbarScene(chrome), "settings" => new SettingsScene(), _ => new ControlsScene() };
+        chrome.LibraryRequested += () => _selector.SelectedItem = "library";
+        Control scene = Scene switch
+        {
+            "toolbar" => new ToolbarScene(chrome),
+            "settings" => new SettingsScene(),
+            "library" => LibraryScene.Create(),
+            _ => new ControlsScene()
+        };
         if (Scene != "toolbar")
         {
             chrome.Tabs.SetTabs([new("gallery", "Gallery / " + Scene)], "gallery");

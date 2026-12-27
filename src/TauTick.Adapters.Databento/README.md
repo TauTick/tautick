@@ -12,6 +12,8 @@ For [regular historical charts](../../docs/local-history.md#regular-chart-overvi
 
 ## Local history
 
+The [folder discovery API](History/FolderDiscovery.cs) adds manual, incremental inventory to the same registrations. See [manual folder scans](../../docs/local-history.md#manual-folder-scans) for storage, cancellation and header reuse.
+
 [LocalMarketData](History/LocalMarketData.cs) registers daily headers and serves bar and execution requests across recordings through a separate SQLite catalog and indexed files. Each recording’s clock indexes exchange minutes and 15-second intervals containing trades so a narrow query can find late publications without opening every execution file. The reader supplies indexed executions and completed clocks to MarketData for 15-second bars. M1 and higher timeframes use saved minute versions. The history catalog also stores matching definition updates to check the selected contract when a recording folder goes offline. The [command guide](../../docs/local-history.md) describes the range contract, source checks, recovery and Linux measurements. This path does not use or change the recorded-day replay files.
 
 The [shared reader](../../docs/local-history.md#share-reads-and-keep-a-range-offline) coordinates preparation and repair, caches immutable indexes and data, and supports persistent pins. [Session reads](../../docs/local-history.md#trading-sessions-and-contract-rolls) use explicit exchange calendars and trading-date rollover rules. Portable research adds verified relocation and a separate durable observation store. Exported cursors retain every selected path and revision. [Save, inspect and reopen](../../docs/research-references.md)

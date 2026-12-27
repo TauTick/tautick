@@ -1,3 +1,9 @@
+# Data Library
+
+2026-12-27, TAU-51 working changes on `cb44470`, Debug, Avalonia 12.1.5. The [library scene](README.md#data-library-scene) ran from disposable source copies at scale 1. Windows 11 build 26300 used SDK 10.0.302, PID-scoped UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114 with isolated Xvfb, Openbox, D-Bus, XDG profile, AT-SPI and XTEST.
+
+On each platform, startup selected the synthetic folder. Pointer input added the unavailable example, started the simulated scan, canceled it and selected Compact. Ctrl+R restored the November inventory. Inspected wide and compact captures showed readable filenames, wrapping and scrollable lists. Changing the shared Rescan label to “Scan now” appeared in the running process. An invalid button property reported a reload error. Correcting it to “Retry scan” then restoring “Rescan” recovered in the same process. Rescan and Cancel worked again. Both processes exited normally. [Production workspace checks and limits](../../docs/workspace-validation.md#data-library)
+
 # Compact chart toolbar
 
 Recorded 2026-12-19 for TAU-38, Debug on `7b3fceb` plus working changes,

@@ -30,7 +30,7 @@ hit testing on Windows. On Linux it distinguishes a double-click from a drag bef
 calling native `BeginMoveDrag`: Avalonia 12.1.5 X11 consumes TitleBar presses before
 managed click recognition. Interactive children use their own roles. Caption buttons retain native
 hit testing, accessible names, tooltips and keyboard invocation. Application menu
-items raise `ResearchRequested`, `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
+items raise `LibraryRequested`, `ResearchRequested`, `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
 and `ExitRequested`. Desktop owns the dialogs, persistence and chart lifetimes.
 The host retains a normal native Window and its
 close policy. The tab bar instance survives header markup reload. `SetRestoreBounds`
@@ -72,6 +72,10 @@ On Windows, the pinned `BorderOnly` implementation drops `WS_SYSMENU`.
 [12.1.5 window-style callback](https://github.com/AvaloniaUI/Avalonia/blob/12.1.5/src/Avalonia.Controls/Platform/Win32Properties.cs)
 so Alt+Space keeps its native menu without adding another title bar. Avalonia ignores
 the callback on other platforms.
+
+### Data Library
+
+`WindowHeader` raises `LibraryRequested` for **Menu → Data Library…**. `DataLibraryPanel` raises `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
 
 ## Resources, fonts and component authoring
 
