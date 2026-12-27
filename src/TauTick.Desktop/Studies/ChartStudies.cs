@@ -140,9 +140,10 @@ public sealed class ChartStudies : IChartSettingsParticipant
         {
             CancelFingerprint();
             _fingerprintData = input;
-            _fingerprintCancellation = input is null ? null : new();
+            var prepared = workspace?.OverviewFingerprint;
+            _fingerprintCancellation = input is null || prepared is not null ? null : new();
             var source = _fingerprintCancellation;
-            _fingerprint = workspace?.LegacyBinding is { } binding ? Task.FromResult(binding.Overview) :
+            _fingerprint = prepared is not null ? Task.FromResult(prepared) :
                 input is null ? null : Task.Run(() => Fingerprint(input, source!.Token));
         }
         _datasetStaged = true;

@@ -15,6 +15,7 @@ internal sealed partial class ChartView : UserControl
 {
     private readonly ChartDocument _document;
     private readonly ChartToolbar _toolbar = new();
+    private readonly MenuItem _loadFootprints = new() { Header = "Load footprint detail" };
     private const string FootprintLegend = "Bid × Ask · ? unknown · * partial · † missing";
     private const string HistoryHint = "Historical candles only. Open one MBO recording for replay, resting liquidity and footprints.";
     private readonly TextBlock _importStatus = new()
@@ -76,7 +77,9 @@ internal sealed partial class ChartView : UserControl
         _toolbar.IndicatorsRequested += (_, _) => document.OpenIndicators();
         var indicatorMenu = new MenuItem { Header = "Indicators… (Ctrl+I)" };
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
-        Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu } };
+        AutomationProperties.SetAutomationId(_loadFootprints, "LoadFootprints");
+        _loadFootprints.Click += (_, _) => document.RequestFootprints();
+        Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu, _loadFootprints } };
         configurePane?.Invoke(_toolbar);
         var cancelImport = new Button { Content = "Cancel", Classes = { "chartAction", "primary" }, Width = 62 };
         AutomationProperties.SetAutomationId(cancelImport, "CancelImport");
@@ -226,13 +229,13 @@ internal sealed partial class ChartView : UserControl
         if (source is null || !Chart.CloseFootprintZoom) return null;
         if (source.Day is null) return "Candles · minute CSV has no execution-by-price detail.";
         if (Chart.CrowdedFootprintRows) return "Candles · stretch the price axis to read footprint rows.";
-        if (!_document.CanLoadFootprints) return "Candles · zoom or pan to load footprint detail.";
-        _document.RequestFootprints();
+        if (_document.CanLoadFootprints) return "Candles · right-click the chart and choose Load footprint detail.";
         if (_document.Footprints is null)
         {
             if (_document.WaitingForReplayFootprints) return "Waiting for the first replay frame…";
-            return _document.FootprintError ?? (_document.DisplayedReplay?.State == PlaybackState.Failed
-                ? "Footprint detail unavailable for this replay." : "Preparing footprint detail…");
+            if (_document.DisplayedReplay?.State == PlaybackState.Failed) return "Footprint detail unavailable for this replay.";
+            return _document.FootprintError ?? (_document.LoadingFootprints
+                ? "Preparing footprint detail…" : "Candles · footprint detail unavailable.");
         }
         return Chart.ShowingFootprints ? FootprintLegend
             : _document.Dataset is null ? "No published price levels. Hover an interval for coverage."
@@ -252,6 +255,7 @@ internal sealed partial class ChartView : UserControl
         _document.TransportAvailabilityChanged += RefreshTransport;
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
+        Chart.FittedToData += _document.ClearTimeFocus;
         Chart.ViewportChanged += RangeChanged;
         Chart.FootprintZoomChanged += RefreshDetail;
         if (!_document.IsWorkspaceHosted) _document.WindowOwner = GetWindow;
@@ -267,6 +271,7 @@ internal sealed partial class ChartView : UserControl
         _document.TransportAvailabilityChanged -= RefreshTransport;
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
+        Chart.FittedToData -= _document.ClearTimeFocus;
         Chart.ViewportChanged -= RangeChanged;
         Chart.FootprintZoomChanged -= RefreshDetail;
         if (_document.WindowOwner == GetWindow) _document.WindowOwner = null;
@@ -286,7 +291,16 @@ internal sealed partial class ChartView : UserControl
     }
 
     private Window? GetWindow() => TopLevel.GetTopLevel(this) as Window;
-    private void RangeChanged() { if (!_refreshing) _document.SetViewport(Chart.VisibleTimeRange, Chart.ManualPriceRange); }
+    private void RangeChanged()
+    {
+        if (_refreshing) return;
+        // The surface already applied this gesture. Avoid echoing every pointer sample through
+        // the toolbar, coverage summary and transport. Semantic zoom has its own notification.
+        _refreshing = true;
+        try { _document.SetViewport(Chart.VisibleTimeRange, Chart.ManualPriceRange); }
+        finally { _refreshing = false; }
+        if (!ReferenceEquals(_shownSource, _document.Source)) Refresh();
+    }
 
     private void Refresh()
     {
@@ -312,6 +326,8 @@ internal sealed partial class ChartView : UserControl
             _importStatus.Text = session.CanCancel ? session.Status : "";
             _toolbar.CanOpen = _document.CanChangeMembership;
             _toolbar.CanFit = _document.Extent is not null && !session.IsClosed;
+            _loadFootprints.IsVisible = _document.Source?.Day is not null && _document.DisplayedReplay is null;
+            _loadFootprints.IsEnabled = _document.CanLoadFootprints;
             var observations = _document.DisplayedReplay is { } frame ? frame.Intervals : _document.Source?.Intervals;
             Chart.SetIntervals(observations);
             var summary = _document.Source?.Summary(observations) ?? (session.Dataset is { } accepted

@@ -8,10 +8,8 @@ public sealed partial class ChartDocument
     private readonly Func<RecordingTimeline, string, CancellationToken, Task<FootprintSeries>> prepareFootprints;
     private CancellationTokenSource? detailLifetime;
     private readonly Dictionary<ChartTimeframe, Task<FootprintSeries>> projections = [];
-    // A fitted or restored viewport can already be wide enough for footprint
-    // rows. Wait for navigation before requesting a second pass over the MBO.
-    private bool navigated;
-    internal bool CanLoadFootprints => navigated || projections.Count != 0 || DisplayedReplay is not null;
+    internal bool CanLoadFootprints => Source?.Day is not null && CanChangeTimeframe && CurrentDetail is null;
+    internal bool LoadingFootprints => CurrentDetail is { IsCompleted: false };
     private Task<FootprintSeries>? CurrentDetail => Source is { } source ? projections.GetValueOrDefault(source.Timeframe) : null;
 
     internal FootprintSeries? Footprints => DisplayedReplay is { } frame ? frame.Footprints
@@ -40,9 +38,11 @@ public sealed partial class ChartDocument
         {
             SetRangePick(RangePick.None);
             TimeframePreference = timeframe;
+            // A fitted overview tracks the whole selection, including partial edge candles.
+            if (_range != Extent) _requestedRange ??= _range;
             Source = Session.Source!.WithTimeframe(timeframe);
-            navigated = false;
-            _range = Source.Extent;
+            _range = Source.ConstrainTimeRange(_requestedRange);
+            _studies?.StageDataset();
             DatasetChanged?.Invoke();
             Changed?.Invoke();
         }
@@ -51,9 +51,8 @@ public sealed partial class ChartDocument
     internal void RequestFootprints()
     {
         VerifyAccess();
-        if (IsClosed || DisplayedReplay is not null || Replay?.Preparing == true ||
-            Source?.Day is not { } day || Session.InputReference is not { } input ||
-            CurrentDetail is not null) return;
+        if (!CanLoadFootprints || Replay?.Preparing == true ||
+            Source?.Day is not { } day || Session.InputReference is not { } input) return;
         var lifetime = detailLifetime ??= new CancellationTokenSource();
         var token = lifetime.Token;
         if (!projections.TryGetValue(ChartTimeframe.M1, out var minutes))
@@ -70,6 +69,7 @@ public sealed partial class ChartDocument
             projections.Add(timeframe, task);
             _ = Observe(task);
         }
+        Changed?.Invoke();
 
         async Task Observe(Task<FootprintSeries> task)
         {
@@ -96,7 +96,6 @@ public sealed partial class ChartDocument
         detailLifetime?.Cancel();
         detailLifetime?.Dispose();
         detailLifetime = null;
-        navigated = false;
         projections.Clear();
     }
 }

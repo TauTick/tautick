@@ -1,3 +1,43 @@
+# Historical candle navigation
+
+TAU-56, 2026-12-27. Compared unchanged `7070627` with the working changes in Release. The [synthetic DBN writer](../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs) supplied November 2023 ESZ2023, ID 7, with four trades per minute at 15-second intervals. The first day had 1,440 M1 candles. The month had 37,440 across 26 files with 9–12 November absent. The native hosts, inputs, profiles and captures stayed outside Git.
+
+## Windows desktop timing
+
+Windows 11 x64 build 26300, Ryzen 7 2700X, Radeon RX 580, 1920 × 1200 at 60 Hz, scale 1, SDK 10.0.302. The same disposable native host mounted the regular `ChartView` and toolbar at 1100 × 760 DIP, with a 1100 × 728 chart. It opened the files through the workspace loader, then selected M1. These runs exclude loading, study overlays, picker interaction and footprint detail.
+
+For each pan and zoom run, fit, zoom four wheel units at (514, 347), then post 360 routed mouse samples at 120 Hz for three seconds. Pan held the primary button and moved horizontally by 187 × sin(0.049 × sample) DIP. Zoom alternated 30 steps of +0.23 and 30 of −0.23 wheel units. The switch run started fitted and dispatched M5, M15, M30, H1, H4 and M1 four times at 150 ms intervals.
+
+The host timestamped input posting, handler entry and return with the performance counter. A small sibling visual encoded the latest changed viewport or width in the same window update. A separate thread sampled the marker with Win32 GetPixel on the desktop DC. The first observation of each distinct code gave a desktop presentation estimate, including sampling delay. Coalesced inputs count toward handler time. Only observed updates contribute to visible response. An initial sampler with a thread sleep undersampled the display. Both comparisons below used the same revised sampler with a 1.6 ms minimum pause between reads, observing about 60 samples per second including the read itself.
+
+Each cell gives **before → after**. Handling measures the dispatched operation. Visible response measures posting to the observed desktop marker. A long gap exceeds 25 ms, or 1.5 refresh periods. Input queue delay from posting to handler entry at p95 was 2.93 → 2.95 ms for day pan, 0.55 → 0.08 ms for day zoom, 0.08 → 0.35 ms for month pan and 0.11 → 0.06 ms for month zoom.
+
+| Workload | Handler p95 ms | Visible p95 ms | Distinct updates | Updates/s | Long gaps | Longest gap ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Day pan | 4.68 → 2.70 | 40.29 → 41.56 | 179 → 181 | 59.27 → 59.95 | 2 → 0 | 32.81 → 18.59 |
+| Day zoom | 0.74 → 0.40 | 41.95 → 35.74 | 181 → 181 | 59.96 → 59.96 | 0 → 0 | 19.33 → 17.74 |
+| Month pan | 2.04 → 1.06 | 39.77 → 41.66 | 181 → 181 | 59.96 → 59.95 | 0 → 0 | 18.66 → 18.35 |
+| Month zoom | 1.82 → 0.97 | 37.44 → 36.54 | 181 → 181 | 59.95 → 59.95 | 0 → 0 | 18.59 → 18.01 |
+
+After the change, sustained motion tracked the nominal 60 Hz refresh rate. All four rates were fractionally below a strict 60 fps, and some updates exceeded 16.67 ms. Pan handler times decreased but observed pan response p95 increased slightly. The worst observed post-change motion response was 44.12 ms. One run per case and desktop sampling cannot establish physical scanout, hardware input latency or a guaranteed frame rate.
+
+All 24 switches per input and revision appeared within **100 ms**. Day p95/maximum was 23.14/37.12 → 28.04/28.15 ms. Month p95/maximum was 27.22/40.96 → 22.88/36.94 ms. Corresponding synchronous handler p95 was 4.53 → 3.72 and 2.68 → 2.26 ms. Separately, a fitted M1 software `RenderTargetBitmap.Render` call after five warmups measured p95 3.18 → 3.02 ms for the day and 4.07 → 3.13 ms for the month over 50 calls apiece. Those calls measure redraw work only.
+
+## Native input and history access
+
+Disposable launchers hosted the production workspace with a private storage root, supplying the day via the file picker interface and the month via a Data Library calendar selection. The checks exercised chart interactions after opening. The [picker walkthrough](#recording-calendar) covers choosing files and dates. Both platforms used a bar-based VWAP. Inspected captures showed the gap with unknown volume and a break in VWAP, the updated toolbar and tab, candle values and the study readout. Saved M15 time and manual price bounds matched exactly on restart.
+
+- **Windows**, same display and SDK. PID-scoped UI Automation, native mouse and key events exercised wheel, diagonal pan, both axes, Ctrl+0, timeframe dropdown, keyboard selection and close. M1 → M15 on the day and M1 → H4 on the month retained both time and price bounds. A close view showed candles and the chart context menu offered **Load footprint detail**.
+- **Ubuntu 22.04.5 x64 under WSL2**, SDK 10.0.114, scale 1. A private 1450 × 1000 Xvfb display with GLX disabled, D-Bus session, XDG profile and Openbox hosted the workspace. PID-scoped AT-SPI and XTEST exercised wheel, plot drag, both axes, M1 → M15 via the dropdown and keyboard, close zoom, Ctrl+0 and Alt+F4. Both switches retained the exact bounds. All three processes exited successfully. Xvfb supplies no physical display timing.
+
+Linux `strace -f -yy -ttt -e trace=%file,read,pread64` identified recording, history and SQLite activity during opening. From the first navigation input to just before closing, **zero** traced calls referenced those inputs or caches in either the 12.56 s day run or the 15.85 s month run. The [pane tests](../tests/TauTick.Desktop.Tests/RecordingSelectionTests.Navigation.cs) also check no history progress, immutable projection reuse, rapid switches and resizing, a separate pane, incompatible and restored study anchors, and Fit at a constrained width. [Chart tests](../tests/TauTick.Charting.Tests/ChartInteractionTests.cs) check the wheel anchor to one UTC tick and original OHLCV across a large gap.
+
+### Price reset with one H4 candle
+
+On both Windows and isolated Ubuntu, a separate two-hour file supplied 120 M1 candles. Twelve wheel steps narrowed the view to about 13½ minutes. Dragging the price axis set a manual scale. Switching to H4 showed one candle across the fitted range. After a double-click on the price labels, M1 returned to the exact original UTC bounds with automatic prices. The bounds were 00:54:08.3485870–01:07:35.8765014 on Windows and 00:54:13.1311814–01:07:40.6590959 on Ubuntu.
+
+With H4 already fitted and prices automatic, a plot double-click, Ctrl+0 and the toolbar **Fit** each returned M1 to 00:00–02:00 UTC. Inspected captures showed the same candle positions along the time axis after the price reset and the complete two hours after each Fit. The two Linux navigation traces contained no recording, history cache or SQLite references during these inputs. The pane tests also cover restoring the current full H4 range without losing the narrower M1 window.
+
 # Recording calendar
 
 TAU-55 working changes on `1a499d7`, 2026-12-27. The [chart picker](workspace.md#open-a-chart-by-date) used an isolated profile on each platform. Timing runs used disposable source copies with a Stopwatch. The catalog held 31 synthetic daily GLBX.MDP3 MBO files from the [test writer](../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs), each with 192 trades. One ESZ2023 mapping, ID 7, covered 30 October through 29 November 2023 with no 31 October recording and two competing 1 November paths. Their prices were deliberately far apart.

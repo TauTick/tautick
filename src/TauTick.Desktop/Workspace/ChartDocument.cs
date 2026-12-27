@@ -24,6 +24,8 @@ public sealed partial class ChartDocument : IChartDocument
     internal UnreadableChartInput? UnreadableInput { get; private set; }
     internal const string InputRecoveryNotice = "The saved input reference could not be read. Use Open Databento file to choose a replacement.";
     private ChartTimeRange? _range;
+    // Keep the requested interval while a wider candle or a shorter extent constrains it.
+    private ChartTimeRange? _requestedRange;
     private string _year = "";
 
     internal ChartDocument(Guid id, IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null,
@@ -112,17 +114,23 @@ public sealed partial class ChartDocument : IChartDocument
     internal void SetViewport(ChartTimeRange? range, ChartPriceRange? price)
     {
         VerifyAccess();
-        if (IsClosed || (Equals(_range, range) && ManualPriceRange == price)) return;
-        navigated = true;
+        if (IsClosed) return;
+        if (_range == range && ManualPriceRange == price) return;
+        if (_range != range) ClearTimeFocus();
         ManualPriceRange = price;
         _range = range;
         Changed?.Invoke();
     }
 
+    // At coarse widths the visible range can already span the recording. Only a
+    // time change or an explicit Fit should discard the finer timeframe's focus.
+    internal void ClearTimeFocus() => _requestedRange = null;
+
     public void FitToData()
     {
         VerifyAccess();
         if (IsClosed || Extent is not { } extent) return;
+        ClearTimeFocus();
         SetViewport(extent, null);
         FitRequested?.Invoke();
     }
@@ -302,6 +310,7 @@ public sealed partial class ChartDocument : IChartDocument
             UnreadableInput = null;
             _unresolvedYear = null;
             _range = Extent;
+            _requestedRange = null;
             ManualPriceRange = null;
             // Detaching can immediately notify every chart that the group catalog changed.
             _studies?.StageDataset();

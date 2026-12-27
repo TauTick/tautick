@@ -15,6 +15,34 @@ namespace TauTick.Charting.Tests;
 public sealed class ChartInteractionTests
 {
     [AvaloniaFact]
+    public void RepeatedWheelZoomHoldsUtcInsideAMonthGapAndInspectsTheExactLastCandle()
+    {
+        var start = ChartFixtures.Start;
+        var last = new Bar(start.AddDays(29), ChartFixtures.Minute, 112.25m, 114, 110, 113, 42);
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Dataset(new(start, ChartFixtures.Minute, 99, 99, 99, 99, 0), last));
+        using var host = new Host(chart);
+        var plot = chart.PreparedLayout!.Plot;
+        var point = new Point(plot.Left + plot.Width * 0.37, plot.Center.Y);
+        decimal AtPointer() => chart.Viewport!.StartTicks + 0.37m * (chart.Viewport.EndTicks - chart.Viewport.StartTicks);
+        foreach (var delta in new[] { 4, 8, 15, -3, 10, -5 })
+        {
+            var before = AtPointer();
+            host.Window.MouseWheel(point, new(0, delta));
+            Assert.InRange(Math.Abs(AtPointer() - before), 0, 1);
+            Assert.Null(chart.InspectedBar);
+            Assert.Empty(chart.PreparedLayout!.Candles);
+        }
+        Assert.True(chart.TryRestoreTimeRange(new(last.StartUtc.AddMinutes(-3).Ticks, last.EndUtc.Ticks)));
+        var x = chart.PreparedLayout!.Coordinates.CenterX(last);
+        host.Window.MouseMove(new(x, point.Y));
+        Assert.Same(last, chart.InspectedBar);
+        Assert.Contains("O 112.25   H 114\nL 110   C 113\nV 42", chart.InspectionReadout);
+        chart.FitToData();
+        Assert.Equal(new ChartTimeRange(start.Ticks, last.EndUtc.Ticks), chart.VisibleTimeRange);
+    }
+
+    [AvaloniaFact]
     public void SetDatasetInputPanZoomResetReplaceAndClearUseTheRealControl()
     {
         var chart = new BarChart();

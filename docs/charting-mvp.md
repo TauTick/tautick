@@ -4,17 +4,17 @@ The original viewer design (2026-11-06) established a native .NET/Avalonia chart
 
 ## Delivered viewer
 
-The public ESZ5 sample supplies 960 minute bars from part of a session. The viewer displays contract, timeframe and UTC coverage, preserves gaps and rejects invalid replacements. See the [sample guide](sample-data/README.md) and the dated [integration](mvp-validation.md) and [navigation](chart-control.md#navigation-validation--2026-11-07) checks. Presented-frame measurements remain open.
+The public ESZ5 sample supplies 960 minute bars from part of a session. The viewer displays contract, timeframe and UTC coverage, preserves gaps and rejects invalid replacements. See the [sample guide](sample-data/README.md) and the dated [integration](mvp-validation.md) and [navigation](chart-control.md#navigation-validation--2026-11-07) checks. [Regular workspace measurements](workspace-validation.md#historical-candle-navigation) cover desktop updates on a 60 Hz Windows display. Physical scanout timing remains open.
 
 ## One chart, multiple representations
 
-A candle and a Bid × Ask footprint represent the same bar in the desktop workspace. Both use the same time and price transforms, inspection and selection. Zoom reveals executed volume at its original prices when the rows and columns are legible. The workspace reads a UTC minute basis on demand in Overview and uses the published replay frame during playback. CSV supplies candles. [Delivered zoom rule](chart-control.md#bid--ask-footprints) · [Calculation and synthetic fixture](time-bars.md#footprint-for-one-time-bar)
+A candle and a Bid × Ask footprint represent the same bar in the desktop workspace. Both use the same time and price transforms, inspection and selection. Zoom reveals executed volume at its original prices when the rows and columns are legible. In Overview, the chart’s **Load footprint detail** command requests a UTC minute basis from one daily recording. Playback uses the published replay frame. CSV supplies candles. [Delivered zoom rule](chart-control.md#bid--ask-footprints) · [Calculation and synthetic fixture](time-bars.md#footprint-for-one-time-bar)
 
 ATAS documents automatic candle/footprint transitions and separately configurable price-level grouping. Regular panes use exact-price Bid × Ask. The [Research window](research-workspace.md#display-and-bar-rules) also supports grouped rows and explicit display toggling. [ATAS chart modes](https://help.atas.net/en/support/solutions/articles/72000602349-chart-display-modes) · [ATAS scale function](https://help.atas.net/en/support/solutions/articles/72000602462-scale-function)
 
 If bars and footprint detail come from different sources, verify instrument identity, timestamps, bar boundaries, trade eligibility and coverage before treating them as representations of the same data. Matching a symbol and approximate timestamp is insufficient.
 
-For the [proposed library](local-market-data.md#from-a-year-of-candles-to-one-minute-of-trades), zoom may reveal a loaded footprint. If more history is needed, offer **Load data** for the selected interval. This [explicit loading decision](adr/0007-load-history-and-choose-its-source.md) changes the current overview behavior where zoom can trigger preparation of the day's price levels.
+For the [proposed library](local-market-data.md#from-a-year-of-candles-to-one-minute-of-trades), zoom may reveal a loaded footprint. If more history is needed, offer **Load data** for the selected interval. The [regular chart](workspace.md#navigate-loaded-candles) follows this [explicit loading decision](adr/0007-load-history-and-choose-its-source.md) for historical price levels.
 
 ## Replay navigation
 

@@ -527,7 +527,7 @@ public sealed partial class WorkspaceReplayTests
     }
 
     [AvaloniaFact]
-    public async Task ColdOverviewFootprintsWaitForReplayThenLoadAfterPreparationFails()
+    public async Task ColdOverviewFootprintsStillRequireAnExplicitRequestAfterReplayPreparationFails()
     {
         ulong start = (ulong)(Start - DateTimeOffset.UnixEpoch).Ticks * 100;
         using var fixture = new SyntheticMboFile(start, singleContract: true, end: start + 8 * 3600 * Second);
@@ -566,7 +566,11 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal("Waiting for the first replay frame…", preparingStatus);
             Assert.False(startedDuringPreparation);
 
-            await Until(() => document.Frame?.State == PlaybackState.Failed && started.Task.IsCompleted);
+            await Until(() => document.Frame?.State == PlaybackState.Failed);
+            Assert.False(started.Task.IsCompleted);
+            Assert.Contains("Load footprint detail", status.Text);
+            document.RequestFootprints();
+            await Until(() => started.Task.IsCompleted);
             Assert.Equal("Preparing footprint detail…", status.Text);
             finish.SetResult();
             await Until(() => view.Chart.ShowingFootprints);
@@ -607,7 +611,11 @@ public sealed partial class WorkspaceReplayTests
             var status = WorkspaceTestUi.Toolbar(view).FindControl<TextBlock>("FootprintStatus")!;
             Assert.True(string.IsNullOrEmpty(status.Text));
             doc.SetViewport(new(Start.Ticks, Start.AddMinutes(5).Ticks), new(99.95m, 100.05m));
+            var load = view.Chart.ContextMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == "Load footprint detail");
+            Assert.True(load.IsEnabled);
+            load.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => view.Chart.ShowingFootprints && status.Text?.Contains("Bid × Ask") == true);
+            Assert.False(load.IsEnabled);
             window.UpdateLayout();
             Assert.Equal(plotSize, view.Chart.Bounds.Size);
             doc.FitToData();
