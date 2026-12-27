@@ -542,7 +542,7 @@ public sealed partial class RecordingSelectionTests
     }
 
     [AvaloniaFact]
-    public async Task RestoringCloseM15ViewportWaitsForNavigationBeforeReadingFootprints()
+    public async Task RestoringAndNavigatingCloseM15ViewportRequiresAnExplicitFootprintRequest()
     {
         picker.Paths = [Write(0)];
         var chart = Chart();
@@ -564,9 +564,16 @@ public sealed partial class RecordingSelectionTests
             window.UpdateLayout();
             Assert.True(view.Chart.CloseFootprintZoom);
             Assert.False(view.Chart.CrowdedFootprintRows);
-            Assert.False(restored.CanLoadFootprints);
+            Assert.True(restored.CanLoadFootprints);
             Assert.False(detail.Task.IsCompleted);
             restored.SetVisibleTimeRange(new(Start.Ticks, Start.AddMinutes(15).Ticks));
+            restored.SetTimeframe(ChartTimeframe.H4);
+            restored.SetTimeframe(ChartTimeframe.M15);
+            Assert.Equal(new(Start.Ticks, Start.AddMinutes(15).Ticks), view.Chart.VisibleTimeRange);
+            Assert.True(restored.CanLoadFootprints);
+            Assert.Single(view.Chart.PreparedLayout!.Candles);
+            Assert.False(detail.Task.IsCompleted);
+            restored.RequestFootprints();
             await detail.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         }
         finally { window.Close(); chart.Close(); restored.Close(); }

@@ -8,7 +8,7 @@ Skia backend. It has no adapter dependency, file access or market calculations.
 
 ## Bid × Ask footprints
 
-The main workspace supplies immutable price levels for the same instrument, timeframe and cursor as its candles. A bar slot enters close zoom at 96 logical pixels and leaves below 76. The columns must also fit their largest visible quantities, with six extra pixels to enter. The minimum vertical distance uses the smaller of the known tick and observed adjacent price spacing. Rows need a text line plus two pixels, with four extra pixels to enter. A flat one-price chart can show its single row. Horizontal wheel or axis zoom and vertical axis stretch use the normal transforms at each display scale.
+The main workspace supplies immutable price levels for the same instrument, timeframe and cursor as its candles. A regular historical pane uses the [explicit detail command](workspace.md#replay-a-recorded-range) for one recording. Zoom alone reveals only prepared rows. A bar slot enters close zoom at 96 logical pixels and leaves below 76. The columns must also fit their largest visible quantities, with six extra pixels to enter. The minimum vertical distance uses the smaller of the known tick and observed adjacent price spacing. Rows need a text line plus two pixels, with four extra pixels to enter. A flat one-price chart can show its single row. Horizontal wheel or axis zoom and vertical axis stretch use the normal transforms at each display scale.
 
 Each visible slot retains a slim OHLC body and wick. The left column shows seller-initiated volume and the right column buyer-initiated volume. A separate `?n` shows unknown volume. A suffix on the ask cell marks the coverage of the whole bar (`*` partial, `†` missing). Unpriced intervals keep their UTC slot. Hovering identifies the interval, row price and side quantities. In Research the row price can be the lower bound of a group of ticks. Prepared levels carry the group width. For each visible group the chart centers the text within the portion of its price band intersecting the viewport. The layout checks the distance between displayed centers after clipping. When adjacent labels cannot fit, all candles keep their usual positions and widths. Regular panes retain exact prices. The renderer shapes visible price rows and clips the cells, text, wick and selection at the plot. Loading, unavailable detail and crowded rows retain candles and a status in the workspace.
 
@@ -90,7 +90,7 @@ geometry, axis labels or pens. Readout text is reshaped only when its bar or lay
 changes. Framework drawing/recording can still allocate and redraw cached content.
 
 The composed real CSV workflow is recorded in the [integration report](mvp-validation.md).
-Navigation results and the historical renderer evidence are recorded separately below.
+See [regular historical navigation](workspace-validation.md#historical-candle-navigation) for day and month input, native screen timing and file-access checks. Earlier navigation and renderer evidence follows below.
 
 ## Drawing and coordinate decisions
 
@@ -352,7 +352,9 @@ frame timings/input latency, and the separate real CSV-to-candles integration.
 A chart document can capture `VisibleTimeRange` and nullable `ManualPriceRange` on `ViewportChanged` and reapply both with `TryRestoreTimeRange` followed by `TryRestorePriceRange` when Dock recreates the surface. A null price range selects automatic fitting. Time-only listeners can use `VisibleTimeRangeChanged`. A saved range must fit inside the
 chart's fitted time range and span at least one bar interval. This rule also applies
 when the Inspector supplies an entire UTC day, with or without priced bars.
-Restoring the full range calls `FitToData`. This API does not read files or rebuild bars. The desktop
+Restoring the full range also restores automatic prices. Only an explicit `FitToData` call, plot double-click or Ctrl+0 raises `FittedToData` before the viewport notifications, even when the chart already shows the full range. This lets a host distinguish Fit from a price-axis reset when one candle fills the chart.
+
+A regular workspace chart [constrains the UTC window](workspace.md#navigate-loaded-candles) to the selected projection before restoring it. This API does not read files or rebuild bars. The desktop
 [chart-host interface](workspace.md#chart-host-interface) owns lifetime and
 feature settings; consumers must not keep a control as the chart's identity.
 

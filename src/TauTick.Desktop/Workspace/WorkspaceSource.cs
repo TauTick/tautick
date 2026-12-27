@@ -14,10 +14,11 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
 {
     internal sealed record StudyBinding(IReadOnlyList<string> Previous, string Overview);
     internal sealed record Projection(IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, ChartTimeRange Extent,
-        StudyBinding? Binding = null);
+        StudyBinding? Binding, string? Fingerprint);
     internal IReadOnlyDictionary<ChartTimeframe, Projection>? History { get; init; }
     internal bool IsMultiDay => History is not null && Day is null;
     internal StudyBinding? LegacyBinding { get; init; }
+    internal string? OverviewFingerprint => History?[Timeframe].Fingerprint ?? LegacyBinding?.Overview;
     internal bool MissingContractYearOnly { get; init; }
 
     // Verify every prepared width before saving, even if the user has not
@@ -63,6 +64,17 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
         var view = History[timeframe];
         return this with { Timeframe = timeframe, Intervals = view.Intervals, Extent = view.Extent,
             Overview = view.Overview, LegacyBinding = view.Binding };
+    }
+
+    internal ChartTimeRange ConstrainTimeRange(ChartTimeRange? requested)
+    {
+        if (requested is null) return Extent;
+        var duration = requested.EndUtcTicks - requested.StartUtcTicks;
+        var span = Math.Clamp(duration, Timeframe.Width().Ticks, Extent.EndUtcTicks - Extent.StartUtcTicks);
+        // Expand about the original midpoint. Only move it if an edge would fall outside the loaded data.
+        var start = Math.Clamp(requested.StartUtcTicks + (duration - span) / 2,
+            Extent.StartUtcTicks, Extent.EndUtcTicks - span);
+        return new(start, start + span);
     }
 
     internal static async Task<WorkspaceSource?> LoadCsvAsync(Stream input, CsvFile file, CsvInputReference? expected,

@@ -168,6 +168,8 @@ public sealed partial class BarChart : Control
     internal ChartViewport? Viewport => _viewport;
     public event Action? VisibleTimeRangeChanged;
     public event Action? ViewportChanged;
+    /// <summary>Raised before viewport notifications for an explicit Fit, even when already fitted.</summary>
+    public event Action? FittedToData;
     public ChartPriceRange? ManualPriceRange => _viewport?.ManualPriceRange;
 
     public bool TryRestorePriceRange(ChartPriceRange? range)
@@ -197,7 +199,7 @@ public sealed partial class BarChart : Control
             || range.EndUtcTicks <= range.StartUtcTicks
             || range.EndUtcTicks - range.StartUtcTicks < _interval.Ticks) return false;
         if (range.StartUtcTicks == _fittedViewport.StartTicks && range.EndUtcTicks == _fittedViewport.EndTicks)
-            FitToData();
+            ApplyFit(explicitFit: false);
         else SetVisibleTimeRange(new(range.StartUtcTicks, TimeSpan.Zero), new(range.EndUtcTicks, TimeSpan.Zero));
         return true;
     }
@@ -318,7 +320,9 @@ public sealed partial class BarChart : Control
     }
 
     /// <summary>Fits the complete accepted dataset without changing its bars or timeframe.</summary>
-    public void FitToData()
+    public void FitToData() => ApplyFit(explicitFit: true);
+
+    private void ApplyFit(bool explicitFit)
     {
         VerifyAccess();
         FinishPendingClick(dispatch: true);
@@ -326,6 +330,7 @@ public sealed partial class BarChart : Control
         ResetInteraction();
         _viewport = _fittedViewport;
         InvalidateLayout();
+        if (explicitFit) FittedToData?.Invoke();
         VisibleTimeRangeChanged?.Invoke();
         ViewportChanged?.Invoke();
     }

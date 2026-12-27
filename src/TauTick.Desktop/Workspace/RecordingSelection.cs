@@ -3,6 +3,7 @@ using DatabentoDotNet.Dbn;
 using NodaTime;
 using TauTick.Adapters.Databento;
 using TauTick.Charting;
+using TauTick.Desktop.Studies;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop.Workspace;
@@ -161,8 +162,12 @@ internal static class RecordingSelection
                 var prices = priced.Select(b => old.GetValueOrDefault((timeframe, b.StartUtc), b)).OfType<Bar>().ToArray();
                 if (prices.Length > 0) dayLocal = new(identity, source, prices);
             }
-            views.Add(timeframe, new(intervals, overview, extent, restoreAnchors
-                ? WorkspaceSource.StudyBindingFor(overview, expected, year, stop, dayLocal) : null));
+            var binding = restoreAnchors
+                ? WorkspaceSource.StudyBindingFor(overview, expected, year, stop, dayLocal) : null;
+            // Study identity belongs to the immutable width. Do not start a new fingerprint
+            // scan on every selection, especially when cycling through a month of M1 bars.
+            var fingerprint = binding?.Overview ?? (overview is null ? null : ChartStudies.Fingerprint(overview, stop));
+            views.Add(timeframe, new(intervals, overview, extent, binding, fingerprint));
         }
         var initial = views[ChartTimeframe.M5];
         var workspace = new WorkspaceSource(identity, source, initial.Extent, start, end, last,
