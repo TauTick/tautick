@@ -15,18 +15,13 @@ public sealed record ToolbarReplay(string Target, bool Linked, string? Position,
 
 public partial class ChartToolbar : UserControl
 {
-    public static readonly StyledProperty<string?> ContractYearTextProperty = AvaloniaProperty.Register<ChartToolbar, string?>(nameof(ContractYearText));
-    public static readonly StyledProperty<bool> ShowContractYearTextProperty = AvaloniaProperty.Register<ChartToolbar, bool>(nameof(ShowContractYear), true);
     public static readonly StyledProperty<bool> CanOpenProperty = AvaloniaProperty.Register<ChartToolbar, bool>(nameof(CanOpen), true);
     public static readonly StyledProperty<bool> CanFitProperty = AvaloniaProperty.Register<ChartToolbar, bool>(nameof(CanFit), true);
     public static readonly StyledProperty<ICommand?> OpenCommandProperty = AvaloniaProperty.Register<ChartToolbar, ICommand?>(nameof(OpenCommand));
     public static readonly StyledProperty<ICommand?> FitCommandProperty = AvaloniaProperty.Register<ChartToolbar, ICommand?>(nameof(FitCommand));
     public static readonly StyledProperty<ICommand?> IndicatorsCommandProperty = AvaloniaProperty.Register<ChartToolbar, ICommand?>(nameof(IndicatorsCommand));
 
-    public static readonly StyledProperty<bool> CanEditYearProperty = AvaloniaProperty.Register<ChartToolbar, bool>(nameof(CanEditYear), true);
-    public bool CanEditYear { get => GetValue(CanEditYearProperty); set => SetValue(CanEditYearProperty, value); }
     public event EventHandler? OpenRequested;
-    public event Action<Button>? LibraryRequested;
     public event EventHandler? FitRequested;
     public event EventHandler? IndicatorsRequested;
     public event Action? SelectRequested, AdjustStartRequested, AdjustEndRequested, PlayRequested, PauseRequested,
@@ -85,7 +80,7 @@ public partial class ChartToolbar : UserControl
             menu.Bind(Button.CommandProperty, original.GetObservable(Button.CommandProperty));
             Wire(name, request, flyout);
         }
-        void RequestOpenCsv() => OpenRequested?.Invoke(this, EventArgs.Empty);
+        void Choose(string name) => OpenRequested?.Invoke(ActionButton(name), EventArgs.Empty);
         void RequestFitData() => FitRequested?.Invoke(this, EventArgs.Empty);
         void RequestOpenIndicators() => IndicatorsRequested?.Invoke(this, EventArgs.Empty);
         void RequestSelectRange() => SelectRequested?.Invoke();
@@ -93,10 +88,8 @@ public partial class ChartToolbar : UserControl
         void RequestStop() => StopRequested?.Invoke();
         void RequestOverview() => OverviewRequested?.Invoke();
 
-        Wire("OpenCsv", RequestOpenCsv);
-        Wire("Library", () => LibraryRequested?.Invoke(ActionButton("Library")));
-        Alternate("InstrumentLibrary", "Library", () => LibraryRequested?.Invoke(ActionButton("Instrument")), "Instrument");
-        Alternate("MenuLibrary", "Library", () => LibraryRequested?.Invoke(ActionButton("Pane")));
+        Wire("OpenCsv", () => Choose("OpenCsv"));
+        Wire("Instrument", () => Choose("Instrument"));
         Wire("FitData", RequestFitData);
         Wire("OpenIndicators", RequestOpenIndicators);
         Wire("SelectRange", RequestSelectRange);
@@ -111,10 +104,9 @@ public partial class ChartToolbar : UserControl
         Wire("SplitRight", () => SplitRightRequested?.Invoke(), "Pane");
         Wire("SplitBelow", () => SplitBelowRequested?.Invoke(), "Pane");
         Wire("CloseChart", () => CloseRequested?.Invoke(), "Pane");
-        Alternate("ReplaceFile", "OpenCsv", RequestOpenCsv, "Instrument");
-        Alternate("RecoverFile", "OpenCsv", RequestOpenCsv, "Feedback");
+        Alternate("RecoverFile", "OpenCsv", () => Choose("Feedback"), "Feedback");
         Alternate("NewRange", "SelectRange", RequestSelectRange, "Position");
-        Alternate("MenuOpen", "OpenCsv", RequestOpenCsv);
+        Alternate("MenuOpen", "OpenCsv", () => Choose("Pane"));
         Alternate("MenuFit", "FitData", RequestFitData);
         Alternate("MenuIndicators", "OpenIndicators", RequestOpenIndicators);
         Alternate("MenuStep", "Step", RequestStep);
@@ -153,7 +145,7 @@ public partial class ChartToolbar : UserControl
     {
         bool changed = instrument != symbol;
         instrument = symbol;
-        Describe(ActionButton("Instrument"), $"{symbol} · Recording details and file actions");
+        Describe(ActionButton("Instrument"), $"{symbol} · Choose instrument (Ctrl+O)");
         SetText("DatasetSummary", summary);
         SetText("SourceHint", hint);
         ActionButton("Interval").Content = current.ToString();
@@ -304,7 +296,6 @@ public partial class ChartToolbar : UserControl
         if (range && tight) symbolWidth = Math.Min(symbolWidth, width - target - timeframe - 5 * icon);
         double symbol = loaded ? Grow(symbolWidth) : 0;
         Slot("OpenCsv", loaded ? 0 : Grow(162));
-        Slot("Library", !loaded && Fits(108) ? Reserve(108) : 0);
         if (select && Fits(66)) primary += Reserve(66);
         if (picking && position) clock += Grow(142);
         // Keep financial values whole. Allow a full digit per character, and
@@ -337,7 +328,7 @@ public partial class ChartToolbar : UserControl
         Slot("Price", pin);
         Slot("Position", clock);
         Slot("Feedback", feedback);
-        ActionButton("OpenCsv").Content = ActionButton("OpenCsv").Width >= 155 ? "Open Databento file…" : "Open…";
+        ActionButton("OpenCsv").Content = ActionButton("OpenCsv").Width >= 130 ? "Choose instrument…" : "Choose…";
         ActionButton("SelectRange").Content = primary > icon ? "Select range" : "[ ]";
         Label("TargetName").Text = state?.Linked == true ?
             (target > 60 ? state.Target : state.ShortTarget ?? "G") :
@@ -355,8 +346,6 @@ public partial class ChartToolbar : UserControl
         ActionButton("MenuOverview").IsVisible = state?.CanOverview == true && !ActionButton("Overview").IsVisible;
     }
 
-    public string? ContractYearText { get => GetValue(ContractYearTextProperty); set => SetValue(ContractYearTextProperty, value); }
-    public bool ShowContractYear { get => GetValue(ShowContractYearTextProperty); set => SetValue(ShowContractYearTextProperty, value); }
     public bool CanOpen { get => GetValue(CanOpenProperty); set => SetValue(CanOpenProperty, value); }
     public bool CanFit { get => GetValue(CanFitProperty); set => SetValue(CanFitProperty, value); }
     public ICommand? OpenCommand { get => GetValue(OpenCommandProperty); set => SetValue(OpenCommandProperty, value); }

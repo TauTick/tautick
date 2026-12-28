@@ -22,7 +22,7 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-1. On the empty chart choose **Open Databento file…**, then one or more local daily GLBX.MDP3 MBO recordings or one supported OHLCV-1m CSV. Choose a contract if prompted. The [sample-data guide](sample-data/README.md) describes available inputs. Drag the price labels up to stretch the candles or down to compress them. Drag the time labels right to increase spacing or left to reduce it. Drag a candle diagonally to bring it into view. Wheel or Ctrl+wheel zooms around the pointed time. Hover to inspect UTC/OHLCV. Double-click the price labels to fit prices at the current time zoom, or choose **Fit** to restore both axes. [Chart gesture details](chart-control.md#navigation-and-candle-inspection)
+1. On the empty chart click **Choose instrument…** to [open a chart by date](#open-a-chart-by-date). For individual files use **Data Library… → Import MBO or CSV…** and choose a contract if prompted. The [sample-data guide](sample-data/README.md) describes available inputs. Drag the price labels up to stretch the candles or down to compress them. Drag the time labels right to increase spacing or left to reduce it. Drag a candle diagonally to bring it into view. Wheel or Ctrl+wheel zooms around the pointed time. Hover to inspect UTC/OHLCV. Double-click the price labels to fit prices at the current time zoom, or choose **Fit** to restore both axes. [Chart gesture details](chart-control.md#navigation-and-candle-inspection)
    **Ctrl+O**, **Ctrl+0** and **Ctrl+I** target the focused chart's picker, Fit and
    indicator manager, including from that chart's open toolbar popups. Indicators
    use the [existing study capabilities](indicators.md).
@@ -74,27 +74,27 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    close/exit; **Close without saving** completes that same close/exit intent.
 8. With the app closed, move or alter a referenced CSV. Restart with the saved
    layout: that chart explains the unavailable/changed input without silently
-   accepting replacement bytes. Restore the original input or use **Open Databento file…** to accept the changed file. Check absent monitors on physical hardware when
+   accepting replacement bytes. Restore the original input or use **Data Library… → Import MBO or CSV…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
 
 ## Data Library
 
 ### Open a chart by date
 
-Choose **Data Library…** on an empty chart, under the loaded symbol, or in the chart’s **…** menu. This picker belongs to that pane. You can type in the symbol filter while the catalog loads. Escape closes the picker and returns focus to the control that opened it. **Open Databento file…** and Ctrl+O still select files directly.
+Click **Choose instrument…** on an empty chart, click the loaded **symbol**, press **Ctrl+O** or use **… → Choose instrument…**. The **Select instrument** popup belongs to that pane. Reopening starts with the accepted instrument, dates, source choices and timeframe. The catalog is for daily MBO. A loaded minute CSV remains a whole-file M5 view.
 
-1. Choose **Add / rescan folders…** if the list is empty or out of date. Once the saved inventory loads, press Tab to enter a path or [add or rescan folders](#manage-recording-folders) with the buttons. Escape cancels an active operation. When idle, Escape closes the folder window, refreshes the picker and returns focus to your symbol filter. You can try the [synthetic ESZ2023 folder](../tests/TauTick.Desktop.Tests/Fixtures).
-2. Filter by raw symbol, then check the contract, instrument ID and recording dates in the list. An abbreviated symbol such as ESZ3 requires the verified four-digit contract year. Check your source if unsure. When a short code appears in several recording years, choose a **Go to** entry to start there. You can still select across years. An ambiguous mapping within one file cannot be used.
-3. Choose a timeframe from M1 through H4, including M15. Click a date or move with the arrow keys and press Enter. For **Inclusive range**, select both endpoints. Use **Prev**, **Next**, Page Up or Page Down to cross months. These are UTC recording days. An exchange session may span several such days.
-4. Read the focused day’s details below the calendar. **Header** means provisional receive bounds. An unknown end stays unknown. Checked exchange coverage can include both quiet intervals and gaps. **Cached candles** describes stored data separately. Missing or unreadable files and files changed since registration need attention. Restore access or rescan. A dash means no recording for this mapping.
-5. On each **Choice** day, scroll to the dated source list and choose a specific path or **Omit this day**. Check the preview for the exact contract, period, timeframe, recording count, missing days, known gaps and provisional inputs. Monday through Wednesday without Tuesday leaves Tuesday blank. Unselected paths never fill the hole.
-6. If the preview warns of a possible late trade or symbol reuse at expiry, check the contract year and dates. Choose **Open chart**. The chart checks the selected originals, exchange activity and definitions. A trade executed before expiry can arrive in a later recording. A different expiry blocks the load. Canceling the picker or import, or a failed check, keeps the prior chart and studies. A normal restart reopens the saved dates, timeframe, paths and revisions, including the same holes even if new files arrive.
+1. For an empty catalog, open **Data Library…** and [add a folder](#manage-recording-folders). Close the library to return to the refreshed catalog. **Import MBO or CSV…** instead opens a [direct file selection](#browse-several-daily-recordings) for this pane.
+2. Type a symbol or instrument name, such as **ESZ6** or **S&P**. Use Down or the dropdown for matching contracts and press Enter to move to dates. Pressing Escape to close the list without changing contracts keeps the date range, source choices and timeframe. An exact symbol appears first, so typing **NQZ6** and pressing Enter selects it ahead of **MNQZ6**. When multiple instrument IDs share a symbol, choose a source from the list before opening. Only competing mappings show the ID. Check the displayed delivery month. The [expiry check](local-history.md#calendar-selection) uses the historical period and matching definitions. If a year still needs confirmation, use verified source information.
+3. Click one day for immediate selection. Drag or Shift+click in either direction for one inclusive UTC range. Move with arrows or Page Up and Page Down, select with Enter or Space and hold Shift to extend. The outer arrows and each month’s month/year menu preserve the anchor. Narrow windows stack the two months. You can also edit both fields using **30 Oct 2026** or **2026-10-30**.
+4. A solid teal bar means a checked recording is available. An interrupted bar indicates confirmed channel loss, including a gap at the opening or final event. Dashes mean unchecked or competing evidence. No bar means no usable file. Hover or focus a date for receive bounds and checked exchange intervals. Arrow keys move the tooltip with keyboard focus until you move the pointer again. Quiet trading can be covered. The detail lists a confirmed interruption and any unconfirmed tail separately. The marks do not certify every instant of the day.
+5. For example, select Friday 30 October 2026 and Shift+click Monday 2 November. Sunday contributes if recorded. A missing Saturday stays blank. Resolve competing recordings below the calendar by choosing one source or omitting the day. An entirely unavailable range cannot open.
+6. Choose the timeframe and **Open chart**. Only this pane changes after a successful load. Cancel or Escape returns to the opener. Cancellation and failed checks preserve the previous chart and studies. A restart verifies the saved paths and revisions. Reopening preserves omissions even if new files arrive. If any accepted recording is unavailable, remapped or changed, the selector keeps the saved instrument, dates and timeframe visible with Open disabled. This also applies after a failed workspace restore. Escape preserves the saved selection for another attempt. Choose a replacement from the instrument list or restore the original files.
 
 Opening this picker checks the catalog and file metadata. Changing contracts and paging use that snapshot. Only an explicit load prepares market data. [Selection contract](local-history.md#calendar-selection) · [Native checks and timings](workspace-validation.md#recording-calendar)
 
 ### Manage recording folders
 
-Open **Menu → Data Library…** in a workspace window. Paste an absolute path and press Enter, or leave the field blank and choose **Add folder** to browse. Try the [synthetic recording folder](../tests/TauTick.Desktop.Tests/Fixtures). Repeat for each folder containing daily Databento GLBX.MDP3 MBO files. Add subfolders separately. Adding the same path again checks that folder once.
+Open **Menu → Data Library…** in a workspace window. **Import MBO or CSV…** opens individual files for the active pane. To register a folder, paste an absolute path and press Enter, or leave the field blank and choose **Add folder** to browse. Try the [synthetic recording folder](../tests/TauTick.Desktop.Tests/Fixtures). Repeat for each folder containing daily Databento GLBX.MDP3 MBO files. Add subfolders separately. Adding the same path again checks that folder once.
 
 After a download, choose **Rescan** to check all saved folders. Select a folder to inspect the result at the displayed UTC time. Each path has one row even if it maps several contracts. The preview shows up to three symbols and instrument IDs. Header bounds are provisional receive times with an exclusive end. An unknown end stays unknown. A verified revision identifies the bytes checked on a prior load. It says nothing about continuous trade coverage.
 
@@ -108,7 +108,7 @@ After a download, choose **Rescan** to check all saved folders. Select a folder 
 
 Keep browsing the chart during a scan. **Cancel**, Escape in the library or closing it stops pending work. Completed folders remain saved. An interrupted folder keeps its previous inventory. Rescan to finish. Reopening the window shows saved results without visiting the original folders. Folder preferences apply across named layouts.
 
-Scanning leaves files in place and never opens a chart or prepares candles. Use the [chart calendar](#open-a-chart-by-date) or [Open Databento file…](#browse-several-daily-recordings) for a selection. Loading a whole archive can take a long time. For research queries, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
+Scanning leaves files in place and never opens a chart or prepares candles. Use the [chart calendar](#open-a-chart-by-date) or [Import MBO or CSV…](#browse-several-daily-recordings) for a selection. Loading a whole archive can take a long time. For research queries, use [Research & replay](research-workspace.md) and choose **Refresh** if that window is already open. [Registration and storage](local-history.md#manual-folder-scans) · [Native checks](workspace-validation.md#data-library)
 
 ### Manage cache
 
@@ -138,7 +138,7 @@ Clear and rebuild skip pinned files, active readers and data still shared outsid
 
 ## Browse several daily recordings
 
-Use **Ctrl+O** and select daily `.dbn.zst` files together with Ctrl or Shift.
+Use **Menu → Data Library… → Import MBO or CSV…** and select daily `.dbn.zst` files together with Ctrl or Shift.
 Choose one outright futures contract if prompted. The workspace checks its
 raw symbol and instrument ID against each UTC day's mappings. A single
 available contract is selected automatically. File order and month boundaries
@@ -163,7 +163,7 @@ without reading the files again. Zoom to see individual candles and choose
 counts once in its exchange minute, even across midnight. Intervals without
 prices stay blank and retain their elapsed time. Hover to
 distinguish unavailable coverage from a known quiet interval with zero volume.
-Open the symbol or status for details. For replay, resting liquidity or
+Open **…** or status for details. For replay, resting liquidity or
 Bid × Ask footprints, open one recording on its own.
 
 [Source checks and cache](historical-candle-generation.md#multi-day-workspace-import) · [Native checks](workspace-validation.md#shared-history-in-regular-charts)
@@ -178,16 +178,15 @@ All six MBO widths are ready when the chart opens. Navigation uses those candles
 
 ## Chart toolbar
 
-Each chart has one 32 DIP row. Open the **symbol** to check the instrument ID,
-contract resolution, source, UTC coverage and candle counts or to replace the
-file. Open the **timeframe** to change it in Overview. Minute CSV stays at M5.
+Each chart has one 32 DIP row. Click the **symbol** for [instrument selection](#open-a-chart-by-date).
+Open **…** for the instrument ID, contract resolution, source, UTC coverage and candle counts. Open the **timeframe** to change it in Overview. Minute CSV stays at M5.
 The **replay target** shows Independent (Solo or S in small panes) or the
 linked group (G1, G2, … in workspace order). Open it to see the full name.
 Play and Pause share a position, including in a split pane. Press Enter on
 Play and press it again once playback starts to pause. Moving focus during
 preparation leaves it where you moved it.
 
-Use **…** for file actions, splitting, closing and any controls that no longer
+Use **…** for instrument selection, splitting, closing and any controls that no longer
 fit, including Fit, Indicators, Step event, Stop and Overview. The status
 button (sometimes **!**) opens full preparation, coverage, footprint and error
 messages, with file and saved replay recovery actions when available. For

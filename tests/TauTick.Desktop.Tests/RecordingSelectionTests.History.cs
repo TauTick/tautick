@@ -1,6 +1,10 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using TauTick.UI;
 using Avalonia.Headless.XUnit;
 using TauTick.Adapters.Databento;
 using TauTick.Adapters.Databento.Tests;
@@ -14,6 +18,50 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class RecordingSelectionTests
 {
+    [AvaloniaFact]
+    public async Task ReopeningPreservesTheExactSourceAndOmissionEvenAfterANewRegistration()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var library = DesktopStorage.History(folder.FullName);
+        string first = Write(0), last = Write(3);
+        string alternate = Path.Combine(folder.FullName, "alternate.dbn.zst");
+        File.Copy(first, alternate);
+        library.AddFolder(folder.FullName, stop);
+        var calendar = Assert.Single(library.RecordingCalendars(stop));
+        var selected = calendar.Preview(new(calendar.First, calendar.Last), null,
+            new Dictionary<DateOnly, string> { [calendar.First] = alternate }).Selection!;
+        var chart = new ChartDocument(Guid.NewGuid(), historyCache: library);
+        var restored = new ChartDocument(Guid.NewGuid(), historyCache: library);
+        var host = new Window();
+        host.Show();
+        try
+        {
+            await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(new(selected, ChartTimeframe.M30)));
+            Assert.Null(chart.Session.Error);
+            library.RegisterFile(Write(1), stop);
+            await restored.RestoreAsync(chart.Capture());
+            Assert.Null(restored.Session.Error);
+            var dialog = new HistoryPickerWindow(folder.FullName, restored.TimeframePreference,
+                restored.Session.InputReference, restored.Source);
+            var result = dialog.ShowDialog<HistoryChoice?>(host);
+            var pickerControl = Assert.IsType<HistoryPicker>(dialog.Content);
+            var open = pickerControl.FindControl<Button>("Open")!;
+            for (int i = 0; i < 500 && !open.IsEnabled; i++) await Task.Delay(10, stop);
+            Assert.True(open.IsEnabled);
+            dialog.UpdateLayout();
+            string Choice(string day) => Assert.IsType<SourceChoice>(pickerControl.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Source-" + day).SelectedItem).Key;
+            Assert.Equal(alternate, Choice("2023-11-01"));
+            Assert.Equal("", Choice("2023-11-02"));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var choice = Assert.IsType<HistoryChoice>(await result);
+            Assert.Equal(ChartTimeframe.M30, choice.Timeframe);
+            Assert.Equal(selected.Dates, choice.Selection.Dates);
+            Assert.Equal([alternate, last], choice.Selection.Files.Select(f => f.Header.Path));
+        }
+        finally { host.Close(); chart.Close(); restored.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData("ESZ6", true)]
     [InlineData("ESZ6", false)]

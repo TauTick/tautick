@@ -11,6 +11,19 @@ public sealed record RecordedContract(string Symbol, uint Id)
 
 public static class FuturesContract
 {
+    public static string? FriendlyName(string symbol)
+    {
+        if (!TryResolve(symbol, null, out _)) return null;
+        int end = symbol.Length;
+        while (char.IsAsciiDigit(symbol[end - 1])) end--;
+        return symbol[..(end - 1)] switch
+        {
+            "ES" => "E-mini S&P 500", "MES" => "Micro E-mini S&P 500",
+            "NQ" => "E-mini Nasdaq-100", "MNQ" => "Micro E-mini Nasdaq-100",
+            "CL" => "Crude Oil", "GC" => "Gold", _ => null
+        };
+    }
+
     public static bool TryResolve(string symbol, int? year, out InstrumentIdentity instrument)
         => TryResolve(symbol, year, out instrument, out _);
 
@@ -157,7 +170,8 @@ public static class FuturesContract
                 recording.LastSelectedEventNanoseconds, stop);
 
         internal (InstrumentIdentity Instrument, decimal? ApplicableTick) Resolve(
-            Interval window, ulong? firstActivity, ulong? lastActivity, CancellationToken stop, ulong? calendarStart = null)
+            Interval window, ulong? firstActivity, ulong? lastActivity, CancellationToken stop, ulong? calendarStart = null,
+            bool headerOnly = false)
         {
             // A definition beside any selected file is evidence for this contract. Apply
             // the same receipt cutoff as a single-file lookup, even on a daily cache hit.
@@ -182,7 +196,10 @@ public static class FuturesContract
                 if (definitions.Any(d => d.Month is { } month && month != declared && !d.Deleted && d.Overlaps(start, window.End)))
                     throw new InvalidDataException($"Instrument definitions conflict with the declared maturity for {Contract}.");
             }
-            var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop);
+            // Before the first decode only a matching definition covering the
+            // header can identify a lifetime. Recheck against the actual event on open.
+            Instant? lifetimeStart = calendarStart is { } startTime ? DbnTime.ToInstant(firstActivity ?? startTime) : null;
+            var (identity, missingYearOnly, ticks) = ResolveDefinitions(product, definitions, complete, window, stop, lifetimeStart, headerOnly);
             if (ticks.Conflicting)
                 throw new InvalidDataException($"Conflicting tick sizes for {Contract}. Check the local instrument definitions.");
             if (identity.ContractMonth is not { } month)
@@ -231,7 +248,8 @@ public static class FuturesContract
     }
 
     private static (InstrumentIdentity Instrument, bool MissingYearOnly, TickEvidence Ticks) ResolveDefinitions(
-        InstrumentIdentity identity, IReadOnlyList<Definition> definitions, bool complete, Interval? recording, CancellationToken stop)
+        InstrumentIdentity identity, IReadOnlyList<Definition> definitions, bool complete, Interval? recording,
+        CancellationToken stop, Instant? lifetimeStart = null, bool headerOnly = false)
     {
         if (definitions.Count == 0)
             return (identity, complete && identity.ContractMonth is null, default);
@@ -248,10 +266,27 @@ public static class FuturesContract
                 if (candidates[0].State.IdentifiesMonth) month ??= candidates[0].Month;
                 tick = candidates[0].State.Tick;
             }
-            else if (candidates.Length == 0 && !definitions.Any(d => d.Overlaps(window.Start, window.End)))
+            else if (candidates.Length == 0)
             {
-                // Only unrelated lifetimes, so the product fallback still applies.
-                return (identity, complete && identity.ContractMonth is null, default);
+                // A definition received after expiration has no effective tick segment.
+                // Its lifetime can still identify the first exchange event, wherever
+                // the receive window starts. WithinLifetime checks subsequent activity.
+                var lifetimes = lifetimeStart is { } first
+                    ? definitions.Where(d => d.Overlaps(first, first + Duration.Epsilon)).ToArray() : [];
+                if (lifetimes.Length == 0)
+                {
+                    var overlapping = definitions.Where(d => d.Overlaps(window.Start, window.End)).ToArray();
+                    // An unchecked header can precede activation. A single compatible
+                    // lifetime reported after expiry must await the actual exchange
+                    // event. A decoded snapshot without activity gets no such deferral.
+                    if (overlapping.Length == 0 || headerOnly &&
+                        overlapping.All(d => d.Month.HasValue && !d.Deleted && !d.IncompleteFile && !d.InvalidLifetime &&
+                            d.Activation > window.Start && d.Received >= d.End && d.Month == overlapping[0].Month))
+                        return (identity, complete && identity.ContractMonth is null, default);
+                }
+                var months = lifetimes.Select(d => d.Month).Distinct().ToArray();
+                if (months.Length == 1 && lifetimes.Any(d => !d.Deleted && !d.IncompleteFile && !d.InvalidLifetime))
+                    month ??= months[0];
             }
             // A malformed candidate can prevent tick certification, but cannot erase
             // the increments for a month already established by the raw symbol.

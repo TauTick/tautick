@@ -6,14 +6,14 @@
     <TextBlock Text="SYNTHETIC · invented minute bars, including a gap and known zero volume" TextWrapping="Wrap" />
     <Grid ColumnDefinitions="*,Auto,*" Height="332">
       <Grid x:Name="LeftPane" RowDefinitions="Auto,*">
-        <ui:ChartToolbar x:Name="Toolbar" ShowContractYear="False" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+        <ui:ChartToolbar x:Name="Toolbar" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
         <chart:BarChart x:Name="PreviewChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="BarChart" />
       </Grid>
       <ui:WidgetChooser x:Name="LeftChooser" />
       <Border x:Name="Divider" Grid.Column="1" Width="2" Background="{DynamicResource TauBorder}" />
       <ui:WidgetChooser x:Name="RightChooser" Grid.Column="2" />
       <Grid x:Name="RightPane" Grid.Column="2" RowDefinitions="Auto,*">
-        <ui:ChartToolbar x:Name="OtherToolbar" ShowContractYear="False" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+        <ui:ChartToolbar x:Name="OtherToolbar" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
         <chart:BarChart x:Name="RightChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="RightChart" />
       </Grid>
     </Grid>

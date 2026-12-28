@@ -46,7 +46,7 @@ if (result is BarReadResult.Success accepted)
 }
 ```
 
-The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Regular MBO charts reject conflicting definitions, including on a single file. An abbreviated year can remain unresolved when matching evidence is absent. The recording date and the contract month are independent.
+The parameterless reader keeps the recorded symbol and ID when the decade is unresolved. Four-digit symbol years resolve directly. A caller with a verified full year can use the explicit constructor, which checks the suffix. The workspace also looks beside the recording or CSV for files ending in `definition.dbn` or `definition.dbn.zst`, matching those suffixes case-insensitively. A GLBX.MDP3 instrument definition must match publisher, raw symbol, ID, month code and year suffix. Regular MBO charts reject conflicting definitions, including on a single file. Direct imports can retain an unresolved abbreviated year when matching evidence is absent. The [chart calendar](../../docs/local-history.md#calendar-selection) also considers the selected historical period and checks the provisional expiry against verified activity and lifetime. The recording date and the contract month are independent.
 
 The local contract resolver also reports when a short outright has only its year
 missing. Desktop uses this distinction for explicit same-recording replay groups.
@@ -60,7 +60,15 @@ Same-time updates share precedence regardless of directory or selection order.
 The multi-file importer checks increments for the resolved month even when
 an additional definition has an invalid month. An increment that applies for
 part of a day can conflict with another day’s increment. Only a constant
-increment verified throughout every recording can label the chart.
+increment verified throughout every recording can label the chart. The
+calendar can identify a late trade from a lifetime reported after expiry
+but before the exclusive recording cutoff. The recording can begin at
+midnight or at expiration. If the header precedes activation and the only
+overlapping definitions identify one valid maturity reported at or after
+expiry, an unchecked revision can await verification on open. The definition
+must cover the actual exchange event. A decoded snapshot alone cannot
+establish a late trade. The definition cannot certify an increment outside
+its effective receive interval.
 
 ### Price increments
 

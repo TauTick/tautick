@@ -21,7 +21,7 @@ Make availability visible across charts. The proposed display uses thin strips b
 
 ## Registering a folder
 
-The [regular workspace Data Library](workspace.md#data-library) implements manual registration and incremental rescans for daily GLBX.MDP3 MBO folders. Regular charts also support [calendar selection](local-history.md#calendar-selection) by contract and UTC recording day. Other schemas, exchange-session selection and strategy loads remain proposals.
+The [regular workspace Data Library](workspace.md#data-library) implements manual registration and incremental rescans for daily GLBX.MDP3 MBO folders. Regular charts also support [calendar selection](local-history.md#calendar-selection) by symbol or instrument name, with consecutive months, checked expiry and one inclusive UTC range. Other schemas, exchange-session selection and strategy loads remain proposals.
 
 Adding a file or folder to the library [registers metadata only](adr/0007-load-history-and-choose-its-source.md). Leave the originals in place. Record paths, sizes, modification times and file identities where available. Read provider headers for the dataset, data type, contract mappings and time bounds they supply. Skip full-file hashing, market event decoding and cache generation during registration.
 

@@ -15,6 +15,7 @@ internal static class LibraryScene
             ]);
         panel.ShowInventory([sample]);
         panel.ShowStatus("Synthetic inventory · Rescan simulates a scan until you cancel.", false);
+        panel.ImportRequested += () => panel.ShowStatus("Synthetic file picker requested.", false);
         panel.AddRequested += _ =>
         {
             FolderItem other = new("/synthetic/December", "Folder unavailable. Reconnect and rescan.",

@@ -21,7 +21,7 @@ On Linux, run `bash ./run.sh` from the repository root. [Linux requirements](doc
 
 ## Quick start
 
-In the desktop workspace, choose **Open Databento file…**. Under `tests/TauTick.Desktop.Tests/Fixtures` in your checkout, open the synthetic market-by-order (MBO) recording. [replay-price-history.mbo.dbn.zst](tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+In the desktop workspace, follow **Choose instrument… → Data Library… → Import MBO or CSV…**. Under `tests/TauTick.Desktop.Tests/Fixtures` in your checkout, open the synthetic market-by-order (MBO) recording. [replay-price-history.mbo.dbn.zst](tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
 
 1. **Replay a candle.** Select contract **ESZ2023** and timeframe **M1**. Choose **Select range**, click the **12:00 UTC** candle, then press **Play**. [Workspace guide](docs/workspace.md#replay-a-recorded-range)
 2. **Inspect a price.** Open the **Inspect price** pin, enter **99**, press Enter and open **Inspect price history**. Select record **5** to see 12 contracts bid there. Dismiss the pin popup and press **Step event** (in **…** on narrow charts) once to see the bid drop to zero at record **6**. [Sample events](docs/workspace-validation.md#tied-closes-executions-and-missing-depth)
@@ -30,7 +30,7 @@ Choose **+ → New Widget → Chart** to add a chart on the right, or **+ → Ne
 
 On your own daily Databento MBO recording, use **Indicators…** to add an anchored, bar-based VWAP estimate. Replay a touch or link charts to follow the same event across timeframes. For historical Bid × Ask quantities, right-click the chart, choose **Load footprint detail** and zoom in. For a [multi-day candle chart](docs/workspace.md#browse-several-daily-recordings), select daily MBO files together. The workspace also accepts a single minute CSV. [VWAP](docs/indicators.md) · [Replay groups](docs/workspace.md#replay-groups) · [Sample CSV](docs/sample-data/README.md#download-the-bars-locally)
 
-Choose **Data Library…** on an empty chart or in a chart’s **…** menu. Add a folder of daily MBO recordings, choose a contract and pick one UTC recording day or an inclusive range. Select a timeframe and choose **Open chart**. Use **Menu → Data Library…** to [rescan after a download](docs/workspace.md#manage-recording-folders) or [check, clear or rebuild cached chart data](docs/workspace.md#manage-cache).
+For a [calendar selection](docs/workspace.md#open-a-chart-by-date), press **Ctrl+O** or click a chart’s symbol. Use **Data Library…** to add a folder of daily MBO recordings. Return to the selector and search by symbol or name. Click one UTC date, drag across dates or Shift+click a second date. Choose the timeframe and **Open chart**. Use **Menu → Data Library…** to [rescan after a download](docs/workspace.md#manage-recording-folders) or [check, clear or rebuild cached chart data](docs/workspace.md#manage-cache).
 
 For a historical investigation, choose **Menu → Research & replay…**. Use recordings from the shared catalog or register the desktop fixtures folder, load a month of one-minute candles and drill into a selection. Save a note or an exact event and open it paused on synchronized charts. [Research walkthrough](docs/research-workspace.md)
 

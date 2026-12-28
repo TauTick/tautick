@@ -32,7 +32,7 @@ public sealed class PresentationTests
         window.Show();
         try
         {
-            PickerContract Item(string symbol) => new(symbol, symbol, false, new(2023, 10, 30),
+            PickerContract Item(string symbol) => new(symbol, null, symbol, new(2023, 10, 30),
                 _ => null, _ => new(symbol, true, []));
             var contracts = picker.FindControl<ComboBox>("Contract")!;
             var open = picker.FindControl<Button>("Open")!;
@@ -58,6 +58,141 @@ public sealed class PresentationTests
     }
 
     [AvaloniaFact]
+    public void CalendarSearchRequiresAnExplicitKeyboardChoiceForCompetingMappings()
+    {
+        var window = new GalleryWindow(new("conflict", true));
+        window.Show();
+        try
+        {
+            var picker = Assert.Single(window.GetVisualDescendants().OfType<HistoryPicker>());
+            var open = picker.FindControl<Button>("Open")!;
+            var list = picker.FindControl<ComboBox>("Contract")!;
+            picker.FocusFilter();
+            window.KeyTextInput("nQz6");
+            Assert.Equal(["NQZ6", "NQZ6", "MNQZ6"], list.Items.Cast<PickerContract>().Select(c => c.Symbol));
+            Assert.Null(list.SelectedItem);
+            Assert.False(open.IsEnabled);
+            void Press(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                window.UpdateLayout();
+            }
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Assert.True(list.IsDropDownOpen);
+            Assert.False(open.IsEnabled);
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Enter, PhysicalKey.Enter);
+            Assert.False(list.IsDropDownOpen);
+            Assert.Contains("backup", Assert.IsType<PickerContract>(list.SelectedItem).Label);
+            Assert.True(open.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnchangedInstrumentListKeepsRangeAnchorSourceAndTimeframe(bool filtered)
+    {
+        var window = new GalleryWindow(new("conflict", false));
+        window.Show();
+        try
+        {
+            var picker = Assert.Single(window.GetVisualDescendants().OfType<HistoryPicker>());
+            var filter = picker.FindControl<TextBox>("Filter")!;
+            var list = picker.FindControl<ComboBox>("Contract")!;
+            var width = picker.FindControl<ComboBox>("WidthChoice")!;
+            var from = picker.FindControl<TextBox>("From")!;
+            var until = picker.FindControl<TextBox>("Until")!;
+            if (filtered) filter.Text = "esz6";
+            var selected = list.SelectedItem;
+            width.SelectedItem = "M30";
+            void Press(Key key, PhysicalKey physical, bool shift = false)
+            {
+                var mods = shift ? RawInputModifiers.Shift : RawInputModifiers.None;
+                window.KeyPress(key, mods, physical, null);
+                window.KeyRelease(key, mods, physical, null);
+                window.UpdateLayout();
+            }
+            void Select(string date, bool extend)
+            {
+                picker.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "Date-" + date).Focus();
+                Press(Key.Enter, PhysicalKey.Enter, extend);
+            }
+            Select("2026-11-02", false);
+            Select("2026-10-30", true);
+            ComboBox Source() => picker.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Source-2026-10-30");
+            Source().SelectedIndex = 1;
+            picker.FocusFilter();
+            Press(Key.Down, PhysicalKey.ArrowDown);
+            Assert.True(list.IsDropDownOpen);
+            Press(Key.Escape, PhysicalKey.Escape);
+            Assert.False(list.IsDropDownOpen);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal("30 Oct 2026", from.Text);
+            Assert.Equal("02 Nov 2026", until.Text);
+            Assert.Equal("M30", width.SelectedItem);
+            Assert.Equal("B", Assert.IsType<SourceChoice>(Source().SelectedItem).Key);
+            Assert.True(picker.FindControl<Button>("Open")!.IsEnabled);
+            Select("2026-10-29", true);
+            Assert.Equal("29 Oct 2026", from.Text);
+            Assert.Equal("02 Nov 2026", until.Text);
+            filter.Text = "esh7";
+            Assert.Equal("ESH7", Assert.IsType<PickerContract>(list.SelectedItem).Symbol);
+            Assert.Equal("30 Oct 2026", until.Text);
+            Assert.Null(Source().SelectedItem);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task PointerAndKeyboardShareOneDayTooltipAcrossBothMonths()
+    {
+        var window = new GalleryWindow(new("calendar", false));
+        window.Show();
+        try
+        {
+            var days = window.GetVisualDescendants().OfType<Button>().Where(b => b.Tag is DateOnly).ToArray();
+            foreach (var day in days) ToolTip.SetShowDelay(day, 25);
+            Button Day(int month, int date) => days.Single(b => (DateOnly)b.Tag! == new DateOnly(2026, month, date));
+            Point Center(Button day) => day.TranslatePoint(new Point(day.Bounds.Width / 2, day.Bounds.Height / 2), window)!.Value;
+            async Task Expect(Button day)
+            {
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+                Assert.Same(day, Assert.Single(days, b => ToolTip.GetIsOpen(b)));
+                Assert.Contains($"{day.Tag:yyyy-MM-dd}", Assert.IsType<TextBlock>(ToolTip.GetTip(day)).Text);
+            }
+            void Arrow(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+            }
+            var start = Center(Day(10, 29));
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseUp(start, MouseButton.Left);
+            window.MouseMove(Center(Day(10, 12)));
+            Arrow(Key.Right, PhysicalKey.ArrowRight);
+            Arrow(Key.Left, PhysicalKey.ArrowLeft);
+            window.MouseMove(Center(Day(10, 12))); // A popup can cause another move at the stationary pointer.
+            await Expect(Day(10, 29));
+            window.MouseMove(Center(Day(11, 4)));
+            await Expect(Day(11, 4));
+            for (int i = 0; i < 3; i++) Arrow(Key.Right, PhysicalKey.ArrowRight);
+            window.MouseMove(Center(Day(11, 4)));
+            await Expect(Day(11, 1));
+            window.MouseMove(Center(Day(10, 12)));
+            await Expect(Day(10, 12));
+            Arrow(Key.Left, PhysicalKey.ArrowLeft);
+            await Expect(Day(10, 31));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void CalendarUsesKeyboardAcrossMonthsAndRequiresAnExplicitConflictChoice()
     {
         var window = new GalleryWindow(new("conflict", true));
@@ -68,15 +203,15 @@ public sealed class PresentationTests
             var open = picker.FindControl<Button>("Open")!;
             Assert.False(open.IsEnabled);
             var box = picker.GetVisualDescendants().OfType<ComboBox>()
-                .Single(c => AutomationProperties.GetAutomationId(c) == "Source-2023-10-30");
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Source-2026-10-30");
             box.SelectedIndex = 1;
             Assert.True(open.IsEnabled);
-            picker.FindControl<CheckBox>("Range")!.IsChecked = true;
+            Assert.Null(picker.FindControl<CheckBox>("Range"));
             var start = picker.GetVisualDescendants().OfType<Button>()
-                .Single(c => AutomationProperties.GetAutomationId(c) == "Date-2023-10-30");
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Date-2026-10-30");
             Assert.Contains("UTC recording day", AutomationProperties.GetName(start));
-            Assert.Equal(0, Grid.GetColumn(start)); // Monday, even when the month starts on a Sunday.
-            Assert.Equal(5, Grid.GetRow(start));
+            Assert.Equal(4, Grid.GetColumn(start)); // Friday, Monday-first.
+            Assert.Equal(4, Grid.GetRow(start));
             Assert.True(start.Focus());
             void Press(Key key, PhysicalKey physical)
             {
@@ -84,17 +219,98 @@ public sealed class PresentationTests
                 window.KeyRelease(key, RawInputModifiers.None, physical, null);
             }
             Press(Key.Enter, PhysicalKey.Enter);
-            Assert.False(open.IsEnabled);
-            Press(Key.Right, PhysicalKey.ArrowRight);
-            Press(Key.Right, PhysicalKey.ArrowRight);
-            Press(Key.Enter, PhysicalKey.Enter);
-            var summary = picker.FindControl<TextBlock>("Summary")!.Text;
-            Assert.Contains("2023-10-30 – 2023-11-01", summary);
-            Assert.Contains("2 recordings · 1 missing", summary);
+            Assert.True(open.IsEnabled);
+            for (int i = 0; i < 3; i++)
+                window.KeyPress(Key.Right, RawInputModifiers.Shift, PhysicalKey.ArrowRight, null);
+            Assert.Equal("30 Oct 2026", picker.FindControl<TextBox>("From")!.Text);
+            Assert.Equal("02 Nov 2026", picker.FindControl<TextBox>("Until")!.Text);
+            Assert.Equal(4, picker.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("selected") && b.Tag is DateOnly));
             Assert.True(open.IsEnabled);
             window.ResetScene();
             window.UpdateLayout();
             Assert.False(window.GetVisualDescendants().OfType<HistoryPicker>().Single().FindControl<Button>("Open")!.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void CalendarSearchNavigationEditingAndReverseShiftShareOneAnchor()
+    {
+        var window = new GalleryWindow(new("calendar", false));
+        window.Show();
+        try
+        {
+            var picker = Assert.Single(window.GetVisualDescendants().OfType<HistoryPicker>());
+            var filter = picker.FindControl<TextBox>("Filter")!;
+            var contracts = picker.FindControl<ComboBox>("Contract")!;
+            filter.Text = "s&p";
+            Assert.Equal(2, contracts.ItemCount);
+            filter.Text = "esh";
+            Assert.Equal("ESH7", Assert.IsType<PickerContract>(contracts.SelectedItem).Symbol);
+            var from = picker.FindControl<TextBox>("From")!;
+            var until = picker.FindControl<TextBox>("Until")!;
+            var open = picker.FindControl<Button>("Open")!;
+            Button Day(string day) => picker.GetVisualDescendants().OfType<Button>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "Date-" + day);
+            void KeyPress(Key key, PhysicalKey physical, bool shift = false)
+            {
+                var mods = shift ? RawInputModifiers.Shift : RawInputModifiers.None;
+                window.KeyPress(key, mods, physical, null);
+                window.KeyRelease(key, mods, physical, null);
+            }
+            Day("2026-11-02").Focus();
+            KeyPress(Key.Enter, PhysicalKey.Enter);
+            Assert.Equal("02 Nov 2026", from.Text);
+            Assert.True(open.IsEnabled);
+            Day("2026-10-30").Focus();
+            KeyPress(Key.Enter, PhysicalKey.Enter, true);
+            Assert.Equal("30 Oct 2026", from.Text);
+            Assert.Equal("02 Nov 2026", until.Text);
+            foreach (var _ in Enumerable.Range(0, 2))
+                picker.FindControl<RecordingMonth>("RightMonth")!.FindControl<Button>("Next")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Day("2027-01-03").Focus();
+            KeyPress(Key.Enter, PhysicalKey.Enter, true);
+            Assert.Equal("02 Nov 2026", from.Text);
+            Assert.Equal("03 Jan 2027", until.Text);
+            from.Text = "2026-10-31";
+            until.Text = "2026-10-31";
+            Assert.False(open.IsEnabled);
+            until.Text = "2026-11-02";
+            Assert.True(open.IsEnabled);
+            Assert.Contains("selected", Day("2026-11-01").Classes);
+            from.Text = "bad";
+            Assert.False(open.IsEnabled);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PointerDragAcrossMonthsCanStartAtEitherEndpoint()
+    {
+        var window = new GalleryWindow(new("calendar", false));
+        window.Show();
+        try
+        {
+            var picker = Assert.Single(window.GetVisualDescendants().OfType<HistoryPicker>());
+            Point Center(string id)
+            {
+                var day = picker.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == id);
+                return day.TranslatePoint(new Point(day.Bounds.Width / 2, day.Bounds.Height / 2), window)!.Value;
+            }
+            var friday = Center("Date-2026-10-30");
+            var monday = Center("Date-2026-11-02");
+            foreach (var (a, b) in new[] { (friday, monday), (monday, friday) })
+            {
+                window.MouseDown(a, MouseButton.Left);
+                window.MouseMove(b, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(b, MouseButton.Left);
+                Assert.Equal("30 Oct 2026", picker.FindControl<TextBox>("From")!.Text);
+                Assert.Equal("02 Nov 2026", picker.FindControl<TextBox>("Until")!.Text);
+                Assert.Equal(2, picker.GetVisualDescendants().OfType<Button>().Count(d => d.Classes.Contains("endpoint")));
+            }
         }
         finally { window.Close(); }
     }
@@ -224,24 +440,27 @@ public sealed class PresentationTests
     }
 
     [AvaloniaFact]
-    public void ToolbarBindsYearAndAvailabilityAndInvokesOwners()
+    public void ToolbarOffersTheSameInstrumentSelectionForEmptyAndLoadedCharts()
     {
         var opens = 0; var fits = 0;
-        var toolbar = new ChartToolbar { ContractYearText = "2025", CanOpen = false, CanFit = false };
+        var toolbar = new ChartToolbar { CanOpen = false, CanFit = false };
         toolbar.OpenRequested += (_, _) => opens++;
         toolbar.FitCommand = new PresentationCommand(() => fits++);
         var window = new Window { Content = toolbar }; window.Show();
         try
         {
             var year = toolbar.FindControl<TextBox>("ContractYear")!;
-            Assert.Equal("2025", year.Text); year.Text = "2026"; Assert.Equal("2026", toolbar.ContractYearText);
+            Assert.Null(year);
             Assert.False(toolbar.FindControl<Button>("OpenCsv")!.IsEnabled);
             Assert.False(toolbar.FindControl<Button>("FitData")!.IsEnabled);
-            toolbar.CanOpen = true; toolbar.CanFit = true; toolbar.CanEditYear = false;
-            Assert.False(year.IsEnabled);
+            toolbar.CanOpen = true; toolbar.CanFit = true;
             toolbar.FindControl<Button>("OpenCsv")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             toolbar.FindControl<Button>("FitData")!.Command!.Execute(null);
-            Assert.Equal(1, opens); Assert.Equal(1, fits);
+            toolbar.ShowSource("ESZ6", "summary", new[] { "M5" }, "M5", true);
+            var instrument = toolbar.FindControl<Button>("Instrument")!;
+            Assert.Null(instrument.Flyout);
+            instrument.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, opens); Assert.Equal(1, fits);
         }
         finally { window.Close(); }
     }
@@ -249,7 +468,7 @@ public sealed class PresentationTests
     [AvaloniaFact]
     public void CompactTransportKeepsPrimaryTargetsAndNeverDispatchesOnResizeOrRefresh()
     {
-        var bar = new ChartToolbar { ShowContractYear = false };
+        var bar = new ChartToolbar();
         var window = new Window { Content = bar, Width = 1200, Height = 100 };
         var requests = new List<string>();
         bar.PlayRequested += () => requests.Add("play");

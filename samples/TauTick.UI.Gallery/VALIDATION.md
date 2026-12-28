@@ -6,6 +6,16 @@ On both platforms a temporary AXAML label change to **Review cache…** appeared
 
 # Recording calendar
 
+TAU-59 working changes on `b535a26`, 2026-12-28. The [calendar scene](README.md#calendar-scenes) ran in Debug at scale 1 on Windows build 26300 with SDK 10.0.302 and Ubuntu 22.04.5 under WSL with SDK 10.0.114. The Linux run used a disposable Linux-filesystem copy and private Xvfb, D-Bus, Openbox and XDG profile. PID-scoped UI Automation and AT-SPI located targets for native keyboard and pointer input.
+
+Inspected captures on both systems showed the two months at 1040 DIP and stacked, scrollable months at 560 DIP. Shift+click extended Friday 30 October through Monday 2 November 2026. The synthetic availability marks distinguished absent Saturday from Sunday. Typing `esh` showed March 2027. On Linux, Enter and Shift+Right extended the selection and displayed focused-day detail. A temporary invalid AXAML property triggered a reload error on each platform. Correcting it and resetting in the same process restored interaction. A reverse drag preserved both endpoints and the corrected orange Open action. [Production checks](../../docs/workspace-validation.md#two-month-selector)
+
+In the `conflict` scene on both systems, typing `nqz6` put the two exact NQZ6 entries ahead of MNQZ6 and kept Open disabled until a source was chosen. At 1040 DIP, Down opened the instrument list, two more Down presses moved to the backup and Enter accepted ID 8. After Ctrl+R and switching to 560 DIP, a pointer selection accepted the primary (ID 7). Inspected captures showed distinct entries, the selected source and the enabled action in each layout.
+
+On both systems at 1040 DIP, clicking October 29, moving the pointer over October 12 and pressing Right then Left left only the October 29 detail visible after two seconds. Alternating hover and arrows then showed one tooltip at a time for November 4, November 1, October 30 and October 31. At 560 DIP, switching to ESH7 and dismissing the filtered list with Escape preserved the October 30 through November 2 range. After a reload error and a visible label correction in the same process, restoring the source and pressing Ctrl+R allowed a reverse drag from November 2 to October 30. Shift+Left extended the range to October 29.
+
+## Earlier single-month picker
+
 On 2026-12-27 the TAU-55 working changes on `1a499d7` ran in disposable Debug gallery copies with Avalonia 12.1.5 at scale 1. Windows 11 Pro 10.0.26300 used SDK 10.0.302, PID-scoped UI Automation and native input. Ubuntu 22.04.5 under WSL2 used SDK 10.0.114, a private Xvfb display, D-Bus, Openbox and XDG directories with PID-scoped AT-SPI and XTEST.
 
 On both platforms the [calendar scenes](README.md#calendar-scenes) opened at 560 DIP. Clicking 30 October 2023, moving right twice and pressing Enter in range mode included 1 November and left one missing day. The accessible starting label included the ISO date, UTC recording day, provisional status, unknown end and cache state. Reset returned to one date. Ctrl+5 showed the empty message and Ctrl+7 required a source. Inspected captures at 560 and 1040 DIP showed aligned weekday columns and a scrollable calendar above the fixed summary. Tab from the conflict date reached the dated source selector. A keyboard choice enabled Open and Reset disabled it again.

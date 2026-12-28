@@ -29,7 +29,7 @@ public partial class DataLibraryPanel : UserControl
     private bool busy;
     private string status = "";
     public event Action<string?>? AddRequested;
-    public event Action? RescanRequested, CancelRequested;
+    public event Action? ImportRequested, RescanRequested, CancelRequested;
     public event Action<CacheScope>? PreviewRequested;
     public event Action? CheckRequested, ClearRequested, RebuildRequested, CacheClosed;
     public bool Managing => Maintenance.IsVisible;
@@ -38,6 +38,7 @@ public partial class DataLibraryPanel : UserControl
 
     private void InitializeComponentState()
     {
+        Import.Click += (_, _) => ImportRequested?.Invoke();
         Add.Click += (_, _) => AddRequested?.Invoke(FolderPath.Text);
         FolderPath.KeyDown += (_, e) =>
         {
@@ -153,7 +154,7 @@ public partial class DataLibraryPanel : UserControl
         busy = scanning;
         Status.Text = message;
         ToolTip.SetTip(Status, message);
-        FolderPath.IsEnabled = Add.IsEnabled = Manage.IsEnabled = !busy;
+        FolderPath.IsEnabled = Import.IsEnabled = Add.IsEnabled = Manage.IsEnabled = !busy;
         Rescan.IsEnabled = !busy && folders.Count != 0;
         Cancel.IsEnabled = busy;
     }

@@ -20,7 +20,7 @@ public sealed class DataLibraryTests
         main.Show();
         try
         {
-            var opener = Assert.Single(main.GetVisualDescendants().OfType<ChartToolbar>()).FindControl<Button>("Library")!;
+            var opener = Assert.Single(main.GetVisualDescendants().OfType<ChartToolbar>()).FindControl<Button>("OpenCsv")!;
             foreach (bool type in new[] { false, true })
             {
                 opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -1,22 +1,30 @@
+using System.Globalization;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace TauTick.UI;
 
-public sealed record DayLabel(string Badge, string Detail);
+public enum DayMark { None, Available, Partial, Unchecked }
+public sealed record DayLabel(DayMark Mark, string Detail);
 public sealed record SourceChoice(string Key, string Label)
 {
     public override string ToString() => Label;
 }
 public sealed record SourcePrompt(DateOnly Day, IReadOnlyList<SourceChoice> Choices);
-public sealed record PickerPreview(string Message, bool CanOpen, IReadOnlyList<SourcePrompt> Prompts);
+public sealed record PickerPreview(string Message, bool CanOpen, IReadOnlyList<SourcePrompt> Prompts,
+    string? Expiry = null, bool ConfirmYear = false);
 public sealed record PickerDates(DateOnly First, DateOnly Last, string Year, string Timeframe,
     IReadOnlyDictionary<DateOnly, string> Choices);
-public sealed record PickerContract(string Symbol, string Label, bool NeedsYear, DateOnly Initial,
-    Func<DateOnly, DayLabel?> Describe, Func<PickerDates, PickerPreview> Preview)
+public sealed record PickerContract(string Symbol, string? Name, string Label, DateOnly Initial,
+    Func<DateOnly, DayLabel?> Describe, Func<PickerDates, PickerPreview> Preview, PickerDates? Saved = null,
+    string? SourceLabel = null)
 {
     public override string ToString() => Label;
 }
@@ -28,61 +36,116 @@ public partial class HistoryPicker : UserControl
     private IReadOnlyList<string> widths = [];
     private string? initialWidth;
     private readonly Dictionary<DateOnly, string> choices = [];
-    private DateOnly cursor, first, last;
-    private DateOnly? anchor;
+    private DateOnly cursor, first, last, anchor, visible;
+    private IPointer? dragging;
+    private Point? lastPointer;
+    private Button? detailDay;
+    private IDisposable? hoverDelay;
+    private bool writing, invalid;
     private PickerContract? Selected => Contract.SelectedItem as PickerContract;
     private PickerDates Dates => new(first, last, Year.Text ?? "", (string)WidthChoice.SelectedItem!, choices);
+    private IEnumerable<Button> Buttons => LeftMonth.Buttons.Concat(RightMonth.Buttons);
     public event Action? FoldersRequested, Canceled;
     public event Action<PickerContract, PickerDates>? OpenRequested;
 
-    public HistoryPicker() { InitializeComponent(); InitializeComponentState(); }
+    public HistoryPicker()
+    {
+        InitializeComponent();
+        InitializeComponentState();
+        SizeChanged += (_, _) => ArrangePicker();
+    }
 
     private void InitializeComponentState()
     {
         Folders.Click += (_, _) => FoldersRequested?.Invoke();
         Cancel.Click += (_, _) => Canceled?.Invoke();
+        Dismiss.Click += (_, _) => Canceled?.Invoke();
         Open.Click += (_, _) =>
         {
             if (Open.IsEnabled && Selected is { } contract) OpenRequested?.Invoke(contract, Dates);
         };
-        Filter.TextChanged += (_, _) => FilterContracts();
-        Contract.SelectionChanged += (_, _) => ChangeContract();
-        Year.TextChanged += (_, _) => UpdatePreview();
-        WidthChoice.SelectionChanged += (_, _) => UpdatePreview();
-        Range.IsCheckedChanged += (_, _) =>
+        Filter.TextChanging += (_, _) => { if (!writing) FilterContracts(); };
+        Filter.KeyDown += (_, e) =>
         {
-            anchor = null;
-            first = last = cursor;
-            RefreshDates();
-        };
-        Previous.Click += (_, _) => Move(cursor.AddMonths(-1), false);
-        Next.Click += (_, _) => Move(cursor.AddMonths(1), false);
-        for (int i = 0; i < 42; i++)
-        {
-            var button = new Button { Classes = { "tau", "recordingDay" }, Height = 42,
-                Content = new TextBlock { TextAlignment = TextAlignment.Center } };
-            Grid.SetColumn(button, i % 7);
-            Grid.SetRow(button, i / 7);
-            button.Click += (_, _) => SelectDay((DateOnly)button.Tag!);
-            button.KeyDown += Navigate;
-            button.GotFocus += (_, _) =>
+            if (e.Key == Key.Down && Contract.ItemCount > 0)
             {
-                if (button.Tag is DateOnly day) { cursor = day; ShowDetail(); }
-            };
-            Days.Children.Add(button);
-        }
+                Contract.Focus(NavigationMethod.Directional);
+                Contract.IsDropDownOpen = true;
+                e.Handled = true;
+            }
+            if (e.Key == Key.Enter && Selected != null) { FinishSearch(); FocusDay(); e.Handled = true; }
+        };
+        Contract.DropDownClosed += (_, _) => FinishSearch();
+        Contract.SelectionChanged += (_, _) => { if (!writing) ChangeContract(); };
+        Year.TextChanging += (_, _) => { if (!writing) UpdatePreview(); };
+        WidthChoice.ItemTemplate = new FuncDataTemplate<string>((width, _) => new TextBlock
+        {
+            Text = width?.Length > 1 ? width[1..] + (width[0] == 'M' ? " min" : " h") : width,
+            FontWeight = FontWeight.SemiBold, FontSize = 13
+        });
+        WidthChoice.SelectionChanged += (_, _) => { if (!writing) UpdatePreview(); };
+        From.TextChanging += (_, _) => EditDate(true);
+        Until.TextChanging += (_, _) => EditDate(false);
+        LeftMonth.Navigate += day => Page(day);
+        RightMonth.Navigate += day => Page(day.AddMonths(-1));
+        foreach (var panel in new[] { LeftMonth, RightMonth })
+            panel.Select += day => SelectDay(day, false);
+        Months.GotFocus += (_, e) =>
+        {
+            if (DayButton(e.Source as Visual) is not { Tag: DateOnly day } button) return;
+            cursor = day;
+            ShowDetail(e.NavigationMethod == NavigationMethod.Pointer ? null : button);
+        };
+        Months.LostFocus += (_, _) => ShowDetail(null);
+        Months.PointerExited += (_, _) =>
+        {
+            lastPointer = null;
+            ShowDetail(null);
+        };
+        Months.DetachedFromVisualTree += (_, _) => ShowDetail(null);
+        Months.AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel);
+        Months.AddHandler(PointerPressedEvent, StartDrag, RoutingStrategies.Tunnel);
+        Months.PointerMoved += (_, e) =>
+        {
+            var position = e.GetPosition(Months);
+            // Opening a tooltip on Windows can send another move without any pointer input.
+            if (dragging == null && position != lastPointer)
+                ShowDetail(DayButton(e.Source as Visual), hover: true);
+            else if (e.Pointer == dragging && Months.InputHitTest(position) is Visual hit &&
+                DayButton(hit)?.Tag is DateOnly day && day != cursor) SelectDay(day, true);
+            lastPointer = position;
+        };
+        Months.PointerReleased += (_, e) =>
+        {
+            if (dragging != e.Pointer) return;
+            e.Pointer.Capture(null);
+            Buttons.FirstOrDefault(b => b.Tag is DateOnly day && day == cursor)?.Focus(NavigationMethod.Pointer);
+            e.Handled = true;
+        };
+        Months.PointerCaptureLost += (_, _) => dragging = null;
+        ArrangePicker();
         if (initialWidth != null) ShowContracts(contracts, widths, initialWidth);
     }
 
-    // Keep filter input and Cancel live, but never offer the previous catalog during a refresh.
+    private void ArrangePicker()
+    {
+        bool narrow = Bounds.Width < 640;
+        Divider.IsVisible = !narrow;
+        Grid.SetColumnSpan(LeftMonth, narrow ? 3 : 1);
+        Grid.SetColumn(RightMonth, narrow ? 0 : 2);
+        Grid.SetColumnSpan(RightMonth, narrow ? 3 : 1);
+        Grid.SetRow(RightMonth, narrow ? 2 : 0);
+        RightMonth.Margin = narrow ? new Thickness(0, 12, 0, 0) : default;
+        bool wrap = Bounds.Width < 560;
+        Grid.SetColumnSpan(DatesRow, wrap ? 2 : 1);
+        Grid.SetRow(Actions, wrap ? 1 : 0);
+    }
+
     public void BeginRefresh()
     {
         Folders.IsEnabled = Contract.IsEnabled = WidthChoice.IsEnabled = false;
         Contract.ItemsSource = null;
-        Empty.Text = "Reading the saved catalog…";
-        Empty.IsVisible = true;
-        Calendar.IsVisible = Open.IsEnabled = false;
-        Summary.Text = "";
+        ShowError("Reading the saved catalog…");
     }
 
     public void ShowContracts(IReadOnlyList<PickerContract> items, IReadOnlyList<string> timeframes, string timeframe)
@@ -93,147 +156,241 @@ public partial class HistoryPicker : UserControl
         Folders.IsEnabled = Contract.IsEnabled = WidthChoice.IsEnabled = true;
         WidthChoice.ItemsSource = timeframes;
         WidthChoice.SelectedItem = timeframe;
-        FilterContracts();
+        FilterContracts(items.FirstOrDefault(c => c.Saved != null));
     }
 
     public void ShowError(string message)
     {
+        ShowDetail(null);
         Empty.Text = message;
         Empty.IsVisible = true;
-        Calendar.IsVisible = Open.IsEnabled = false;
+        DatesRow.IsVisible = Calendar.IsVisible = Open.IsEnabled = false;
+        Expiry.Text = Summary.Text = "";
+        SelectionLabel.IsVisible = false;
+        Filter.PlaceholderText = "Symbol or name";
     }
 
     public void FocusFilter() => Filter.Focus();
 
-    private void FilterContracts()
+    private void FinishSearch()
+    {
+        if (Selected == null || string.IsNullOrEmpty(Filter.Text)) return;
+        writing = true;
+        Filter.Text = "";
+        writing = false;
+        FilterContracts(Selected);
+    }
+
+    private void FilterContracts(PickerContract? preferred = null)
     {
         if (!Contract.IsEnabled) return;
-        var filtered = contracts.Where(c => c.Symbol.Contains(Filter.Text?.Trim() ?? "",
-            StringComparison.OrdinalIgnoreCase)).ToArray();
+        string search = Filter.Text?.Trim() ?? "";
+        var filtered = contracts.Where(c => c.Symbol.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+            c.Name?.Contains(search, StringComparison.OrdinalIgnoreCase) == true)
+            .OrderByDescending(c => c.Symbol.Equals(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var previous = Selected;
+        writing = true;
         Contract.ItemsSource = filtered;
-        Contract.SelectedItem = filtered.FirstOrDefault();
-        if (filtered.Length == 0) ChangeContract();
+        var firstMatch = filtered.FirstOrDefault();
+        Contract.SelectedItem = search.Length == 0 && preferred != null && filtered.Contains(preferred) ? preferred
+            : firstMatch?.SourceLabel == null ? firstMatch : null;
+        writing = false;
+        // Rebuilding the list when search finishes need not change the instrument.
+        if (previous != null && ReferenceEquals(previous, Selected))
+        {
+            SelectionLabel.IsVisible = string.IsNullOrEmpty(Filter.Text);
+            UpdatePreview();
+        }
+        else ChangeContract();
     }
 
     private void ChangeContract()
     {
         choices.Clear();
-        anchor = null;
-        Year.Text = null;
-        Summary.Text = "";
-        Empty.IsVisible = Selected == null;
-        Calendar.IsVisible = Selected != null;
-        Open.IsEnabled = false;
         if (Selected is not { } item)
         {
-            Empty.Text = contracts.Count == 0
-                ? "No daily MBO contracts in the catalog. Add a folder or rescan to find recordings."
-                : "No symbols match. Clear the filter, add a folder or rescan.";
+            ShowError(contracts.Count == 0 ? "No recordings yet. Add a folder or import a file in Data Library."
+                : Contract.Items.FirstOrDefault() is PickerContract match
+                    ? $"Multiple recordings match {match.Symbol}. Choose a source from the instrument list."
+                    : "No matching instruments.");
             return;
         }
-        YearRow.IsVisible = item.NeedsYear;
-        first = last = cursor = item.Initial;
+        Filter.PlaceholderText = "";
+        Code.Text = item.Symbol;
+        Friendly.Text = item.Name;
+        SelectionLabel.IsVisible = string.IsNullOrEmpty(Filter.Text);
+        Empty.IsVisible = false;
+        DatesRow.IsVisible = Calendar.IsVisible = true;
+        first = cursor = anchor = item.Saved?.First ?? item.Initial;
+        last = item.Saved?.Last ?? first;
+        if (item.Saved != null)
+        {
+            writing = true;
+            WidthChoice.SelectedItem = item.Saved.Timeframe;
+            writing = false;
+            foreach (var pair in item.Saved.Choices) choices.Add(pair.Key, pair.Value);
+        }
+        Page(first);
         RefreshDates();
+    }
+
+    private static Button? DayButton(Visual? hit) =>
+        hit?.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault(b => b.Tag is DateOnly);
+
+    private void ShowDetail(Button? day, bool hover = false)
+    {
+        if (hover && detailDay == day) return;
+        hoverDelay?.Dispose();
+        hoverDelay = null;
+        if (detailDay != null && detailDay != day) ToolTip.SetIsOpen(detailDay, false);
+        detailDay = day;
+        if (day == null) return;
+        if (hover)
+            hoverDelay = DispatcherTimer.RunOnce(() => ToolTip.SetIsOpen(day, true),
+                TimeSpan.FromMilliseconds(ToolTip.GetShowDelay(day)));
+        else ToolTip.SetIsOpen(day, true);
+    }
+
+    private void StartDrag(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(Months).Properties.IsLeftButtonPressed ||
+            DayButton(e.Source as Visual) is not { Tag: DateOnly day } button) return;
+        e.Handled = true;
+        ShowDetail(null);
+        button.Focus(NavigationMethod.Pointer);
+        e.Pointer.Capture(Months);
+        dragging = e.Pointer;
+        SelectDay(day, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
     private void Navigate(object? sender, KeyEventArgs e)
     {
+        if (DayButton(e.Source as Visual)?.Tag is not DateOnly current) return;
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            SelectDay(current, shift);
+            return;
+        }
         DateOnly? day = e.Key switch
         {
-            Key.Left => cursor.AddDays(-1), Key.Right => cursor.AddDays(1),
-            Key.Up => cursor.AddDays(-7), Key.Down => cursor.AddDays(7),
-            Key.PageUp => cursor.AddMonths(-1), Key.PageDown => cursor.AddMonths(1),
+            Key.Left => current.AddDays(-1), Key.Right => current.AddDays(1),
+            Key.Up => current.AddDays(-7), Key.Down => current.AddDays(7),
+            Key.PageUp => current.AddMonths(-1), Key.PageDown => current.AddMonths(1),
             _ => null
         };
-        if (day == null) return;
+        if (day == null || day.Value.Year is < 1970 or > 2554) return;
         e.Handled = true;
-        Move(day.Value, true);
+        cursor = day.Value;
+        EnsureVisible(cursor);
+        if (shift) SelectDay(cursor, true);
+        else Highlight();
+        FocusDay();
     }
 
-    private void Move(DateOnly day, bool focus)
+    private void FocusDay()
     {
-        if (day.Year is < 1970 or > 2554) return;
-        cursor = day;
-        RenderMonth();
-        if (focus)
-        {
-            var target = Days.Children.Single(c => c.Tag is DateOnly d && d == cursor);
-            target.Focus(NavigationMethod.Directional);
-            target.BringIntoView();
-        }
+        var target = Buttons.Single(b => b.Tag is DateOnly d && d == cursor);
+        if (target.IsFocused) ShowDetail(target);
+        else target.Focus(NavigationMethod.Directional);
+        target.BringIntoView();
     }
 
-    private void SelectDay(DateOnly day)
+    private void EnsureVisible(DateOnly day)
     {
+        if (day < visible) Page(day);
+        else if (day >= visible.AddMonths(2)) Page(day.AddMonths(-1));
+    }
+
+    private void Page(DateOnly day)
+    {
+        if (Selected == null) return;
+        ShowDetail(null);
+        visible = new(day.Year, day.Month, 1);
+        if (visible.Year < 1970) visible = new(1970, 1, 1);
+        if (visible > new DateOnly(2554, 11, 1)) visible = new(2554, 11, 1);
+        if (cursor < visible || cursor >= visible.AddMonths(2)) cursor = visible;
+        LeftMonth.Render(visible, false, Selected);
+        RightMonth.Render(visible.AddMonths(1), true, Selected);
+        Highlight();
+    }
+
+    private void SelectDay(DateOnly day, bool extend)
+    {
+        if (!extend) anchor = day;
         cursor = day;
-        if (Range.IsChecked == true && anchor is { } start)
-        {
-            (first, last) = day < start ? (day, start) : (start, day);
-            anchor = null;
-        }
-        else
-        {
-            first = last = day;
-            anchor = Range.IsChecked == true ? day : null;
-        }
+        (first, last) = day < anchor ? (day, anchor) : (anchor, day);
         RefreshDates();
     }
 
-    private void RefreshDates()
+    private void EditDate(bool start)
     {
-        if (Selected == null) return;
-        RenderMonth();
+        if (writing || Selected == null) return;
+        static bool Parse(string? text, out DateOnly day) =>
+            DateOnly.TryParseExact(text, ["d MMM yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture,
+                DateTimeStyles.AllowWhiteSpaces, out day) && day.Year is >= 1970 and <= 2554;
+        if (!Parse(From.Text, out var a) || !Parse(Until.Text, out var b) || a > b)
+        {
+            invalid = true;
+            UpdatePreview();
+            return;
+        }
+        first = anchor = a;
+        last = b;
+        cursor = start ? first : last;
+        EnsureVisible(cursor);
+        RefreshDates(writeFields: false);
+    }
+
+    private void RefreshDates(bool writeFields = true)
+    {
+        invalid = false;
+        writing = true;
+        Year.Text = null;
+        if (writeFields)
+        {
+            From.Text = first.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+            Until.Text = last.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+        }
+        writing = false;
+        Highlight();
         UpdatePreview(rebuild: true);
     }
 
-    private void ShowDetail()
+    private void Highlight()
     {
-        Detail.Text = $"{cursor:yyyy-MM-dd} UTC · {Selected?.Describe(cursor)?.Detail ?? "No recording"}";
-    }
-
-    private void RenderMonth()
-    {
-        var start = new DateOnly(cursor.Year, cursor.Month, 1);
-        Month.Text = start.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        int offset = ((int)start.DayOfWeek + 6) % 7;
-        for (int i = 0; i < Days.Children.Count; i++)
+        foreach (var button in Buttons)
         {
-            var day = start.AddDays(i - offset);
-            var button = (Button)Days.Children[i];
-            button.IsVisible = day.Month == cursor.Month;
-            button.Tag = button.IsVisible ? day : null;
-            if (!button.IsVisible)
-            {
-                AutomationProperties.SetAutomationId(button, "");
-                continue;
-            }
+            if (button.Tag is not DateOnly day) continue;
             bool selected = day >= first && day <= last;
             button.Classes.Set("selected", selected);
+            button.Classes.Set("endpoint", day == first || day == last);
             button.IsTabStop = day == cursor;
-            var label = Selected!.Describe(day);
-            ((TextBlock)button.Content!).Text = $"{day.Day}\n{label?.Badge ?? "–"}";
-            AutomationProperties.SetAutomationId(button, $"Date-{day:yyyy-MM-dd}");
-            AutomationProperties.SetName(button, $"{day:yyyy-MM-dd} UTC recording day, " +
-                (selected ? "selected, " : "") + (label?.Detail ?? "no recording"));
+            AutomationProperties.SetName(button, (selected ? "Selected " : "") + "UTC recording day · " +
+                ((TextBlock)ToolTip.GetTip(button)!).Text);
         }
-        ShowDetail();
     }
 
     private void UpdatePreview(bool rebuild = false)
     {
         if (Selected == null || WidthChoice.SelectedItem == null) return;
         var preview = Selected.Preview(Dates);
-        Summary.Text = preview.Message + (anchor != null ? "\nSelect the other endpoint, including across months." : "");
-        Open.IsEnabled = preview.CanOpen && anchor == null;
+        Expiry.Text = (SelectionLabel.IsVisible ? "" : Selected.Symbol + " · ") + preview.Expiry;
+        Summary.Text = invalid ? "Enter ordered UTC dates as DD MMM YYYY or YYYY-MM-DD."
+            : string.IsNullOrEmpty(preview.Message) ? Selected.SourceLabel : preview.Message;
+        Summary.IsVisible = !string.IsNullOrEmpty(Summary.Text);
+        Open.IsEnabled = !invalid && preview.CanOpen;
+        YearRow.IsVisible = preview.ConfirmYear;
         if (!rebuild) return;
         Sources.Children.Clear();
         foreach (var prompt in preview.Prompts)
         {
             var heading = $"Source for {prompt.Day:yyyy-MM-dd} UTC";
             Sources.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
-            var box = new ComboBox { ItemsSource = prompt.Choices,
+            var box = new ComboBox { ItemsSource = prompt.Choices, PlaceholderText = "Choose a recording or omit this day",
                 ItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) =>
-                    new TextBlock { Text = choice?.Label ?? "Choose one recording or omit this day", TextWrapping = TextWrapping.Wrap, MaxWidth = 310 }),
+                    new TextBlock { Text = choice?.Label ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = 310 }),
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
             AutomationProperties.SetName(box, heading);
             AutomationProperties.SetAutomationId(box, $"Source-{prompt.Day:yyyy-MM-dd}");
@@ -243,6 +400,7 @@ public partial class HistoryPicker : UserControl
             {
                 if (box.SelectedItem is not SourceChoice choice) return;
                 choices[prompt.Day] = choice.Key;
+                Year.Text = null;
                 UpdatePreview();
             };
             Sources.Children.Add(box);

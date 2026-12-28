@@ -5,29 +5,11 @@
     <Grid x:Name="Actions" Height="32" ColumnDefinitions="Auto,*,Auto">
       <StackPanel Orientation="Horizontal">
         <Button x:Name="OpenCsv" Classes="chartAction primary" AutomationProperties.AutomationId="OpenCsv"
-                ToolTip.Tip="Open Databento file (Ctrl+O)" AutomationProperties.Name="Open Databento file"
+                ToolTip.Tip="Choose instrument (Ctrl+O)" AutomationProperties.Name="Choose instrument"
                 Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}" />
-        <Button x:Name="Library" Content="Data Library…" Classes="chartAction" AutomationProperties.AutomationId="ChartLibrary"
-                IsEnabled="{Binding CanOpen, ElementName=Root}" />
-        <Button x:Name="Instrument" Classes="chartAction" FontWeight="SemiBold" AutomationProperties.AutomationId="Instrument">
+        <Button x:Name="Instrument" Classes="chartAction" FontWeight="SemiBold" AutomationProperties.AutomationId="Instrument"
+                Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}">
           <TextBlock x:Name="Symbol" TextTrimming="CharacterEllipsis" />
-          <Button.Flyout>
-            <Flyout Placement="BottomEdgeAlignedLeft">
-              <ScrollViewer MaxHeight="270" Width="340">
-                <StackPanel Spacing="8">
-                  <TextBlock x:Name="DatasetSummary" AutomationProperties.AutomationId="DatasetSummary" TextWrapping="Wrap"
-                             Focusable="{Binding !CanOpen, ElementName=Root}" />
-                  <TextBlock x:Name="SourceHint" TextWrapping="Wrap" />
-                  <TextBox x:Name="ContractYear" AutomationProperties.AutomationId="ContractYear"
-                           IsEnabled="{Binding CanEditYear, ElementName=Root}" MaxLength="4" PlaceholderText="2025"
-                           AutomationProperties.Name="Full contract year" IsVisible="{Binding ShowContractYear, ElementName=Root}"
-                           Text="{Binding ContractYearText, ElementName=Root, Mode=TwoWay}" />
-                  <Button x:Name="InstrumentLibrary" Classes="tau tauCompact" Content="Data Library…" AutomationProperties.AutomationId="InstrumentLibrary" />
-                  <Button x:Name="ReplaceFile" Classes="tau tauCompact" Content="Open Databento file…" AutomationProperties.AutomationId="ReplaceFile" />
-                </StackPanel>
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
         </Button>
         <Button x:Name="Interval" Classes="chartAction" AutomationProperties.AutomationId="ChooseTimeframe">
           <Button.Flyout>
@@ -83,7 +65,7 @@
                   <TextBlock x:Name="Coverage" TextWrapping="Wrap" />
                   <TextBlock x:Name="FootprintStatus" TextWrapping="Wrap" />
                   <Button x:Name="ClearSavedReplay" Content="Clear saved replay" AutomationProperties.AutomationId="ClearSavedReplay" />
-                  <Button x:Name="RecoverFile" Content="Open Databento file…" AutomationProperties.AutomationId="RecoverFile" />
+                  <Button x:Name="RecoverFile" Content="Choose instrument…" AutomationProperties.AutomationId="RecoverFile" />
                 </StackPanel>
               </ScrollViewer>
             </Flyout>
@@ -136,14 +118,15 @@
             <Flyout Placement="BottomEdgeAlignedRight">
               <ScrollViewer Width="222" MaxHeight="290">
                 <StackPanel Spacing="2">
-                  <Button x:Name="MenuOpen" Classes="chartMenu" Content="Open Databento file…" AutomationProperties.AutomationId="MenuOpen" />
-                  <Button x:Name="MenuLibrary" Classes="chartMenu" Content="Data Library…" AutomationProperties.AutomationId="MenuLibrary" />
+                  <Button x:Name="MenuOpen" Classes="chartMenu" Content="Choose instrument…" AutomationProperties.AutomationId="MenuOpen" />
                   <Button x:Name="MenuFit" Classes="chartMenu" Content="Fit    Ctrl+0" AutomationProperties.AutomationId="MenuFit" />
                   <Button x:Name="MenuIndicators" Classes="chartMenu" Content="Indicators…    Ctrl+I" AutomationProperties.AutomationId="MenuIndicators" />
                   <Button x:Name="MenuStep" Classes="chartMenu" Content="Step event" AutomationProperties.AutomationId="MenuStep" />
                   <Button x:Name="MenuStop" Classes="chartMenu" Content="Stop" AutomationProperties.AutomationId="MenuStop" />
                   <Button x:Name="MenuOverview" Classes="chartMenu" Content="Overview" AutomationProperties.AutomationId="MenuOverview" />
                   <Separator />
+                  <TextBlock x:Name="DatasetSummary" AutomationProperties.AutomationId="DatasetSummary" TextWrapping="Wrap" FontSize="11" />
+                  <TextBlock x:Name="SourceHint" TextWrapping="Wrap" FontSize="11" />
                   <Button x:Name="SplitRight" Classes="chartMenu" Content="Split right" AutomationProperties.AutomationId="SplitRight" />
                   <Button x:Name="SplitBelow" Classes="chartMenu" Content="Split below" AutomationProperties.AutomationId="SplitBelow" />
                   <Button x:Name="CloseChart" Classes="chartMenu" Content="Close chart" AutomationProperties.AutomationId="CloseChart" />

@@ -14,6 +14,7 @@ internal sealed partial class DataLibraryWindow : Window
     private readonly string root;
     private CancellationTokenSource? active;
     private bool closed;
+    internal bool ImportRequested { get; private set; }
 
     public DataLibraryWindow(string root)
     {
@@ -21,6 +22,7 @@ internal sealed partial class DataLibraryWindow : Window
         Title = "TauTick — Data Library";
         Width = 760; Height = 680; MinWidth = 440; MinHeight = 480;
         Content = panel;
+        panel.ImportRequested += () => { ImportRequested = true; Close(); };
         panel.AddRequested += async path => await Run(add: true, path: path);
         panel.RescanRequested += async () => await Run();
         panel.CancelRequested += Cancel;

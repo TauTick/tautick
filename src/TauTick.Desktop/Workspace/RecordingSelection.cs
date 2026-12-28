@@ -112,7 +112,9 @@ internal static class RecordingSelection
         finally { Slots.Release(); }
         stop.ThrowIfCancellationRequested();
         if (errors.Count != 0) throw new InvalidDataException(string.Join("\n", errors));
-        return Combine(history!, headers, selected, expected, year, restoreAnchors, stop, dates);
+        // An automatic calendar preview can be refined by the first read of
+        // live definitions or a late exchange event. Restores keep the saved year.
+        return Combine(history!, headers, selected, expected, calendar == null ? year : null, restoreAnchors, stop, dates);
     }
 
     private static (WorkspaceSource, CsvInputReference) Combine(ChartHistory history, List<ChartRecording> headers,
