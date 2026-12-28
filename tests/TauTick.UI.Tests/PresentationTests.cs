@@ -5,7 +5,6 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using TauTick.UI.Gallery;
 
@@ -13,13 +12,9 @@ using TauTick.UI.Gallery;
 
 namespace TauTick.UI.Tests;
 
-public class TestApp : Application
-{
-    public override void Initialize() { Styles.Add(new FluentTheme()); Styles.Add(new Theme()); }
-}
 public static class TestAppBuilder
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<GalleryApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 }
 
 public sealed class PresentationTests
@@ -429,6 +424,11 @@ public sealed class PresentationTests
     }
 
     [AvaloniaTheory]
+    [InlineData("typography")]
+    [InlineData("spacing")]
+    [InlineData("icons")]
+    [InlineData("navigation")]
+    [InlineData("layouts")]
     [InlineData("controls")]
     [InlineData("toolbar")]
     [InlineData("settings")]
@@ -454,7 +454,8 @@ public sealed class PresentationTests
         var window = new GalleryWindow(new("toolbar")); window.Show();
         try
         {
-            T Find<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+            T Find<T>(string name) where T : Control =>
+                window.GetVisualDescendants().OfType<DataLibraryPanel>().Single().FindControl<T>(name)!;
             Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>()).FindControl<MenuItem>("Library")!
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             window.UpdateLayout();

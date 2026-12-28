@@ -4,8 +4,9 @@
              xmlns:dock="using:Dock.Avalonia.Themes.Fluent"
              x:Class="TauTick.UI.Gallery.GalleryApp">
   <Application.Styles>
-    <FluentTheme />
+    <Fluent2Theme />
     <dock:DockFluentTheme />
     <ui:Theme />
+    <ui:FluentDesign />
   </Application.Styles>
 </Application>

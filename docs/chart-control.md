@@ -3,7 +3,7 @@
 For [research charts](research-workspace.md#display-and-bar-rules), the same viewport draws prepared liquidity columns and grouped footprints. When only resting orders supply prices, the plot still pans vertically and the price axis supports drag to scale and double-click to reset. Resetting that axis preserves the time viewport. A separate ordinal ActivityChart displays session-anchored tick and range bars with tied timestamps. A gold dot marks an unfinished bar and a purple line marks incomplete coverage from session open. Zoom and Back preserve the prepared session coverage.
 
 `TauTick.Charting.BarChart` draws an immutable `BarDataset` as candles with price
-and UTC time axes. It uses Avalonia 12.1.5's `DrawingContext` on the application's
+and UTC time axes. It uses Avalonia's `DrawingContext` on the application's
 Skia backend. It has no adapter dependency, file access or market calculations.
 
 ## Bid × Ask footprints

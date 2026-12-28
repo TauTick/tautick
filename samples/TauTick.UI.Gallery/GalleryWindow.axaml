@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.GalleryWindow"
+        Title="TauTick UI Gallery" Height="820" MinWidth="420" MinHeight="480">
+  <Window.Resources>
+    <ResourceInclude x:Key="CompactDensity" Source="avares://TauTick.UI/CompactDensity.axaml" />
+  </Window.Resources>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <ContentControl x:Name="ChromeHost" />
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+      <Border x:Name="Sidebar" Width="196" Background="{DynamicResource TauSurface}"
+              BorderBrush="{DynamicResource TauBorder}" BorderThickness="0,0,1,0">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12,20" Spacing="2" x:Name="Navigation">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0,0,4">
+              <ui:VectorIcon Data="{DynamicResource LucideLayoutGrid}" Foreground="{DynamicResource TauAccent}" Width="20" Height="20" />
+              <TextBlock Classes="tauHeading" Text="TauTick UI" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Border Background="{DynamicResource TauSurface}" Padding="12,8"
+                BorderBrush="{DynamicResource TauBorder}" BorderThickness="0,0,0,1">
+          <DockPanel>
+            <ComboBox x:Name="SceneSelector" Width="158" VerticalAlignment="Center"
+                      AutomationProperties.AutomationId="SceneSelector" AutomationProperties.Name="Gallery scene" />
+            <WrapPanel HorizontalAlignment="Right">
+              <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0">
+                <TextBlock Classes="tauCaption" Text="Palette" VerticalAlignment="Center" x:Name="PaletteLabel" />
+                <ComboBox x:Name="Palette" Width="92" AutomationProperties.Name="Palette"
+                          AutomationProperties.AutomationId="PaletteSelector">
+                  <x:String>Light</x:String>
+                  <x:String>Dark</x:String>
+                </ComboBox>
+                <TextBlock Classes="tauCaption" Text="Density" VerticalAlignment="Center" x:Name="DensityLabel" Margin="8,0,0,0" />
+                <ComboBox x:Name="Density" Width="112" AutomationProperties.Name="Density"
+                          AutomationProperties.AutomationId="DensitySelector">
+                  <x:String>Normal</x:String>
+                  <x:String>Compact</x:String>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="2" Margin="4,0,0,0" VerticalAlignment="Center">
+                <Button Classes="tau quiet" x:Name="CompactPreview" Width="32" Padding="0" ToolTip.Tip="Compact width · 560 DIP"
+                        AutomationProperties.AutomationId="CompactPreview" AutomationProperties.Name="Compact">
+                  <ui:VectorIcon Data="{DynamicResource LucideSmartphone}" />
+                </Button>
+                <Button Classes="tau quiet" x:Name="WidePreview" Width="32" Padding="0" ToolTip.Tip="Wide width · 1040 DIP"
+                        AutomationProperties.AutomationId="WidePreview" AutomationProperties.Name="Wide">
+                  <ui:VectorIcon Data="{DynamicResource LucideMonitor}" />
+                </Button>
+                <Border Width="1" Height="18" Background="{DynamicResource TauBorder}" Margin="4,0" />
+                <Button Classes="tau quiet" x:Name="Reset" Padding="8,0" ToolTip.Tip="Reset scene (Ctrl+R)"
+                        AutomationProperties.AutomationId="ResetScene" AutomationProperties.Name="Reset scene">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <ui:VectorIcon Data="{DynamicResource LucideRotateCcw}" />
+                    <TextBlock Text="Reset" x:Name="ResetLabel" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </WrapPanel>
+          </DockPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+          <ContentControl x:Name="SceneHost" VerticalContentAlignment="Top" />
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+    <Border Grid.Row="2" BorderBrush="{DynamicResource TauBorder}" BorderThickness="0,1,0,0"
+            Background="{DynamicResource TauSurface}" Padding="12,6">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="Status" Classes="tauCaption" AutomationProperties.AutomationId="GalleryStatus"
+                   AutomationProperties.LiveSetting="Polite" TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="1" Classes="tauCaption" x:Name="SessionInfo" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

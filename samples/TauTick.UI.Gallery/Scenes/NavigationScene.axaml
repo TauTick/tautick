@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:chart="using:TauTick.Charting" xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.Scenes.NavigationScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Navigation" />
+    <TextBlock Classes="tauCaption" Text="Switch pages with the tabs or arrow keys. The Chart toolbar scene also supports adding and renaming content tabs." TextWrapping="Wrap" />
+    <Border Classes="tauPanel">
+      <TabControl AutomationProperties.AutomationId="NavigationTabs" SelectedIndex="0">
+        <TabItem Header="Chart" AutomationProperties.AutomationId="ChartPage">
+          <StackPanel Spacing="{DynamicResource TauGap}" Margin="0,12">
+            <TextBlock Classes="tauHeading" Text="Synthetic chart" />
+            <Panel Height="246">
+              <ui:WidgetChooser x:Name="Chooser" />
+              <chart:BarChart x:Name="Chart" Focusable="True" AutomationProperties.AutomationId="NavigationChart" IsVisible="False" />
+            </Panel>
+          </StackPanel>
+        </TabItem>
+        <TabItem Header="History" AutomationProperties.AutomationId="HistoryPage">
+          <StackPanel Spacing="{DynamicResource TauGap}" Margin="0,12">
+            <TextBlock Classes="tauHeading" Text="Synthetic sessions" />
+            <ListBox SelectedIndex="0" AutomationProperties.AutomationId="Sessions">
+              <ListBoxItem Content="30 October · SYNZ2023" />
+              <ListBoxItem Content="1 November · SYNZ2023" />
+              <ListBoxItem Content="2 November · Missing" IsEnabled="False" />
+            </ListBox>
+          </StackPanel>
+        </TabItem>
+      </TabControl>
+    </Border>
+  </StackPanel>
+</UserControl>

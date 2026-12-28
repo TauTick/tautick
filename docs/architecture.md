@@ -20,10 +20,12 @@ The diagram shows production project dependencies and recorded MBO replay as of
 ## Reading the diagram
 
 The left panel shows the **.NET 10 runtime** enclosing all nine production projects.
-The nested **Avalonia 12.1.5 / Skia** boundary contains Desktop, ReplayInspector, UI and Charting;
+The nested **Avalonia / Skia** boundary contains Desktop, ReplayInspector, UI and Charting.
 Windows and Linux are the native platform targets. The separate **source-adapter**
 and **domain/calculation** boundaries contain plain .NET code without Avalonia.
-These versions come from [Directory.Build.props](../Directory.Build.props) and
+The dated diagram shows Avalonia 12.1.5. The same project graph now uses 12.2.2.
+Only the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) opts into Fluent 2.
+Current versions come from [Directory.Build.props](../Directory.Build.props) and
 [Directory.Packages.props](../Directory.Packages.props).
 
 **Databento is an external provider**, shown outside the application. Its orange

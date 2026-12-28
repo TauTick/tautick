@@ -36,7 +36,7 @@ for your platform. `global.json` sets the minimum version and uses `latestFeatur
 roll-forward to select the newest installed stable 10.0 feature band and patch.
 Routine 10.0 SDK updates do not require changing the minimum.
 All projects target `net10.0`; `Directory.Packages.props` centrally pins Avalonia
-12.1.5, xUnit v3 and the test tools. Each project's `packages.lock.json` records
+12.2.2, Dock 12.2.0, xUnit v3 and the test tools. Each project's `packages.lock.json` records
 transitive versions and hashes. `NuGet.Config` selects the public NuGet feed.
 
 The [installation instructions](../README.md#installation) use
@@ -82,6 +82,16 @@ startup. On Windows, perform the launch/close check manually using the run comma
 
 To update dependencies deliberately, edit the central file, run `dotnet restore
 TauTick.slnx --force-evaluate`, and include the changed lock files with the change.
+For Avalonia or Dock changes, also update the two native hosts outside the solution
+and check their locks alongside the solution.
+
+```sh
+dotnet restore tests/TauTick.Charting.Native --force-evaluate
+dotnet restore tests/TauTick.Desktop.Native --force-evaluate
+dotnet restore tests/TauTick.Charting.Native --locked-mode
+dotnet restore tests/TauTick.Desktop.Native --locked-mode
+```
+
 Ordinary validation uses locked mode. Release builds use `-c Release` consistently
 on build, test and run commands.
 

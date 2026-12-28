@@ -41,18 +41,19 @@ introduced. The acceptance walkthrough documents TauTick's gestures directly.
 
 ## Dock evaluation
 
-Selected **Dock 12.1.5**, MIT licensed, from NuGet's stable feed. Its package metadata
-provides net10.0 assets and depends on **Avalonia 12.1.5**, matching the repository's
-**net10.0** target and pinned UI packages. The package repository commit is
-[`9e85df60156fc2ba454ffaee7038ec8e37d8fe78`](https://github.com/wieslawsoltes/Dock/tree/9e85df60156fc2ba454ffaee7038ec8e37d8fe78).
+The current [Dock 12.2.0 package](https://www.nuget.org/packages/Dock.Avalonia/12.2.0)
+is MIT licensed. Its net10.0 assets require Avalonia 12.2.0 or newer. The repository
+pins Avalonia 12.2.2. [Dock source at the package commit](https://github.com/wieslawsoltes/Dock/tree/903b4b2d37a249f90846c694d72303c1217f130d)
+and [native gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#fluent-2-catalog)
+cover the version used for the preview.
 
 The [upstream guide](https://wieslawsoltes.github.io/Dock/articles/README.html) and
 pinned source expose tabbed documents, proportional horizontal/vertical containers,
 drag targets, floating native hosts and close-versus-move callbacks. TAU-11 retains rebuildable
 chart documents and Dock tab/split containers inside each content tab. Workspace
 windows and top-level tabs are owned by the desktop controller; inner Dock roots
-cannot create native windows. Dock types remain inside the desktop implementation;
-arbitrary runtime types are never deserialized.
+cannot create native windows. Desktop owns workspace docking and never deserializes arbitrary runtime types.
+The development gallery composes its own synthetic split without loading Desktop.
 
 Package/source compatibility is preliminary evidence. Application tests and native
 checks must establish the actual integration; Windows and physical multi-monitor

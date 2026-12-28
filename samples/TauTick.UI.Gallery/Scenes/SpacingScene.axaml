@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.Scenes.SpacingScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Spacing" />
+    <TextBlock Classes="tauCaption" Text="The scale stays fixed. Density changes the space between controls and the padding around them." TextWrapping="Wrap" />
+    <Border Classes="tauPanel">
+      <StackPanel Spacing="20">
+        <TextBlock Classes="tauLabel" Text="Spacing scale" />
+        <Grid ColumnDefinitions="100,Auto,*" ColumnSpacing="16">
+          <TextBlock Text="TauSpaceXS" />
+          <Border Grid.Column="1" Width="{DynamicResource TauSpaceXS}" Background="{DynamicResource TauAccent}" />
+          <TextBlock Grid.Column="2" Classes="tauCaption" Text="4 DIP" />
+        </Grid>
+        <Grid ColumnDefinitions="100,Auto,*" ColumnSpacing="16">
+          <TextBlock Text="TauSpaceS" />
+          <Border Grid.Column="1" Width="{DynamicResource TauSpaceS}" Background="{DynamicResource TauAccent}" />
+          <TextBlock Grid.Column="2" Classes="tauCaption" Text="8 DIP" />
+        </Grid>
+        <Grid ColumnDefinitions="100,Auto,*" ColumnSpacing="16">
+          <TextBlock Text="TauSpaceM" />
+          <Border Grid.Column="1" Width="{DynamicResource TauSpaceM}" Background="{DynamicResource TauAccent}" />
+          <TextBlock Grid.Column="2" Classes="tauCaption" Text="12 DIP" />
+        </Grid>
+        <Grid ColumnDefinitions="100,Auto,*" ColumnSpacing="16">
+          <TextBlock Text="TauSpaceL" />
+          <Border Grid.Column="1" Width="{DynamicResource TauSpaceL}" Background="{DynamicResource TauAccent}" />
+          <TextBlock Grid.Column="2" Classes="tauCaption" Text="16 DIP" />
+        </Grid>
+        <Grid ColumnDefinitions="100,Auto,*" ColumnSpacing="16">
+          <TextBlock Text="TauSpaceXL" />
+          <Border Grid.Column="1" Width="{DynamicResource TauSpaceXL}" Background="{DynamicResource TauAccent}" />
+          <TextBlock Grid.Column="2" Classes="tauCaption" Text="24 DIP" />
+        </Grid>
+      </StackPanel>
+    </Border>
+    <Border Classes="tauPanel">
+      <StackPanel Spacing="{DynamicResource TauGap}">
+        <TextBlock Classes="tauLabel" Text="Live density" />
+        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource TauGap}">
+          <ToggleButton Classes="tau" Content="Grid lines" IsChecked="True" />
+          <ToggleButton Classes="tau" Content="Labels" />
+        </StackPanel>
+        <TextBlock Classes="tauCaption" Text="Normal uses 12 DIP gaps and 16 DIP panels. Compact uses 8 and 12 DIP." TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

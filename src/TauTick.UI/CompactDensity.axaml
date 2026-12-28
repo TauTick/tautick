@@ -1,0 +1,6 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <x:Double x:Key="TauGap">8</x:Double>
+  <x:Double x:Key="TauControlHeight">28</x:Double>
+  <Thickness x:Key="TauControlPadding">9,3</Thickness>
+  <Thickness x:Key="TauPanelPadding">12</Thickness>
+</ResourceDictionary>
