@@ -137,7 +137,7 @@ internal sealed partial class HistoryCatalog
             registered.Value.ChangeTime == null && registered.Value.Stamp == live.Stamp);
     }
 
-    public IEnumerable<(RecordingInventory Item, RecordingHeader Header, FileSnapshot? Snapshot)> Discover(
+    public IEnumerable<(RecordingInventory Item, RecordingHeader Header, FileSnapshot? Snapshot, RecordingFacts? Facts)> Discover(
         string? symbol, CancellationToken token, bool calendar = false)
     {
         using var command = connection.CreateCommand();
@@ -208,7 +208,7 @@ internal sealed partial class HistoryCatalog
                 var item = new RecordingInventory(header.Path, contract, header.DeclaredStart, header.DeclaredEnd, status,
                     verified?.Revision, verified?.VerifiedUtc, facts != null, coverage,
                     HistoryProjection.MergeCoverage(quiet), gaps.AsReadOnly(), minutes != null, Cached("trades") != null);
-                yield return (item, header, snapshot);
+                yield return (item, header, snapshot, facts);
             }
         }
     }

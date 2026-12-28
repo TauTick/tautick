@@ -10,7 +10,8 @@ internal static class SyntheticDefinition
 {
     internal static void Write(string path, string symbol, uint id, ushort year, byte month, ulong received,
         long rawTick, byte rule = byte.MaxValue, ushort publisher = 1, string dataset = "GLBX.MDP3",
-        ulong expiration = ulong.MaxValue, char instrumentClass = 'F', char action = 'A', ushort legCount = 0, string securityType = "FUT")
+        ulong expiration = ulong.MaxValue, char instrumentClass = 'F', char action = 'A', ushort legCount = 0, string securityType = "FUT",
+        ulong activation = ulong.MaxValue)
     {
         var metadata = MetadataEncoder.Encode(new Metadata
         {
@@ -24,7 +25,7 @@ internal static class SyntheticDefinition
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(4), id);
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(8), received);
         BinaryPrimitives.WriteUInt64LittleEndian(Field(nameof(InstrumentDefMsg.TsRecv)), received);
-        BinaryPrimitives.WriteUInt64LittleEndian(Field(nameof(InstrumentDefMsg.Activation)), ulong.MaxValue);
+        BinaryPrimitives.WriteUInt64LittleEndian(Field(nameof(InstrumentDefMsg.Activation)), activation);
         BinaryPrimitives.WriteUInt64LittleEndian(Field(nameof(InstrumentDefMsg.Expiration)), expiration);
         BinaryPrimitives.WriteInt64LittleEndian(Field(nameof(InstrumentDefMsg.MinPriceIncrement)), rawTick);
         BinaryPrimitives.WriteUInt16LittleEndian(Field(nameof(InstrumentDefMsg.MaturityYear)), year);

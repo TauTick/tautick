@@ -19,10 +19,12 @@ public sealed partial class ChartDocument : IChartDocument
     private int? _restoreYear;
     private int? _unresolvedYear;
     private CsvInputReference? _unresolvedInput;
+    internal CsvInputReference? InputReference => Session.InputReference ?? _unresolvedInput;
+    internal int? InputContractYear => _acceptedYear ?? _unresolvedYear;
     internal string? UnavailableRecording => !IsRestoring && _unresolvedInput is { } input
         ? input.Recordings is { } files ? $"{files.Length} MBO recordings" : Path.GetFileName(input.Path) : null;
     internal UnreadableChartInput? UnreadableInput { get; private set; }
-    internal const string InputRecoveryNotice = "The saved input reference could not be read. Use Open Databento file to choose a replacement.";
+    internal const string InputRecoveryNotice = "The saved input reference could not be read. Choose a replacement instrument.";
     private ChartTimeRange? _range;
     // Keep the requested interval while a wider candle or a shorter extent constrains it.
     private ChartTimeRange? _requestedRange;
@@ -173,8 +175,7 @@ public sealed partial class ChartDocument : IChartDocument
             if (!_unappliedSettings.Contains(key)) _settings[key] = participant.Capture();
         var setup = Replay is { GroupId: not null } group
             ? group.CaptureMember(this, captureShared?.Invoke(group) ?? group.Capture()) : Replay?.Capture() ?? UnresolvedReplay;
-        return new(Id, "candles", ContractYearText, _acceptedYear ?? _unresolvedYear,
-            Session.InputReference ?? _unresolvedInput, _range,
+        return new(Id, "candles", ContractYearText, InputContractYear, InputReference, _range,
             new Dictionary<string, SavedChartSettings>(_settings, StringComparer.Ordinal), ManualPriceRange, TimeframePreference, Replay?.GroupId ?? UnresolvedGroup, setup)
         {
             ReplayOrigin = Replay is null && HasSavedReplay ? savedReplayOrigin : new(Replay?.GroupId),
@@ -222,7 +223,7 @@ public sealed partial class ChartDocument : IChartDocument
         {
             _restoreYear = null;
             IsRestoring = false;
-            Notice = "The saved input has no valid full contract year. Use Open Databento file to load it explicitly.";
+            Notice = "The saved input has no valid full contract year. Use Data Library to import it again.";
             Changed?.Invoke();
             return null;
         }

@@ -63,7 +63,6 @@ internal sealed partial class ChartView : UserControl
         Chart = new BarChart { Name = "BarChart", Focusable = true };
         WirePrices();
         document.SurfaceCreated(Chart);
-        _toolbar.ShowContractYear = false;
         Chart.BarClicked += document.Pick;
         AutomationProperties.SetAutomationId(Chart, "BarChart");
         _toolbar.TimeframeRequested += value => document.SetTimeframe((ChartTimeframe)value);
@@ -92,15 +91,7 @@ internal sealed partial class ChartView : UserControl
         Grid.SetRow(_importPanel, 1);
         Grid.SetRow(Chart, 1);
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { _toolbar, Chart, _importPanel } };
-        _toolbar.OpenRequested += async (_, _) => { document.Activate?.Invoke(); await document.OpenInputAsync(); };
-        _toolbar.LibraryRequested += async opener =>
-        {
-            if (TopLevel.GetTopLevel(this) is not Window host) return;
-            document.Activate?.Invoke();
-            await document.OpenInputAsync(() => new HistoryPickerWindow(DesktopStorage.Root, document.TimeframePreference)
-                .ShowDialog<HistoryChoice?>(host));
-            if (_attached && !document.IsClosed && host.IsActive && !opener.Focus()) Chart.Focus();
-        };
+        _toolbar.OpenRequested += async (opener, _) => await ChooseInstrumentAsync(opener as Control);
         _toolbar.FitRequested += (_, _) => { document.Activate?.Invoke(); document.FitToData(); };
         AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel, true);
         AddHandler(GotFocusEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Bubble, true);
@@ -109,17 +100,30 @@ internal sealed partial class ChartView : UserControl
         Refresh();
     }
 
+    internal async Task ChooseInstrumentAsync(Control? opener = null)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window host || !_document.CanChangeMembership) return;
+        _document.Activate?.Invoke();
+        opener ??= host.FocusManager?.GetFocusedElement() as Control;
+        var dialog = new HistoryPickerWindow(DesktopStorage.Root, _document);
+        await _document.OpenInputAsync(() => dialog.ShowDialog<HistoryChoice?>(host));
+        if (dialog.ImportRequested && _attached && !_document.IsClosed) await _document.OpenInputAsync();
+        if (_attached && !_document.IsClosed && host.IsActive && opener?.Focus() != true)
+            _toolbar.FindControl<Button>("Instrument")!.Focus();
+    }
+
     private async void ChartShortcut(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.Control || e.Key is not (Key.O or Key.I or Key.D0)) return;
         e.Handled = true;
         if ((e.Key == Key.O && !_toolbar.CanOpen) || (e.Key == Key.D0 && !_toolbar.CanFit)) return;
-        if (sender is Flyout flyout) flyout.Hide();
+        var flyout = sender as Flyout;
+        var opener = flyout?.Target;
+        flyout?.Hide();
         switch (e.Key)
         {
             case Key.O:
-                _document.Activate?.Invoke();
-                await _document.OpenInputAsync();
+                await ChooseInstrumentAsync(opener);
                 break;
             case Key.I:
                 _document.OpenIndicators();

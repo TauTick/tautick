@@ -130,7 +130,7 @@ dotnet build tests/TauTick.Desktop.Native --no-restore
 dotnet run --project tests/TauTick.Desktop.Native --no-build --no-restore -- --study-demo
 ```
 
-Open an appropriate CSV with **Open Databento file…**. The reserved teal region
+Open an appropriate CSV with **Data Library… → Import MBO or CSV…**. The reserved teal region
 and orange level marker are labeled synthetic; VWAP remains calculated from the
 accepted bars. Hover/click the reserved region: it shows a synthetic level tooltip
 and writes `SYNTHETIC_REGION_PRESSED` to stdout. Chart wheel/drag still operate in

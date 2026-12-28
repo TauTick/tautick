@@ -342,7 +342,7 @@ public sealed partial class LocalMarketData : IHistoryReader
 
     private static (InstrumentIdentity? Contract, decimal? TickConstraint) ResolveSelection(
         HistoryCatalog catalog, HistoryRequest request, HistoryLoad[] loads, int? contractYear, CancellationToken cancellation,
-        bool fromCalendar = false)
+        bool fromCalendar = false, CalendarResolution? preview = null)
     {
         string symbol = request.Symbol;
         string[] paths = loads.Select(l => l.Origin.Path).ToArray();
@@ -351,7 +351,17 @@ public sealed partial class LocalMarketData : IHistoryReader
             var contract = new RecordedContract(symbol, loads[0].Instrument);
             var evidence = loads.GroupBy(l => Path.GetDirectoryName(l.Origin.Path)!).SelectMany(group =>
                 catalog.Definitions(group.Key, contract, group.Any(l => l.Offline), request.CheckIntegrity,
-                    group.First().Warn, cancellation));
+                    group.First().Warn, cancellation)).ToArray();
+            if (preview is { } selected)
+            {
+                var observations = loads.Select(l => new CalendarObservation(l.Header, l.Facts)).ToArray();
+                var verified = CalendarObservation.Resolve(contract, observations, evidence, cancellation);
+                if (verified.Ambiguous)
+                    throw new InvalidDataException($"No single maturity verified for {symbol}. Reopen the selector to confirm the year.");
+                if (!selected.Provisional && selected.Month != verified.Month)
+                    throw new InvalidDataException($"The verified maturity for {symbol} changed. Reopen the selector.");
+                contractYear = verified.Month.Year;
+            }
             var definitions = new FuturesContract.HistoryDefinitions(contract, evidence, contractYear);
             var identities = loads.Select(load =>
             {

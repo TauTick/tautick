@@ -135,8 +135,11 @@ xdotool windowactivate --sync "$TAUTICK_WINDOW"
 
 Use AT-SPI (`gi.repository.Atspi`) to find controls by PID, role and ID. Scope
 each `ChartToolbar` to its pane and wait for usable bounds and expected state.
-Use `OpenCsv` on an empty chart. Once loaded, open `Instrument` for
-`DatasetSummary` and `ReplaceFile`. Open `ChartStatus` for full feedback
+Use `OpenCsv` on an empty chart or `Instrument` once loaded. Both open the
+[selector](workspace.md#open-a-chart-by-date). Check `SymbolFilter`, `PickerTimeframe`,
+`Date-YYYY-MM-DD`, `PickerStart`, `PickerEnd` and `OpenHistory`. For a CSV or
+individual recordings choose `ManageFolders` then `ImportFile`. Open `PaneMenu` for
+`DatasetSummary`. Open `ChartStatus` for full feedback
 (including `LoadStatus` during import) and recovery actions. For MBO, use
 `SelectRange`, pick a candle, then open `ReplayPosition` for `ReplayRange`
 and, during replay, `ReplayClock`. Look for flyout descendants in the open

@@ -15,7 +15,6 @@ namespace TauTick.Desktop.Tests;
 public sealed partial class WorkspaceReplayTests
 {
     [AvaloniaTheory]
-    [InlineData("Instrument")]
     [InlineData("Interval")]
     [InlineData("Target")]
     [InlineData("Position")]
@@ -64,7 +63,11 @@ public sealed partial class WorkspaceReplayTests
                 Assert.NotNull(peer.ManualPriceRange);
                 int previous = other.Calls;
                 Shortcut(Key.O, PhysicalKey.O);
-                Assert.Equal(1, picker.Calls);
+                var selector = Assert.Single(host.OwnedWindows.OfType<HistoryPickerWindow>());
+                Assert.Equal(0, picker.Calls);
+                selector.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                await Until(() => chart.CanChangeMembership);
+                Assert.True(toolbar.FindControl<Button>(name)!.IsFocused, name);
                 Assert.Equal(previous, other.Calls);
                 Shortcut(Key.I, PhysicalKey.I);
                 var manager = Assert.Single(host.OwnedWindows);
@@ -359,7 +362,9 @@ public sealed partial class WorkspaceReplayTests
             AssertRecoveryFeedback(window, toolbar);
             Assert.True(toolbar.FindControl<Button>("RecoverFile")!.Focus());
             WorkspaceTestUi.Press(window, Key.Enter, PhysicalKey.Enter);
-            Assert.Equal("Selection canceled.", chart.Session.Status);
+            Assert.Single(window.OwnedWindows.OfType<HistoryPickerWindow>()).Close();
+            await Until(() => chart.CanChangeMembership);
+            Assert.Equal(0, picker.Calls);
             Assert.Equal(input, chart.Capture().Input);
             AssertRecoveryFeedback(window, toolbar);
             picker.Text = """
@@ -368,7 +373,15 @@ public sealed partial class WorkspaceReplayTests
                 """;
             Assert.True(toolbar.FindControl<Button>("RecoverFile")!.Focus());
             WorkspaceTestUi.Press(window, Key.Enter, PhysicalKey.Enter);
-            await Until(() => !chart.Session.IsBusy);
+            var selector = Assert.Single(window.OwnedWindows.OfType<HistoryPickerWindow>());
+            var manage = ((HistoryPicker)selector.Content!).FindControl<Button>("Folders")!;
+            await Until(() => manage.IsEnabled);
+            manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var manager = Assert.Single(selector.OwnedWindows.OfType<DataLibraryWindow>());
+            var import = ((DataLibraryPanel)manager.Content!).FindControl<Button>("Import")!;
+            await Until(() => import.IsEnabled);
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => chart.CanChangeMembership && !chart.Session.IsBusy);
             Assert.NotNull(chart.Dataset);
             Assert.Null(chart.UnavailableRecording);
             Assert.False(toolbar.FindControl<TextBlock>("LoadError")!.IsVisible);

@@ -33,17 +33,18 @@ An ordinary interactive launch uses the user's desktop and identifies its PID/di
 
 ## Data Library scene
 
-Use `--scene library`, Ctrl+4 or **Menu → Data Library…**. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
+Use `--scene library`, Ctrl+4 or **Menu → Data Library…**. Choose **Import MBO or CSV…** (`ImportFile`) to see a synthetic request. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
 
 Reset, select November and choose **Manage cache…** (`ManageCache`). The **Selected folder** preview lists 32 KiB eligible and 84 KiB pinned. Choose **Rebuild** (`RebuildCache`) then **Cancel** (`CancelCache`) and check the previous data is retained. **Preview again** (`RefreshCache`) returns to preview. **Clear cache** (`ClearCache`) reduces the next estimate to zero. Ctrl+R restores the sample. Select one or more files before opening the panel to make **Selected recordings** available in `CacheScope`. Review the rows in `CacheDetails` at both widths. These commands only simulate results. [Native checks](VALIDATION.md#cache-maintenance)
 
 ## Calendar scenes
 
-Start with `--scene calendar --compact`. These scenes use the shared [HistoryPicker](../../src/TauTick.UI/README.md#data-library) and invented presentation labels. **Add / rescan folders…** switches to the library scene. Open and Cancel return focus to the filter without reading files.
+Start with `--scene calendar --compact`. These scenes use the shared [HistoryPicker](../../src/TauTick.UI/README.md#data-library) and invented availability. **Data Library…** switches to the library scene. Open and Cancel return focus to search.
 
-- **Ctrl+5** (`empty`) shows the add/rescan explanation with Open disabled.
-- **Ctrl+6** (`calendar`) starts at SYNZ2023 on Monday 30 October. Check `SymbolFilter`, `PickerContract`, `PickerTimeframe`, `PickerRange` and the accessible UTC name on `Date-2023-10-30`. Enable the range, click that day, press Right twice and Enter. Expect two recordings, 31 October missing and 1 November included in `PickerSummary`. Inspect the quiet, gap, missing and changed labels in November. Check both widths and scroll for the focused day’s details.
-- **Ctrl+7** (`conflict`) starts with `OpenHistory` disabled. Tab from 30 October to `Source-2023-10-30`, choose primary or backup and check Open. Ctrl+R must require the choice again.
+- **Ctrl+5** (`empty`) shows the empty catalog and disabled **Open chart**.
+- **Ctrl+6** (`calendar`) starts at ESZ6 on Friday 30 October 2026. Search for **S&P** or **ESH7** in `SymbolFilter` and check `PickerContract`, `PickerExpiry` and `PickerTimeframe`. Reset with Ctrl+R. Click `Date-2026-10-30` then Shift+click `Date-2026-11-02`. Check two outlined endpoints and the intervening fill. Saturday has no bar. Repeat by dragging backward. Move by keyboard with Shift+arrows and edit `PickerStart` and `PickerEnd` as ISO dates. Navigate past December with the outer arrow or a header menu, then Shift+click to extend. Check stacked and side-by-side layouts and solid, interrupted and dashed marks.
+- Type `esz6`, select October 30 through November 2 and return to the search field. Press Down then Escape. Confirm the range and timeframe remain. Click October 29, move the pointer over October 12 and press Right then Left. Wait two seconds and check that only October 29 shows a tooltip. Hover November 4, press Right three times, hover October 30 and press Left. Check for one tooltip each time, for November 4, November 1, October 30 and October 31 in order.
+- **Ctrl+7** (`conflict`) starts with `OpenHistory` disabled. Scroll to `Source-2026-10-30`, choose primary or backup and check Open. Ctrl+R must require the choice again. Search for **NQZ6** to exercise two different mappings. Both should precede the **MNQZ6** substring match. Open should stay disabled until a source is chosen. Press Down to open the list, move to the synthetic backup and press Enter. Check the selected label and repeat using the pointer.
 
 [Native calendar checks](VALIDATION.md#recording-calendar)
 
@@ -106,7 +107,7 @@ truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
 cross-window ownership is exercised in Desktop. Menu → Add chart selects the
 synthetic chart. **Save workspace…** and **Load workspace…** report sample
-requests in `SceneResult`. **Exit application** closes the gallery. Open the symbol or **…** for **Open Databento file…**. Other scenes retain the same window chrome.
+requests in `SceneResult`. **Exit application** closes the gallery. Click the symbol or use **… → Choose instrument…** to exercise the selection request. Other scenes retain the same window chrome.
 
 Exercise normal/maximized states, blank-header dragging and double-click restore,
 and native resizing. Use distinct pointer presses/releases for native double-click

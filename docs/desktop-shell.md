@@ -14,14 +14,14 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-**Open Databento file…** accepts one or more local daily GLBX.MDP3 MBO recordings
+**Data Library… → Import MBO or CSV…** accepts one or more local daily GLBX.MDP3 MBO recordings
 or one Databento one-minute OHLCV CSV. A single contract opens automatically.
 For several contracts the picker lists the raw symbols and instrument IDs.
 Choose once for the whole selection. [Multi-day charts](workspace.md#browse-several-daily-recordings)
 open as historical M5 candles fitted to the full range. One recording also
 supports [replay and footprints](workspace.md#replay-a-recorded-range).
-Minute CSV stays at M5. Open the symbol for source dates, identity, partial
-intervals and file actions. The [chart toolbar](workspace.md#chart-toolbar)
+Minute CSV stays at M5. Open **…** for source dates, identity and partial
+intervals. The symbol or **Ctrl+O** opens the [two-month instrument selector](workspace.md#open-a-chart-by-date). The [chart toolbar](workspace.md#chart-toolbar)
 shows errors and coverage. [Adapter conventions](../src/TauTick.Adapters.Databento/README.md)
 
 Open is disabled from picker invocation until the attempt finishes. During a
@@ -42,7 +42,7 @@ replacement is loading. The ES reference is partial-session data.
 
 `App.OnFrameworkInitializationCompleted` creates `MainWindow` with a local workspace
 store. Each `ChartDocument` owns its `CsvViewerSession`. Docking recreates controls
-without closing documents. The native picker is the default. Tests can supply
+without closing documents. The Data Library import action uses the native file picker. Tests can supply
 an `ICsvFilePicker` or pass an explicit reader to `MainWindow`.
 
 For one file, `CsvFile` wraps the selected storage handle, display name and
@@ -105,7 +105,7 @@ dotnet run --project tests/TauTick.Desktop.Native --no-restore
 Use a graphical desktop (X11/XWayland on Linux) and a disposable synthetic CSV
 outside the repository. The host ignores its contents and never logs its path.
 
-1. Open the picker and cancel; verify the empty/current chart is unchanged.
+1. Use **Data Library… → Import MBO or CSV…** and cancel the native picker. Verify the empty/current chart is unchanged.
 2. Select the file. The first read performs two seconds of deliberately synchronous
    worker work, then succeeds. Verify loading, disabled Open, metadata and candles.
 3. Select it again. The second read returns a synthetic validation error at row 7,

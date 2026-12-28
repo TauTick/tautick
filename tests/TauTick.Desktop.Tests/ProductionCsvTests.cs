@@ -90,7 +90,7 @@ public sealed class ProductionCsvTests
         await WorkspaceTestUi.Ready(window);
         try
         {
-            Assert.False(Find<TextBox>(window, "ContractYear").IsVisible);
+            Assert.Null(WorkspaceTestUi.Toolbar(window).FindControl<TextBox>("ContractYear"));
             Assert.True(Find<Button>(window, "OpenCsv").IsEnabled);
             await window.Session.OpenAsync();
             window.UpdateLayout();

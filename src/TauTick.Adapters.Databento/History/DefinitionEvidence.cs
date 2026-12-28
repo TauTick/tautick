@@ -24,10 +24,22 @@ internal sealed partial class HistoryCatalog
             writer.WriteStringValue(InstantPattern.ExtendedIso.Format(value));
     }
 
-    public IReadOnlyList<Definition> Definitions(string directory, RecordedContract contract, bool offline,
-        bool check, Action<string> warn, CancellationToken cancellation)
+    // Browsing can consult an already observed set of definitions. A new
+    // sibling is only discoverable on open, where the full set is rechecked.
+    internal IReadOnlyList<Definition> CalendarDefinitions(string directory, RecordedContract contract)
     {
-        using var command = connection.CreateCommand();
+        using var command = EvidenceQuery(directory, contract);
+        if (ReadEvidence(command) is not { } saved) return [];
+        try
+        {
+            return saved.Files.All(f => FileSnapshot.Read(f.Path) == f.Stamp) ? saved.Matches : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private Microsoft.Data.Sqlite.SqliteCommand EvidenceQuery(string directory, RecordedContract contract)
+    {
+        var command = connection.CreateCommand();
         command.CommandText = """
             SELECT evidence,digest FROM definition_evidence
             WHERE directory=$dir AND symbol=$symbol AND instrument=$id
@@ -35,13 +47,21 @@ internal sealed partial class HistoryCatalog
         command.Parameters.AddWithValue("$dir", directory);
         command.Parameters.AddWithValue("$symbol", contract.Symbol);
         command.Parameters.AddWithValue("$id", contract.Id);
-        DefinitionEvidence? cached = null;
-        using (var row = command.ExecuteReader())
-        {
-            if (row.Read() && row[0] is byte[] data && row[1] is byte[] digest && SHA256.HashData(data).SequenceEqual(digest))
-                cached = JsonSerializer.Deserialize<DefinitionEvidence>(data, EvidenceJson);
-        }
+        return command;
+    }
 
+    private static DefinitionEvidence? ReadEvidence(Microsoft.Data.Sqlite.SqliteCommand command)
+    {
+        using var row = command.ExecuteReader();
+        return row.Read() && row[0] is byte[] data && row[1] is byte[] digest && SHA256.HashData(data).SequenceEqual(digest)
+            ? JsonSerializer.Deserialize<DefinitionEvidence>(data, EvidenceJson) : null;
+    }
+
+    public IReadOnlyList<Definition> Definitions(string directory, RecordedContract contract, bool offline,
+        bool check, Action<string> warn, CancellationToken cancellation)
+    {
+        using var command = EvidenceQuery(directory, contract);
+        var cached = ReadEvidence(command);
         try
         {
             cancellation.ThrowIfCancellationRequested();

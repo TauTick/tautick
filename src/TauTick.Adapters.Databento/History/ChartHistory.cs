@@ -6,6 +6,7 @@ namespace TauTick.Adapters.Databento;
 
 public sealed record ChartRecording(RecordingHeader Header, string? ExpectedRevision = null, long? ExpectedLength = null)
 {
+    internal CalendarResolution? Resolution { get; init; }
     internal FileSnapshot? ExpectedSnapshot { get; init; }
 }
 
@@ -73,8 +74,10 @@ public sealed partial class LocalMarketData
             int? year = calendarYear ?? (loads.Length == 1 && selected[0].ExpectedRevision is not null ? savedYear : null);
             try
             {
+                var preview = selected[0].Resolution;
+                if (preview?.Month.Year != calendarYear || !selected.All(f => f.Resolution == preview)) preview = null;
                 identity = ResolveSelection(plan.Catalog, request, ready.ToArray(), year, cancellation,
-                    fromCalendar: calendarYear.HasValue).Contract!;
+                    fromCalendar: calendarYear.HasValue, preview: preview).Contract!;
             }
             catch (InvalidDataException ex) { errors.Add(ex.Message); }
         }

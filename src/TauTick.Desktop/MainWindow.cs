@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using TauTick.Charting;
 using TauTick.Desktop.Workspace;
 using TauTick.MarketData;
@@ -52,7 +53,18 @@ public sealed class MainWindow : Window
         _header.LibraryRequested += () =>
         {
             if (OwnedWindows.OfType<DataLibraryWindow>().FirstOrDefault() is { } library) library.Activate();
-            else new DataLibraryWindow(DesktopStorage.Root).Show(this);
+            else
+            {
+                var manager = new DataLibraryWindow(DesktopStorage.Root);
+                manager.Closed += async (_, _) =>
+                {
+                    if (!manager.ImportRequested || Controller.IsClosed || Model.SelectedTab is not { } tab) return;
+                    var target = tab.ActiveChartId is { } id && tab.Charts.TryGetValue(id, out var chart)
+                        ? chart : Controller.AddChart(tab);
+                    await target.OpenInputAsync();
+                };
+                manager.Show(this);
+            }
         };
         _header.AddChartRequested += () => Controller.AddChart(Model.SelectedTab);
         _header.SaveWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: true);
@@ -110,7 +122,10 @@ public sealed class MainWindow : Window
             {
                 e.Handled = true;
                 if (!chart.IsRestoring && !chart.Session.IsBusy)
-                { Controller.ActivateChart(id); await chart.OpenInputAsync(); }
+                {
+                    Controller.ActivateChart(id);
+                    if (chart.LatestChart.FindAncestorOfType<ChartView>() is { } view) await view.ChooseInstrumentAsync();
+                }
             }
             else if (e.Key == Key.D0) { e.Handled = true; Controller.ActivateChart(id); chart.FitToData(); }
             else if (e.Key == Key.I) { e.Handled = true; chart.OpenIndicators(); }
