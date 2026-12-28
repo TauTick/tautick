@@ -1,5 +1,8 @@
 """End-to-end exit status and mismatch diagnostics using the repository's synthetic DBN."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from functools import cache
+from io import StringIO
 import os
 import subprocess
 import sys
@@ -18,6 +21,13 @@ FIXTURE = verifier.ROOT / "src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst"
 ARGS = [str(FIXTURE), "SYN", "2023-11-14"]
 
 
+def run_candles(*args):
+    stdout, stderr = StringIO(), StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        code = verifier.main(args)
+    return subprocess.CompletedProcess(args, code, stdout.getvalue(), stderr.getvalue())
+
+
 def run_with_changed_candle(field):
     real_replay = verifier.replay
 
@@ -34,11 +44,18 @@ def run_with_changed_candle(field):
         return actual
 
     with patch.object(verifier, "replay", replay):
-        return verifier.main(ARGS)
+        return run_candles(*ARGS)
 
 
 class CandleComparisonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Reuse only the locked Release build. Each replay still launches the real
+        # verifier, and the standalone CLI tests exercise their own build path.
+        cls.enterClassContext(patch.object(verifier, "build_verifier", cache(verifier.build_verifier)))
+
     def run_python(self, *args, env=None):
+        # Privacy checks need the process streams, including loggers bound at import.
         return subprocess.run([sys.executable, "-B", *args], cwd=verifier.ROOT / "scripts/verify-candles",
                               capture_output=True, text=True, env=env)
 
@@ -162,8 +179,7 @@ class CandleComparisonTests(unittest.TestCase):
         self.assertIn("does not contain the recording start", general.stderr)
 
     def test_wrong_volume_fails_at_its_utc_interval(self):
-        run = self.run_python("-c", "from test_verify_candles import run_with_changed_candle; "
-                                    "raise SystemExit(run_with_changed_candle('volume'))")
+        run = run_with_changed_candle("volume")
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("interval mismatches 1", run.stdout)
         self.assertIn("First differing UTC interval 2023-11-14T12:00:15Z", run.stderr)
@@ -172,8 +188,7 @@ class CandleComparisonTests(unittest.TestCase):
         self.assertIn("first trade 7, last publication 10", run.stderr)
 
     def test_one_tick_early_fails_the_grid_check(self):
-        run = self.run_python("-c", "from test_verify_candles import run_with_changed_candle; "
-                                    "raise SystemExit(run_with_changed_candle('start'))")
+        run = run_with_changed_candle("start")
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn("First differing UTC interval 2023-11-14T12:00:14.999999900Z", run.stderr)
 
@@ -189,7 +204,7 @@ class CandleComparisonTests(unittest.TestCase):
                 with self.subTest(selected_records=count):
                     raw = bytes(store.metadata) + b"".join(bytes(r) for r in records[:count]) + bytes(other_close)
                     path.write_bytes(zstandard.ZstdCompressor().compress(raw))
-                    run = self.run_python("verify_candles.py", str(path), *ARGS[1:])
+                    run = run_candles(str(path), *ARGS[1:])
                     self.assertEqual(run.returncode, expected_code, run.stderr)
                     if expected_code:
                         self.assertIn("last selected record 7, last completed record 6", run.stderr)

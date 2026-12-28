@@ -358,8 +358,8 @@ public sealed class ChartInteractionTests
         Assert.Equal(moved.Coordinates.Y(bar.High), study.Context!.PriceY(bar.High));
         host.Window.MouseDown(wick + delta, MouseButton.Left);
         host.Window.MouseUp(wick + delta, MouseButton.Left);
-        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
-            TestContext.Current.CancellationToken);
+        Assert.Equal(0, study.Clicks);
+        await ObserveClickWindow(host.Window);
         Assert.Equal(1, study.Clicks);
         Assert.Empty(selected);
         chart.PickingBars = true;
@@ -369,64 +369,97 @@ public sealed class ChartInteractionTests
         Assert.Equal(1, study.Clicks);
     }
 
-    [AvaloniaTheory]
-    [InlineData("drag then click")]
-    [InlineData("click then drag")]
-    [InlineData("click then wheel")]
-    [InlineData("click then fit")]
-    public async Task NavigationNextToASingleClickSelectsExactlyOnce(string sequence)
+    [AvaloniaFact]
+    public async Task NavigationNextToASingleClickSelectsExactlyOnce()
     {
-        var data = ChartFixtures.Cases();
-        var chart = new BarChart();
-        chart.SetDataset(data);
-        using var host = new Host(chart);
-        var fitted = chart.VisibleTimeRange!;
-        host.Window.MouseWheel(chart.PreparedLayout!.Plot.Center, new(0, 2));
-        var layout = chart.PreparedLayout!;
-        var bar = data.Bars[1];
-        var point = new Point(layout.Coordinates.CenterX(bar), layout.Plot.Center.Y);
-        var selected = new List<Bar>();
-        chart.BarClicked += selected.Add;
+        using var drag = new ClickTarget();
+        using var wheel = new ClickTarget();
+        using var fit = new ClickTarget();
+        using var resize = new ClickTarget(zoom: false);
+        using var scale = new ClickTarget(zoom: false);
+        using var delayed = new ClickTarget();
 
-        if (sequence == "drag then click") Drag(host.Window, point, new(0, 15));
-        host.Window.MouseDown(point, MouseButton.Left);
-        host.Window.MouseUp(point, MouseButton.Left);
-        if (sequence == "click then drag") Drag(host.Window, point, new(0, 15));
-        if (sequence == "click then wheel") host.Window.MouseWheel(point, new(0, 1));
-        if (sequence == "click then fit") chart.FitToData();
-        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
-            TestContext.Current.CancellationToken);
+        // Start each observation after its gesture, as the deadlines differ.
+        // The windows share a dispatcher, so all six intervals can overlap.
+        drag.Click();
+        Drag(drag.Window, drag.Point, new(0, 15));
+        var afterDrag = drag.ObserveSelections();
+        wheel.Click();
+        wheel.Window.MouseWheel(wheel.Point, new(0, 1));
+        var afterWheel = wheel.ObserveSelections();
+        fit.Click();
+        fit.Chart.FitToData();
+        var afterFit = fit.ObserveSelections();
+        resize.Click();
+        resize.Window.Width = 110;
+        resize.Refresh();
+        Assert.Null(resize.Chart.PreparedLayout);
+        var afterResize = resize.ObserveSelections();
+        scale.Click();
+        scale.Window.SetRenderScaling(2);
+        scale.Refresh();
+        var afterScale = scale.ObserveSelections();
+        Drag(delayed.Window, delayed.Point, new(0, 15));
+        delayed.Click();
+        var afterClick = delayed.ObserveSelections();
 
-        Assert.Same(bar, Assert.Single(selected));
-        if (sequence == "click then fit") Assert.Equal(fitted, chart.VisibleTimeRange);
-        else Assert.NotEqual(fitted, chart.VisibleTimeRange);
-        if (sequence.Contains("drag")) Assert.NotNull(chart.ManualPriceRange);
+        Assert.Same(drag.Original, Assert.Single(await afterDrag));
+        Assert.NotNull(drag.Chart.ManualPriceRange);
+        Assert.NotEqual(drag.Fitted, drag.Chart.VisibleTimeRange);
+        Assert.Same(wheel.Original, Assert.Single(await afterWheel));
+        Assert.NotEqual(wheel.Fitted, wheel.Chart.VisibleTimeRange);
+        Assert.Same(fit.Original, Assert.Single(await afterFit));
+        Assert.Equal(fit.Fitted, fit.Chart.VisibleTimeRange);
+        Assert.Same(resize.Original, Assert.Single(await afterResize));
+        Assert.Same(scale.Original, Assert.Single(await afterScale));
+        Assert.Same(delayed.Original, Assert.Single(await afterClick));
+        Assert.NotNull(delayed.Chart.ManualPriceRange);
+        Assert.NotEqual(delayed.Fitted, delayed.Chart.VisibleTimeRange);
     }
 
-    [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ClickSelectsTheOriginalCandleOnceWhenChartSizeOrScaleChanges(bool resize)
-    {
-        var data = ChartFixtures.Cases();
-        var chart = new BarChart();
-        chart.SetDataset(data);
-        using var host = new Host(chart);
-        var layout = chart.PreparedLayout!;
-        var bar = data.Bars[1];
-        var point = new Point(layout.Coordinates.CenterX(bar), layout.Plot.Center.Y);
-        var selected = new List<Bar>();
-        chart.BarClicked += selected.Add;
-        host.Window.MouseDown(point, MouseButton.Left);
-        host.Window.MouseUp(point, MouseButton.Left);
-        if (resize) host.Window.Width = 110;
-        else host.Window.SetRenderScaling(2);
-        host.Refresh();
-        if (resize) Assert.Null(chart.PreparedLayout);
-        await Task.Delay(host.Window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
+    // The full interval catches a missing or late selection and a second dispatch.
+    private static Task ObserveClickWindow(Window window) =>
+        Task.Delay(window.GetPlatformSettings()!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(100),
             TestContext.Current.CancellationToken);
 
-        Assert.Same(bar, Assert.Single(selected));
+    private sealed class ClickTarget : IDisposable
+    {
+        private readonly Host host;
+        private readonly List<Bar> selected = [];
+        public Bar Original { get; }
+        public BarChart Chart { get; } = new();
+        public Window Window => host.Window;
+        public Point Point { get; }
+        public ChartTimeRange Fitted { get; }
+
+        public ClickTarget(bool zoom = true)
+        {
+            var data = ChartFixtures.Cases();
+            Chart.SetDataset(data);
+            host = new Host(Chart);
+            Fitted = Chart.VisibleTimeRange!;
+            if (zoom) Window.MouseWheel(Chart.PreparedLayout!.Plot.Center, new(0, 2));
+            var layout = Chart.PreparedLayout!;
+            Original = data.Bars[1];
+            Point = new(layout.Coordinates.CenterX(Original), layout.Plot.Center.Y);
+            Chart.BarClicked += selected.Add;
+        }
+
+        public void Click()
+        {
+            Window.MouseDown(Point, MouseButton.Left);
+            Window.MouseUp(Point, MouseButton.Left);
+            Assert.Empty(selected);
+        }
+
+        public async Task<Bar[]> ObserveSelections()
+        {
+            await ObserveClickWindow(Window);
+            return [.. selected];
+        }
+
+        public void Refresh() => host.Refresh();
+        public void Dispose() => host.Dispose();
     }
 
     [AvaloniaFact]

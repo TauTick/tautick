@@ -1326,12 +1326,10 @@ public sealed class SharedHistoryTests : IDisposable
         using var unrelated = new SyntheticMboFile(Edge, symbol: "NQZ2023");
         unrelated.Row('T', price: 500, size: 2, eventTime: Edge, receiveTime: Edge);
         byte[] content = unrelated.Compress();
+        string others = Directory.CreateDirectory(Path.Combine(root, "unrelated")).FullName;
         for (int i = 0; i < 40; i++)
-        {
-            var copy = Path.Combine(root, $"other-{i}.dbn.zst");
-            File.WriteAllBytes(copy, content);
-            library.RegisterFile(copy, Token);
-        }
+            File.WriteAllBytes(Path.Combine(others, $"other-{i}.dbn.zst"), content);
+        Assert.Equal(40, library.RegisterFolder(others, Token).Count);
         Assert.Equal(expected, await Active());
         Assert.Equal(0, library.MemoryUsage.ActiveBytes);
     }
