@@ -51,6 +51,7 @@ public sealed partial class ResearchWorkspaceTests
     [InlineData(ReplayMove.Trade)]
     public async Task WarmupStopsBeforeTheFirstEligibleTieAtTheRecordingDayBoundary(ReplayMove move)
     {
+        RegisterPair();
         var input = (await View()).Input;
         var start = Edge.ToOffset(TimeSpan.FromHours(-7));
         using var fresh = new ReplayGroup(new(input, start, Edge + M1, [M1, S15], 1));

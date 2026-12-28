@@ -7,8 +7,10 @@ using TauTick.Runtime;
 
 namespace TauTick.Desktop.Tests;
 
-public sealed partial class ResearchWorkspaceTests
+public sealed class UtcEntryTests
 {
+    private static readonly DateTimeOffset Edge = new(2023, 11, 14, 0, 0, 0, TimeSpan.Zero);
+
     [Theory]
     [InlineData("2023-11-14", 0)]
     [InlineData("2023-11-14 00:01", 600_000_000)]
@@ -34,7 +36,10 @@ public sealed partial class ResearchWorkspaceTests
     [InlineData("2023-11-14T12:00:01,999999999Z")]
     [InlineData("2023-11-14 12:00:01.0000000001")]
     public void UtcFieldsNeverRoundUnrepresentableFractions(string text) => Assert.False(UtcEntry.TryParse(text, out _));
+}
 
+public sealed partial class ResearchWorkspaceTests
+{
     private static string PriceHistoryFixture =>
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "replay-price-history.mbo.dbn.zst");
 
@@ -51,8 +56,7 @@ public sealed partial class ResearchWorkspaceTests
         {
             if (time != null) Find<TextBox>("Destination").Text = time;
             if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelSeek").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelSeek").IsEnabled, Find<TextBlock>("Feedback").Text);
+            await FinishSeek(window);
             return Find<TextBlock>("Clock").Text;
         }
         try

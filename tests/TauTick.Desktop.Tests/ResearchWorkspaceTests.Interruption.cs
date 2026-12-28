@@ -74,6 +74,7 @@ public sealed partial class ResearchWorkspaceTests
     [InlineData(true)]
     public async Task FailedExactSeekClosesReaderAndReconstructionRestoresTheAcceptedTie(bool wrongNotice)
     {
+        RegisterPair();
         var plan = new ReplayPlan((await View()).Input, Edge - M1, Edge + M1, [M1, S15], 1, 1);
         using var replay = new ReplayGroup(plan);
         await replay.Advance(Edge.AddSeconds(-1), stop: Stop);

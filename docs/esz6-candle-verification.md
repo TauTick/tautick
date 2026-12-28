@@ -104,3 +104,10 @@ record may follow the last complete selected event.
 The suite also checks setup and quoting guidance and verifies that both commands
 keep local paths and filenames out of their diagnostics. On POSIX it checks that both
 decoders open the same file when its path traverses a directory symlink and `..`.
+
+The mismatch and end-of-file cases run the Python driver in the test process and
+share one locked Release build. Each replay launches the .NET verifier on its own
+input. Privacy checks run the commands in subprocesses and capture both output
+streams, including diagnostics from loggers created during import. Include all
+verifier builds when timing the suite and record their duration separately for
+[suite comparisons](test-suite-validation.md).

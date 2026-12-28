@@ -93,6 +93,7 @@ public sealed partial class ResearchWorkspaceTests
     [Fact]
     public async Task NoticeBoundaryBeforeFirstMatchingRowRetainsEachSourceRecordAcrossMidnight()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var file = new SyntheticMboFile(t, false, t + HistoryProjection.Minute, Symbol);
         for (byte i = 0; i < 4; i++)

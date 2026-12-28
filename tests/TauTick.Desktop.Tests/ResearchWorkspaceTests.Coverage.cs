@@ -34,8 +34,7 @@ public sealed partial class ResearchWorkspaceTests
         async Task<string?> Move(string? id = null)
         {
             if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelSeek").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelSeek").IsEnabled, Find<TextBlock>("Feedback").Text);
+            await FinishSeek(window);
             return Find<TextBlock>("Clock").Text;
         }
         try
@@ -136,20 +135,6 @@ public sealed partial class ResearchWorkspaceTests
         Assert.Throws<ArgumentException>(() => pin.Input.WithTickSize(0.1m));
     }
 
-    [Fact]
-    public async Task CancelingCsvInspectionOrReplayDoesNotPublishOrAdvance()
-    {
-        BarDataset data = new(new(Symbol, "GLBX", InstrumentKind.GenericSymbol), new("DB", "GLBX", "csv", "x", "7"),
-            [new(Edge, M1, 10, 14, 8, 11, 20)]);
-        var input = new ResearchInput(data.Instrument, Minutes: data);
-        var canceled = new CancellationToken(canceled: true);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => history.Inspect(input, Edge, Edge.AddMonths(1), M1, canceled));
-        using var replay = new ReplayGroup(new(input, Edge, Edge + M1, [M1]));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => replay.Advance(Edge + M1, stop: canceled));
-        Assert.Null((await replay.Advance(Edge + S15, stop: Stop)).Charts[0].Candles[0].Values);
-        Assert.Equal(data.Bars[0], (await replay.Advance(Edge + M1, stop: Stop)).Charts[0].Candles[0].Values);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -221,6 +206,7 @@ public sealed partial class ResearchWorkspaceTests
     [Fact]
     public async Task RelocatedCaptureReusesVerifiedDefinitionsForTheSameRecordingOnly()
     {
+        RegisterPair();
         const string crude = "CLZ3";
         ulong t = HistoryProjection.Nanos(Edge);
         var folder = Directory.CreateDirectory(Path.Combine(root, "origin")).FullName;
@@ -318,6 +304,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task LoadedFootprintExplainsCrowdedRowsUntilThePriceScaleFits()
     {
+        WritePair();
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         try
@@ -356,6 +343,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task RefreshingOneMinutePreservesTapeOrderAcrossRecordingsAndLatePrints()
     {
+        WritePair();
         ulong t = HistoryProjection.Nanos(Edge), next = t + HistoryProjection.Minute;
         using var file = new SyntheticMboFile(t, true, t + 2 * HistoryProjection.Minute, Symbol);
         file.Row('T', 'A', price: 99, size: 2, eventTime: next, receiveTime: next);
@@ -432,6 +420,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task FitTargetsTheVisibleActivityChartAndRestoresPickingOnlyOnTimeBars()
     {
+        WritePair();
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         try
@@ -473,6 +462,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task DamagedObservationsLeaveOtherBookmarksAndTheCatalogUsable()
     {
+        WritePair();
         var db = Path.Combine(root, "research.sqlite");
         var library = new LocalMarketData(Path.Combine(root, "history"));
         library.RegisterFile(Second, Stop);
@@ -519,13 +509,5 @@ public sealed partial class ResearchWorkspaceTests
             Assert.True(string.IsNullOrEmpty(Find<TextBlock>("Annotation").Text));
         }
         finally { window.Close(); }
-    }
-
-    private static async Task FinishWork(ResearchWindow window, string? action = null)
-    {
-        if (action != null) window.FindControl<Button>(action)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var cancel = window.FindControl<Button>("CancelWork")!;
-        for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
-        Assert.False(cancel.IsEnabled, window.FindControl<TextBlock>("Status")!.Text);
     }
 }

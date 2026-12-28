@@ -27,9 +27,12 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     private ResearchJournal Journal => new(history.Library, new(Path.Combine(root, "research.db")));
     private static HistoryRequest Request => new(Symbol, Edge - M1, Edge + M1);
 
-    public ResearchWorkspaceTests()
+    public ResearchWorkspaceTests() => history = new(new(Path.Combine(root, "cache")));
+
+    // A window registers these files in its own library. Headless history readers
+    // use RegisterPair. Single-recording and CSV cases supply their own input.
+    private void WritePair()
     {
-        history = new(new(Path.Combine(root, "cache")));
         ulong edge = HistoryProjection.Nanos(Edge);
         using var a = new SyntheticMboFile(edge - HistoryProjection.Day, true, edge, Symbol);
         ulong t = edge - 5_000_000_000;
@@ -45,15 +48,75 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         b.Row('R', eventTime: edge + 3_000_000_000, receiveTime: edge + 3_000_000_000);
         b.Row('N', eventTime: edge + HistoryProjection.Minute, receiveTime: edge + HistoryProjection.Minute);
         File.WriteAllBytes(Second, b.Compress());
+    }
+
+    private void RegisterPair()
+    {
+        WritePair();
         history.Library.RegisterFolder(root, Stop);
     }
 
     private async Task<HistoryView> View() => await history.Browse(Request, M1, Stop).LastAsync(Stop);
     public void Dispose() => Directory.Delete(root, true);
 
+    private static Task FinishWork(ResearchWindow window, string? action = null)
+    {
+        if (action != null) window.FindControl<Button>(action)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return WaitForIdle(window, "CancelWork", "Status");
+    }
+
+    private static Task FinishSeek(ReplayWindow window) => WaitForIdle(window, "CancelSeek", "Feedback");
+
+    private static async Task WaitForIdle(Window window, string name, string status)
+    {
+        var cancel = window.FindControl<Button>(name)!;
+        await WaitUntil(cancel, () => !cancel.IsEnabled);
+        Assert.False(cancel.IsEnabled, window.FindControl<TextBlock>(status)!.Text);
+    }
+
+    private static async Task WaitUntil(Control control, Func<bool> ready)
+    {
+        if (ready()) return;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (ready()) finished.TrySetResult();
+        }
+
+        control.PropertyChanged += Changed;
+        try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop); }
+        finally { control.PropertyChanged -= Changed; }
+    }
+
+    // Cancel enables the next command immediately. Observe the async void handler's
+    // lifetime too, so the assertions run after the old worker has returned to the UI.
+    private sealed class TrackedClick(SynchronizationContext ui) : SynchronizationContext
+    {
+        private readonly TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int pending;
+
+        public override void Post(SendOrPostCallback d, object? state) => ui.Post(d, state);
+        public override void OperationStarted() => pending++;
+        public override void OperationCompleted()
+        {
+            if (--pending == 0) finished.TrySetResult();
+        }
+
+        public static Task Start(Button button)
+        {
+            var ui = Current!;
+            var click = new TrackedClick(ui);
+            SetSynchronizationContext(click);
+            try { button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+            finally { SetSynchronizationContext(ui); }
+            return click.finished.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+        }
+    }
+
     [Fact]
     public async Task PrefixReplacedByCorrectedMonthAndNarrowDetailKeepsOriginalSelection()
     {
+        RegisterPair();
         var views = await history.Browse(Request, M1, Stop).ToArrayAsync(Stop);
         Assert.True(views[0].Provisional);
         Assert.Equal(2, views[0].Rows[0].Volume);
@@ -81,6 +144,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task AmbiguousPrefixDefersToTheOnlyCompatibleMultiDayMapping()
     {
+        RegisterPair();
         ulong edge = HistoryProjection.Nanos(Edge);
         using var other = new SyntheticMboFile(edge - HistoryProjection.Day, false, edge, "OTHER", Symbol);
         other.Row('T', 'A', price: 999, size: 77, instrument: 8, eventTime: edge - 100, receiveTime: edge - 100);
@@ -102,6 +166,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task TiedPublicationsRestoreExactBookAndAllTimeframesWithoutLeakingBufferedTrade()
     {
+        RegisterPair();
         var view = await View();
         var plan = new ReplayPlan(view.Input, Edge - M1, Edge + M1, [M1, S15], 32, 1);
         using var group = new ReplayGroup(plan);
@@ -137,6 +202,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task OfflineAnnotationAndVerifiedRelocationKeepInstantSeparateFromEvent()
     {
+        RegisterPair();
         var view = await View();
         var plan = new ReplayPlan(view.Input, Edge - M1, Edge + M1, [M1]);
         using var group = new ReplayGroup(plan);
@@ -162,6 +228,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task OrdinalBarsUseSessionPrefixAndNeverSplitPrints()
     {
+        RegisterPair();
         var input = (await View()).Input;
         var tick = (await history.Activity(input, Edge - S15, Edge + S15, TimeOnly.MinValue,
             ActivityKind.Tick, 2, 250_000_000, 4, Stop)).Bars;
@@ -224,6 +291,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task OneTickGroupingRetainsOffGridExecutionPricesInBothActivityTypes()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Minute, Symbol);
         recording.Row('T', 'B', price: 99.10m, size: 2, eventTime: t, receiveTime: t);
@@ -289,6 +357,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task RoundedClockKeepsTheLastEligibleBookUntilTheNextDisplayTick()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         ulong last = t + HistoryProjection.Minute - 49;
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Minute, Symbol);
@@ -376,6 +445,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task OpeningSnapshotCannotCloseThePreviousMinuteOrAppearBeforeItsExtract()
     {
+        RegisterPair();
         var opening = Edge.AddSeconds(12);
         ulong t = HistoryProjection.Nanos(opening);
         using var recording = new SyntheticMboFile(t, true, t + 5_000_000_000, Symbol);
@@ -439,6 +509,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task ExplicitHistoryCursorAlsoLimitsRawReplayAndHeatmap()
     {
+        RegisterPair();
         var view = await View();
         var cursor = view.Input.Source!.Cursor with { Record = 1 };
         var limited = await history.Browse(Request with { AsOf = cursor }, M1, Stop).LastAsync(Stop);
@@ -627,6 +698,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task ReopeningAtMidnightDoesNotConsumeANoticeBeyondTheSavedInterval()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, false, t + HistoryProjection.Minute, Symbol);
         recording.Row('N', instrument: 8, flags: SyntheticMboFile.Gap | SyntheticMboFile.Last, eventTime: t, receiveTime: t);
@@ -657,6 +729,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task TiedChannelNoticeIsAnIndependentExactBookmarkBoundary()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, false, t + HistoryProjection.Minute, Symbol);
         recording.Row('N', eventTime: t, receiveTime: t);
@@ -693,6 +766,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task InitialSameChannelNoticeInvalidatesCarriedOrdersBeforeTheFirstSelectedEvent()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, false, t + HistoryProjection.Minute, Symbol);
         void Notice(byte channel, ulong at) => recording.Row('N', instrument: 8, channel: channel,
@@ -727,6 +801,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task InitialNoticesInvalidateAtFirstAndPublishAtMaximumAcrossHistoryBookAndReplay()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, false, t + 2 * HistoryProjection.Minute, Symbol);
         void Notice(int seconds, byte channel = 0) => recording.Row('N', instrument: 8, channel: channel,
@@ -770,6 +845,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task UndeclaredTailCannotExtendAnObservedBookToMidnight()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, true, null, Symbol);
         recording.Row('R', eventTime: t, receiveTime: t);
@@ -793,6 +869,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task DrillDownCarriesCurrentCacheAndOfflineWarningForTheSameSelection()
     {
+        RegisterPair();
         var view = await View();
         await history.Inspect(view.Input, Edge - S15, Edge + S15, S15, Stop);
         File.Move(Second, Second + ".offline");
@@ -806,6 +883,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task ExactCaptureKeepsQuietClockAndCursorAcrossMissingDayWithoutLeadIn()
     {
+        RegisterPair();
         var day = Edge.AddDays(1);
         ulong t = HistoryProjection.Nanos(day);
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Day, Symbol);
@@ -838,6 +916,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [Fact]
     public async Task PartialDepthUnloadRebuildsTheRetainedPeakAndClose()
     {
+        RegisterPair();
         var view = await View();
         var start = Edge.AddMilliseconds(-500);
         var end = Edge.AddMilliseconds(500);
@@ -887,22 +966,35 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         Assert.Equal(2, frame.Charts[0].Candles[0].Volume);
     }
 
-    [Fact]
-    public async Task CandleOnlyPublishesAtClose()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CandleOnlyPublishesAtClose(bool cancelFirst)
     {
         BarDataset data = new(new(Symbol, "GLBX", InstrumentKind.GenericSymbol), new("DB", "GLBX", "csv", "x", "7"),
             [new(Edge, M1, 10, 14, 8, 11, 20)]);
-        using var group = new ReplayGroup(new(new(data.Instrument, Minutes: data), Edge, Edge + M1, [M1]));
+        var input = new ResearchInput(data.Instrument, Minutes: data);
+        using var group = new ReplayGroup(new(input, Edge, Edge + M1, [M1]));
+        if (cancelFirst)
+        {
+            var canceled = new CancellationToken(canceled: true);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => history.Inspect(input, Edge, Edge.AddMonths(1), M1, canceled));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => group.Advance(Edge + M1, stop: canceled));
+        }
         var early = await group.Advance(Edge + S15, stop: Stop);
         Assert.Null(early.Charts[0].Candles[0].Values);
         Assert.Null(early.Depth);
         Assert.Null(early.Latest);
-        var close = await group.Advance(early.Clock, ReplayMove.Candle, stop: Stop);
+        var close = cancelFirst
+            ? await group.Advance(Edge + M1, stop: Stop)
+            : await group.Advance(early.Clock, ReplayMove.Candle, stop: Stop);
         Assert.Equal(data.Bars[0], close.Charts[0].Candles[0].Values);
     }
+
     [Fact]
     public async Task GapAcrossMissingDayCannotCarryRestingOrdersAndClearRestoresDepth()
     {
+        RegisterPair();
         ulong third = HistoryProjection.Nanos(Edge.AddDays(1));
         using var recording = new SyntheticMboFile(third, true, third + HistoryProjection.Day, Symbol);
         recording.Row('N', eventTime: third, receiveTime: third);
@@ -960,14 +1052,12 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         try
         {
             window.Show();
-            var busy = window.FindControl<Button>("CancelWork")!;
-            for (int i = 0; i < 1000 && busy.IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishWork(window);
             Assert.Contains("volume 8", window.FindControl<TextBlock>("Annotation")!.Text);
             window.FindControl<TextBox>("Lead")!.Text = "0";
-            window.FindControl<Button>("OpenMark")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && busy.IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishWork(window, "OpenMark");
             var group = Assert.Single(window.OwnedWindows.OfType<ReplayWindow>());
-            for (int i = 0; i < 1000 && group.FindControl<Button>("CancelSeek")!.IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishSeek(group);
             Assert.Contains("record 3 ", group.FindControl<TextBlock>("Clock")!.Text);
             foreach (var (id, series) in new[] { "Fast", "Slow" }.Zip(before.Charts))
                 Assert.Equal(series.Candles.Select(c => c.Values).OfType<Bar>(), group.FindControl<BarChart>(id)!.Dataset!.Bars);
@@ -978,6 +1068,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task OfflineJournalAndReplayTitleDistinguishSubsecondEndpoints()
     {
+        RegisterPair();
         var input = (await View()).Input;
         var journal = new ResearchJournal(history.Library, new(Path.Combine(root, "research.sqlite")));
         var from = Edge.AddTicks(1_201_000);
@@ -1007,6 +1098,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [InlineData(true)]
     public async Task PausingDuringAdvanceRetainsThePresentedTieAndResumesAtTheNextRecord(bool drag)
     {
+        RegisterPair();
         var input = (await View()).Input;
         var plan = new ReplayPlan(input, Edge - M1, Edge + M1, [S15, M1], 1);
         using var live = new ReplayGroup(plan);
@@ -1017,37 +1109,35 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         var window = new ReplayWindow(plan, tie.Clock, mark, Journal, null, () => { });
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         void Click(string id) => Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        async Task Idle()
-        {
-            for (int i = 0; i < 1000 && Find<Button>("CancelSeek").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelSeek").IsEnabled, Find<TextBlock>("Feedback").Text);
-        }
         try
         {
             window.Show();
-            await Idle();
+            await FinishSeek(window);
             var shown = Find<TextBlock>("Clock").Text;
             Assert.Contains("record 1 ", shown);
             window.UpdateLayout();
             var slider = Find<Slider>("Playhead");
             var point = slider.TranslatePoint(new(slider.Bounds.Width * .7, slider.Bounds.Height / 2), window)!.Value;
+            Task? playback = null;
+            void Play() => playback = TrackedClick.Start(Find<Button>("Play"));
             if (drag)
             {
                 // Start on the same input dispatch. Headless MouseDown drains pending UI work first.
-                window.AddHandler(InputElement.PointerPressedEvent, (_, _) => Click("Play"), RoutingStrategies.Tunnel);
+                window.AddHandler(InputElement.PointerPressedEvent, (_, _) => Play(), RoutingStrategies.Tunnel);
                 window.MouseDown(point, MouseButton.Left);
                 window.MouseUp(point, MouseButton.Left);
             }
             else
             {
-                Click("Play");
+                Play();
                 Click("Pause");
             }
             Assert.True(Find<Button>("Step").IsEnabled);
-            await Task.Delay(60, Stop);
+            Assert.NotNull(playback);
+            await playback;
             Assert.Equal(shown, Find<TextBlock>("Clock").Text);
             Click("Step");
-            await Idle();
+            await FinishSeek(window);
             Assert.Contains("record 3 ", Find<TextBlock>("Clock").Text);
         }
         finally { window.Close(); }
@@ -1056,6 +1146,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task ChangingSpeedThenCancelingPlaybackResumesAtLastPresentedEvent()
     {
+        RegisterPair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Day, Symbol);
         for (ulong i = 0; i < 600; i++)
@@ -1067,24 +1158,20 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         void Click(string id) => Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         long Record() => long.Parse(Find<TextBlock>("Clock").Text!.Split("record ")[1].Split(' ')[0]);
-        async Task Idle()
-        {
-            for (int i = 0; i < 1000 && Find<Button>("CancelSeek").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelSeek").IsEnabled, Find<TextBlock>("Feedback").Text);
-        }
         try
         {
             window.Show();
-            await Idle();
+            await FinishSeek(window);
             Assert.Equal(1, Record());
             Find<ComboBox>("Speed").SelectedIndex = 1;
-            Click("Play");
-            for (int i = 0; i < 500 && Record() < 3; i++) await Task.Delay(10, Stop);
+            var playback = TrackedClick.Start(Find<Button>("Play"));
+            await WaitUntil(Find<TextBlock>("Clock"), () => Record() >= 3);
             Click("CancelSeek");
             long shown = Record();
             Assert.InRange(shown, 3, 599);
             Click("Step");
-            await Idle();
+            await FinishSeek(window);
+            await playback;
             Assert.Equal(shown + 1, Record());
         }
         finally { window.Close(); }
@@ -1120,6 +1207,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task BackRestoresZoomedActivityBarsAndUnderlyingTimeView()
     {
+        RegisterPair();
         var view = await View();
         var drill = await history.Inspect(view.Input, Edge, Edge + M1, S15, Stop);
         var values = await history.Activity(view.Input, view.Start, view.End, new(17, 0),
@@ -1156,6 +1244,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task PartialFootprintDoesNotMoveOrShrinkTheNeighboringCandle()
     {
+        RegisterPair();
         var view = await View();
         var detail = await history.Prepare(view, DetailKind.Footprint, Edge, Edge + M1, 1, Stop);
         var source = view.Input.Source!;
@@ -1173,13 +1262,14 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task ProgressiveReplacementPreservesFirstRangeClickAndManualPriceNavigation()
     {
+        RegisterPair();
         var views = await history.Browse(Request, M1, Stop).ToArrayAsync(Stop);
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         try
         {
             window.Show();
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishWork(window);
             window.PublishHistory(views[0], false, Request.EndUtc);
             window.UpdateLayout();
             var chart = Assert.Single(Assert.IsType<Grid>(Find<Grid>("Plot").Children[0]).Children.OfType<BarChart>());
@@ -1210,6 +1300,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task LoadingTheSecondPinKeepsItSelectedForUnpin()
     {
+        WritePair();
         var library = new LocalMarketData(Path.Combine(root, "history"));
         library.RegisterFile(Second, Stop);
         var request = new HistoryRequest(Symbol, Edge, Edge + M1, SourcePath: Second) { ResolveContract = true };
@@ -1217,22 +1308,15 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         await library.PinAsync("B", request, M1, Stop);
         var window = new ResearchWindow(root);
         var pins = window.FindControl<ComboBox>("Pins")!;
-        async Task Run(string? id = null)
-        {
-            if (id != null) window.FindControl<Button>(id)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var cancel = window.FindControl<Button>("CancelWork")!;
-            for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(cancel.IsEnabled);
-        }
         try
         {
             window.Show();
-            await Run();
+            await FinishWork(window);
             pins.SelectedIndex = 1;
-            await Run("ReadPin");
+            await FinishWork(window, "ReadPin");
             Assert.Equal(1, pins.SelectedIndex);
             Assert.Contains("tick 0.25", pins.SelectedItem!.ToString());
-            await Run("Unpin");
+            await FinishWork(window, "Unpin");
             Assert.Equal("A", Assert.Single(library.Pins()).Name);
         }
         finally { window.Close(); }
@@ -1241,6 +1325,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task ResearchFieldsRejectGroupingBeforePreparingOrSaving()
     {
+        WritePair();
         const string crude = "CLZ2023";
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Minute, crude);
@@ -1249,59 +1334,47 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         File.WriteAllBytes(Path.Combine(root, "crude.dbn.zst"), recording.Compress());
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
-        async Task Run(string? id = null)
-        {
-            if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled, Find<TextBlock>("Status").Text);
-        }
         try
         {
             window.Show();
-            await Run();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            await Run("Register");
+            await FinishWork(window, "Register");
             Find<ComboBox>("Contract").SelectedItem = crude;
             Find<TextBox>("PeriodFrom").Text = "2023-11-14 00:00";
             Find<TextBox>("PeriodTo").Text = "2023-11-14 00:01";
-            await Run("Browse");
+            await FinishWork(window, "Browse");
             Assert.True(string.IsNullOrEmpty(Find<TextBox>("Tick").Text));
             Find<TextBox>("Tick").Text = "0,01";
             Find<TextBox>("Grouping").Text = "4";
             Find<ComboBox>("Kind").SelectedIndex = 1;
-            await Run("LoadDetail");
+            await FinishWork(window, "LoadDetail");
             Assert.Contains("decimal point", Find<TextBlock>("Status").Text);
             Assert.False(Find<ListBox>("Tape").IsVisible);
             Find<TextBox>("Tick").Text = "0.01";
-            await Run("LoadDetail");
+            await FinishWork(window, "LoadDetail");
             Assert.Equal(2, Find<ListBox>("Tape").Items.Count);
             Find<TextBox>("MarkName").Text = "point";
             Find<TextBox>("Price").Text = "100,25";
-            await Run("SavePoint");
+            await FinishWork(window, "SavePoint");
             Assert.Contains("decimal point", Find<TextBlock>("Status").Text);
             Assert.Empty(Find<ListBox>("Marks").Items);
             Find<TextBox>("Price").Text = "100.25";
-            await Run("SavePoint");
-            await Run("Replay");
+            await FinishWork(window, "SavePoint");
+            await FinishWork(window, "Replay");
             var group = Assert.Single(window.OwnedWindows.OfType<ReplayWindow>());
-            async Task Wait()
-            {
-                var cancel = group.FindControl<Button>("CancelSeek")!;
-                for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
-                Assert.False(cancel.IsEnabled);
-            }
-            await Wait();
+            await FinishSeek(group);
             group.FindControl<TextBox>("NameEntry")!.Text = "exact";
             var price = group.FindControl<TextBox>("PriceEntry")!;
             var capture = group.FindControl<Button>("Capture")!;
             price.Text = "100,25";
             capture.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Wait();
+            await FinishSeek(group);
             Assert.Contains("decimal point", group.FindControl<TextBlock>("Feedback")!.Text);
             Assert.Single(Find<ListBox>("Marks").Items);
             price.Text = "-0.000000001";
             capture.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Wait();
+            await FinishSeek(group);
             var journal = new ResearchReferenceStore(Path.Combine(root, "research.sqlite"));
             Assert.Equal([-0.000000001m, 100.25m], journal.ReadBookmarks().Entries.Select(m => m.Price!.Value));
         }
@@ -1311,6 +1384,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task ReopeningAndRecapturingUsesTheSavedContractsTickEvenWithAnotherChartActive()
     {
+        RegisterPair();
         const string crude = "CLZ2023";
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, true, t + HistoryProjection.Minute, crude);
@@ -1320,44 +1394,37 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         File.WriteAllBytes(Path.Combine(root, "crude.dbn.zst"), recording.Compress());
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
-        async Task Run(string? id = null)
-        {
-            if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled, Find<TextBlock>("Status").Text);
-        }
         try
         {
             window.Show();
-            await Run();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            await Run("Register");
+            await FinishWork(window, "Register");
             Find<ComboBox>("Contract").SelectedItem = crude;
             Find<TextBox>("PeriodTo").Text = "2023-11-14 00:01";
-            await Run("Browse");
+            await FinishWork(window, "Browse");
             Find<TextBox>("Tick").Text = "0.01";
             Find<TextBox>("Grouping").Text = "4";
             Find<ComboBox>("Target").SelectedIndex = 0;
-            await Run("Drill");
+            await FinishWork(window, "Drill");
             Assert.Equal("0.01", Find<TextBox>("Tick").Text);
-            await Run("Back");
+            await FinishWork(window, "Back");
             Assert.Equal("0.01", Find<TextBox>("Tick").Text);
             Find<TextBox>("Lead").Text = "0";
             Find<TextBox>("MarkName").Text = "crude";
-            await Run("SavePoint");
+            await FinishWork(window, "SavePoint");
             Find<ComboBox>("Contract").SelectedItem = Symbol;
             Find<TextBox>("PeriodFrom").Text = "2023-11-13 23:59";
             Find<TextBox>("PeriodTo").Text = "2023-11-14 00:01";
-            await Run("Browse");
+            await FinishWork(window, "Browse");
             Assert.Equal("0.25", Find<TextBox>("Tick").Text);
-            await Run("OpenMark");
+            await FinishWork(window, "OpenMark");
             var group = Assert.Single(window.OwnedWindows.OfType<ReplayWindow>());
-            var cancel = group.FindControl<Button>("CancelSeek")!;
-            for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishSeek(group);
             Assert.Equal(crude, group.FindControl<BarChart>("Fast")!.Dataset!.Instrument.Symbol);
             group.FindControl<TextBox>("NameEntry")!.Text = "exact";
             group.FindControl<Button>("Capture")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
+            await FinishSeek(group);
             var journal = new ResearchJournal(new(Path.Combine(root, "history")), new(Path.Combine(root, "research.sqlite")));
             var entries = journal.Entries;
             Assert.Equal(["exact", "crude"], entries.Select(e => e.Name));
@@ -1382,33 +1449,27 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task OrdinaryBookmarkOpensPausedAtConfiguredLeadInWithoutMovingTheMark()
     {
+        WritePair();
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
-        async Task Run(string? id = null)
-        {
-            if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled, Find<TextBlock>("Status").Text);
-        }
         try
         {
             window.Show();
-            await Run();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            await Run("Register");
+            await FinishWork(window, "Register");
             Find<TextBox>("PeriodFrom").Text = "2023-11-13 23:50";
             Find<TextBox>("PeriodTo").Text = "2023-11-14 00:01";
-            await Run("Browse");
+            await FinishWork(window, "Browse");
             Find<TextBox>("From").Text = "2023-11-14 00:00";
             Find<TextBox>("MarkName").Text = "midnight";
-            await Run("SavePoint");
+            await FinishWork(window, "SavePoint");
             foreach (var (lead, expected) in new[] { ("5", "2023-11-13 23:55:00"), ("0", "2023-11-14 00:00:00") })
             {
                 Find<TextBox>("Lead").Text = lead;
-                await Run("OpenMark");
+                await FinishWork(window, "OpenMark");
                 var group = Assert.Single(window.OwnedWindows.OfType<ReplayWindow>());
-                var cancel = group.FindControl<Button>("CancelSeek")!;
-                for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
+                await FinishSeek(group);
                 Assert.StartsWith(expected, group.FindControl<TextBlock>("Clock")!.Text);
                 Assert.False(group.FindControl<Button>("Pause")!.IsEnabled);
                 Assert.Contains("2023-11-14 00:00:00", Find<TextBlock>("Annotation").Text);
@@ -1453,20 +1514,15 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task InspectingAnotherSourceKeepsBothChoicesAndFollowsTheLastAdditionOnRefresh()
     {
+        WritePair();
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
-        async Task Wait(string? id = null)
-        {
-            if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled, Find<TextBlock>("Status").Text);
-        }
         try
         {
             window.Show();
-            await Wait();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            await Wait("Register");
+            await FinishWork(window, "Register");
             var list = Find<ListBox>("Sources");
             var inventory = Find<TextBlock>("Inventory");
             Assert.Contains(First, inventory.Text);
@@ -1475,7 +1531,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
             list.SelectedItems.Remove(list.Items[0]);
             list.SelectedItems.Add(list.Items[0]);
             Assert.Contains(First, inventory.Text);
-            await Wait("Browse");
+            await FinishWork(window, "Browse");
             Assert.Contains("Loaded", inventory.Text);
             Assert.Contains(First, inventory.Text);
             Assert.Equal(2, list.SelectedItems.Count);
@@ -1488,6 +1544,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task LoadedRevisionAndCacheIndicatorsFollowTheInspectedContract()
     {
+        WritePair();
         ulong t = HistoryProjection.Nanos(Edge);
         using var recording = new SyntheticMboFile(t, false, t + HistoryProjection.Day, Symbol, "NQZ2023");
         recording.Row('T', 'A', price: 99, size: 2, eventTime: t, receiveTime: t);
@@ -1497,22 +1554,16 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         string Text() => Find<TextBlock>("Inventory").Text!;
-        async Task Wait(string? id = null)
-        {
-            if (id != null) Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled, Find<TextBlock>("Status").Text);
-        }
         try
         {
             window.Show();
-            await Wait();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            await Wait("Register");
-            await Wait("Browse");
+            await FinishWork(window, "Register");
+            await FinishWork(window, "Browse");
             Assert.Contains("Loaded", Text());
             Assert.Contains("trades no", Text());
-            await Wait("LoadDetail");
+            await FinishWork(window, "LoadDetail");
             Assert.Contains("trades yes", Text());
             Find<ComboBox>("Contract").SelectedIndex = 1;
             Assert.DoesNotContain("Loaded", Text());
@@ -1520,7 +1571,7 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
             Assert.Contains("Loaded", Text());
             recording.Row('N', eventTime: t + 1, receiveTime: t + 1);
             File.WriteAllBytes(Second, recording.Compress());
-            await Wait("Register");
+            await FinishWork(window, "Register");
             Assert.DoesNotContain("Loaded", Text());
         }
         finally { window.Close(); }
@@ -1529,26 +1580,20 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
     [AvaloniaFact]
     public async Task DesktopCancellationAndBackKeepTheAcceptedChartAndItsNavigation()
     {
+        WritePair();
         var window = new ResearchWindow(root);
         T Find<T>(string id) where T : Control => window.FindControl<T>(id)!;
         void Click(string id) => Find<Button>(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        async Task Idle()
-        {
-            for (int i = 0; i < 1000 && Find<Button>("CancelWork").IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(Find<Button>("CancelWork").IsEnabled);
-        }
 
         try
         {
             window.Show();
-            await Idle();
+            await FinishWork(window);
             Find<TextBox>("PathEntry").Text = root;
-            Click("Register");
-            await Idle();
+            await FinishWork(window, "Register");
             Find<TextBox>("PeriodFrom").Text = "2023-11-13 23:59";
             Find<TextBox>("PeriodTo").Text = "2023-11-14 00:01";
-            Click("Browse");
-            await Idle();
+            await FinishWork(window, "Browse");
             var plot = Find<Grid>("Plot");
             var chart = Assert.Single(Assert.IsType<Grid>(plot.Children[0]).Children.OfType<BarChart>());
             var overview = Assert.IsType<BarDataset>(chart.Dataset);
@@ -1558,13 +1603,16 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
             chart.SetPriceMarker(marker);
             Find<TabControl>("Tools").SelectedIndex = 1;
             Find<ComboBox>("Target").SelectedIndex = 0;
-            Click("Drill");
+            var drill = TrackedClick.Start(Find<Button>("Drill"));
+            Assert.True(Find<Button>("CancelWork").IsEnabled);
             Click("CancelWork");
-            await Task.Delay(100, Stop);
+            await drill;
+            Assert.False(Find<Button>("CancelWork").IsEnabled);
+            Assert.Contains("Canceled", Find<TextBlock>("Status").Text);
             Assert.Same(overview, chart.Dataset);
             Assert.Equal(range, chart.VisibleTimeRange);
-            Click("Drill");
-            await Idle();
+            Assert.Equal(marker, chart.PriceMarker);
+            await FinishWork(window, "Drill");
             Assert.Equal(S15, chart.Dataset!.Interval);
             Assert.Null(chart.PriceMarker);
             chart.SetPriceMarker((Edge, 101m));
@@ -1574,10 +1622,13 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
             Assert.Equal(marker, chart.PriceMarker);
             window.UpdateLayout();
             Assert.NotNull(chart.MarkerPoint(chart.PreparedLayout!));
-            Click("LoadDetail");
-            Click("Unload");
-            await Task.Delay(100, Stop);
-            Assert.False(Find<ListBox>("Tape").IsVisible);
+            var load = TrackedClick.Start(Find<Button>("LoadDetail"));
+            Assert.True(Find<Button>("CancelWork").IsEnabled);
+            await FinishWork(window, "Unload");
+            await load;
+            var tape = Find<ListBox>("Tape");
+            Assert.False(tape.IsVisible);
+            Assert.Empty(tape.Items);
         }
         finally { window.Close(); }
     }

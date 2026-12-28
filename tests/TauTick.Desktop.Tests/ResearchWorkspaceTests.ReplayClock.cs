@@ -15,6 +15,7 @@ public sealed partial class ResearchWorkspaceTests
     [InlineData(-330)]
     public async Task EquivalentOffsetSeeksAndRetriesPreserveThePublication(int minutes)
     {
+        RegisterPair();
         var offset = TimeSpan.FromMinutes(minutes);
         var plan = new ReplayPlan((await View()).Input, Edge - M1, Edge + M1, [M1, S15], 1);
         using var replay = new ReplayGroup(plan);
@@ -49,6 +50,7 @@ public sealed partial class ResearchWorkspaceTests
     [Fact]
     public async Task EquivalentOffsetHeatmapsPreserveDepthAndGaps()
     {
+        RegisterPair();
         var input = (await View()).Input;
         var start = Edge.AddSeconds(-1);
         var end = Edge.AddSeconds(6);
@@ -147,6 +149,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task ReplayEndBookmarkReopensWithPlaybackAndStepControlsDisabled()
     {
+        RegisterPair();
         var plan = new ReplayPlan((await View()).Input, Edge - M1, Edge + M1, [S15, M1]);
         using var live = new ReplayGroup(plan);
         var end = await live.Advance(plan.End, stop: Stop);
@@ -158,9 +161,7 @@ public sealed partial class ResearchWorkspaceTests
         try
         {
             window.Show();
-            var cancel = window.FindControl<Button>("CancelSeek")!;
-            for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(cancel.IsEnabled, window.FindControl<TextBlock>("Feedback")!.Text);
+            await FinishSeek(window);
             Assert.Contains($"record {end.Cursor!.Position.Record} ", window.FindControl<TextBlock>("Clock")!.Text);
             Assert.True(window.FindControl<Button>("Seek")!.IsEnabled);
             foreach (var id in new[] { "Play", "Step", "Trade", "Candle" })

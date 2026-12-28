@@ -88,6 +88,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task ReconciledTickReplacesThePreviewValueBeforeOpeningReplay()
     {
+        RegisterPair();
         var folder = Directory.CreateDirectory(Path.Combine(root, "later")).FullName;
         var moved = Path.Combine(folder, Path.GetFileName(Second));
         File.Move(Second, moved);
@@ -107,9 +108,7 @@ public sealed partial class ResearchWorkspaceTests
             Assert.Equal("2023", window.FindControl<TextBox>("Year")!.Text);
             await FinishWork(window, "Replay");
             var group = Assert.Single(window.OwnedWindows.OfType<ReplayWindow>());
-            var cancel = group.FindControl<Button>("CancelSeek")!;
-            for (int i = 0; i < 1000 && cancel.IsEnabled; i++) await Task.Delay(10, Stop);
-            Assert.False(cancel.IsEnabled, group.FindControl<TextBlock>("Feedback")!.Text);
+            await FinishSeek(group);
             Assert.Contains("UTC", group.FindControl<TextBlock>("Clock")!.Text);
         }
         finally { window.Close(); }
@@ -139,6 +138,7 @@ public sealed partial class ResearchWorkspaceTests
     [AvaloniaFact]
     public async Task LargeTapeUsesIndexedRowsAndCanceledMergeKeepsTheOriginalList()
     {
+        RegisterPair();
         var pane = new ResearchPane(1);
         pane.Open(await View());
         var trades = new CountingTrades(520_118);

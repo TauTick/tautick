@@ -178,6 +178,8 @@ latency or Windows compatibility. Full-desktop/Wayland checks remain separate.
 
 Start from the [workflows and hosts](platform-status.md) and the [production ownership map](architecture.md#current-ownership). Match the checkout's [solution](../TauTick.slnx) to the project files under [src](../src), [tests](../tests) and [samples](../samples). A new component or command may need a route beyond this list. The locked restore, build and solution test commands [above](#build-test-and-launch) are the deterministic .NET starting point. For a focused pass substitute the relevant test project in the test command and use the same build configuration.
 
+The [automated suite validation record](test-suite-validation.md) covers all six solution test projects and the two offline Python suites. It includes the Release commands, focused cancellation and chart checks, and how to separate verifier build time from test execution.
+
 | Route | Inputs, checks and expected outcome |
 | --- | --- |
 | Desktop import → chart | MarketData.Tests covers bar/reader invariants, Adapters.Databento.Tests parses invented CSVs, Charting.Tests exercises viewport/input/raster behavior and Desktop.Tests composes the production reader and chart. Check failed replacement retains data and drag/zoom preserves bar boundaries. The [adapter verifier](../src/TauTick.Adapters.Databento/README.md#separate-local-sample-verification) compares a downloaded public CSV with every imported value. The [chart host](chart-control.md#reproducible-checks) uses synthetic bars. The [desktop host](desktop-shell.md#focused-and-native-validation) drives controlled reads, failures and cancellation through the shell. Restore these two native projects separately, outside the solution. |
