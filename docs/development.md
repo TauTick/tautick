@@ -2,7 +2,7 @@
 
 Start with [platform status](platform-status.md) to find the host that delivers a workflow. Use the [architecture reference](architecture.md) to trace its data flow and project dependencies. This guide owns development procedures, verification routes and the shared CSV bar/reader contract.
 
-The [Windows release and Aquila development proposal](development-platform-proposal.md) records an intention to move routine implementation and review to Linux while concentrating first-release acceptance on Windows. Its operating-policy changes remain under discussion; the procedures below are still current.
+Use the [PR verification guide](pr-verification.md) to plan checks by changed behavior, arrange Windows access and report results in the handoff and PR. The wider [Windows release and Aquila development proposal](development-platform-proposal.md) remains under discussion.
 
 ## Documentation ownership and delivery
 
@@ -53,8 +53,9 @@ dotnet test TauTick.slnx --configuration Debug --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --configuration Debug --no-build --no-restore
 ```
 
-Windows: use a graphical desktop with the SDK installed; close the window using
-its title-bar close button. On Linux, use an X11 or XWayland desktop. See the [Avalonia Linux guide](https://docs.avaloniaui.net/docs/platform-specific-guides/linux) for other distributions. On Ubuntu 24.04 install the runtime libraries with:
+On Windows, restore, build and test can run unattended. To launch the application,
+use an [interactive session](pr-verification.md#windows-access) and close the window
+using its title-bar close button. On Linux, use an X11 or XWayland desktop. See the [Avalonia Linux guide](https://docs.avaloniaui.net/docs/platform-specific-guides/linux) for other distributions. On Ubuntu 24.04 install the runtime libraries with:
 
 ```sh
 sudo apt-get install libx11-6 libice6 libsm6 libfontconfig1 libxrandr2 libxi6 libxcursor1
