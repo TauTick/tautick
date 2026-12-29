@@ -8,7 +8,7 @@ Repeated native checks on the owner's Windows workstation interrupt other work. 
 
 Aquila would handle focused automated tests and native visual checks in isolated virtual desktops. Windows would remain the release acceptance platform. Linux compatibility would be maintained sufficiently for that development environment, while Linux distribution coverage, packaging and broader desktop acceptance would wait for a later milestone. A Linux defect that blocks the Aquila workflow could still justify a bounded fix.
 
-Automated input on the owner's active Windows desktop would require explicit authorization for that session. Routine implementation or review would not imply desktop access. Required Windows interaction would use a dedicated Windows test machine or VM with an interactive session, or a batch of checks explicitly arranged with the owner.
+The [PR verification guide](pr-verification.md) covers check selection, Windows desktop access and handoff reporting independently of this proposal. It leaves the development host and release targets open.
 
 ## Existing code to retain
 
@@ -23,7 +23,7 @@ Keep the Linux launchers and fixtures. Changing the framework to a Windows-only 
 
 ## Proposed verification scope
 
-Each task would state its verification scope before implementation and review, including any separate Windows acceptance work.
+The proposed split below would assign work to Aquila and consolidate Windows acceptance by feature. Current task and review requirements still apply.
 
 | Changed behavior | Normal work on Aquila | Windows obligation |
 | --- | --- | --- |
@@ -32,9 +32,7 @@ Each task would state its verification scope before implementation and review, i
 | Shared controls, chart layout or interaction | Focused headless tests, existing raster checks, and affected native scenarios under Xvfb with inspected captures. | Consolidated acceptance of the affected feature on Windows at a named checkpoint. |
 | Window chrome, native dialogs, OS integration, monitor/DPI behavior or rendering performance | Implement and run checks applicable on Linux. | Targeted Windows evidence before the affected Windows behavior is accepted. Physical-monitor and GPU claims require suitable hardware checks. |
 
-Linux native checks exercise the shared implementation and Linux backend. They do not prove Windows input, window management, dialogs, physical DPI or GPU presentation performance. A headless test likewise does not establish native behavior.
-
-Windows build and automated test checks can run without desktop input. Native Windows scenarios would be collected by feature and rerun after relevant changes, failures or unresolved concerns. For each pending scenario, the handoff would name the behavior, required environment and completion checkpoint. Missing Windows access would leave required acceptance pending; it would not turn an unverified scenario into a pass. A task explicitly requiring Windows evidence would remain incomplete until that evidence exists. Product acceptance would not be claimed from a Linux-only pass.
+Use the [verification record](pr-verification.md#handoff-and-pr) for outstanding scenarios. This proposal grants no permission to defer a required check.
 
 ## Review independence
 
@@ -44,7 +42,7 @@ The installed `execute-task` review contract inspected for this proposal exclude
 
 ## Minimal adoption changes
 
-1. **Align the operating documents after the direction is agreed.** Update [root guidance](../AGENTS.md), [UI guidance](../src/TauTick.UI/AGENTS.md), [gallery guidance](../samples/TauTick.UI.Gallery/AGENTS.md), the [developer guide](development.md) and [gallery runbook](../samples/TauTick.UI.Gallery/README.md). Define the default development host, desktop-access boundary, review scope and Windows acceptance checkpoints. Reconcile [platform status](platform-status.md), the [README](../README.md), [architecture platform description](architecture.md#reading-the-diagram) and [chart proposal](charting-mvp.md) so a Linux development host is not presented as an accepted Linux product release. Preserve historical validation records.
+1. **Align the operating documents after the direction is agreed.** Update [root guidance](../AGENTS.md), [UI guidance](../src/TauTick.UI/AGENTS.md), [gallery guidance](../samples/TauTick.UI.Gallery/AGENTS.md), the [developer guide](development.md) and [gallery runbook](../samples/TauTick.UI.Gallery/README.md). Define the default development host, review scope and Windows acceptance checkpoints. Reconcile [platform status](platform-status.md), the [README](../README.md), [architecture platform description](architecture.md#reading-the-diagram) and [chart proposal](charting-mvp.md) so a Linux development host is not presented as an accepted Linux product release. Preserve historical validation records.
 2. **Try one bounded task on Aquila using existing tools.** Verify its prerequisites, focused tests, isolated native gallery where relevant, and delivery of captures/logs outside Git. Record the actual environment and remaining Windows scenarios. No Aquila provisioning or successful pilot is established by this proposal.
 3. **Add small tooling only if the pilot identifies repeated friction.** A reusable isolated-session launcher could handle profiles, readiness, captures and cleanup. Add focused rendered UI regression coverage when an actual gap warrants it; retain lightweight behavioral tests. A new test framework, broad screenshot suite or production service layer is not a prerequisite.
 
