@@ -2,8 +2,8 @@
         x:Class="TauTick.ReplayInspector.SyntheticRecipeDialog"
         Title="Generate synthetic data" Width="440" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource TauFont}">
-  <StackPanel Margin="20" Spacing="8">
-    <TextBlock Text="Date range" />
+  <StackPanel Margin="{DynamicResource TauPanelPadding}" Spacing="8">
+    <TextBlock Classes="tauLabel" Text="Date range" />
     <ComboBox Name="Period" SelectedIndex="0" HorizontalAlignment="Stretch"
               AutomationProperties.Name="Date range" AutomationProperties.AutomationId="SyntheticPeriod">
       <ComboBoxItem Content="One UTC day"/>
@@ -24,12 +24,12 @@
     </StackPanel>
     <TextBlock Text="Seed"/>
     <TextBox Name="Seed" AutomationProperties.Name="Generator seed" AutomationProperties.AutomationId="SyntheticSeed"/>
-    <TextBlock Name="Feedback" TextWrapping="Wrap" IsVisible="False" Foreground="{DynamicResource TauError}"
+    <TextBlock Name="Feedback" TextWrapping="Wrap" IsVisible="False" Classes="tauError"
                AutomationProperties.AutomationId="SyntheticFeedback"/>
-    <TextBlock Text="The recipe is saved in your local TauTick data folder." TextWrapping="Wrap"/>
+    <TextBlock Classes="tauCaption" Text="The recipe is saved in your local TauTick data folder." TextWrapping="Wrap"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Name="Dismiss" Classes="tau" Content="Cancel" IsCancel="True"/>
-      <Button Name="Generate" Classes="tau" Content="Generate" AutomationProperties.AutomationId="CreateRecipe"/>
+      <Button Name="Generate" Classes="tau primary" Content="Generate" AutomationProperties.AutomationId="CreateRecipe"/>
     </StackPanel>
   </StackPanel>
 </Window>

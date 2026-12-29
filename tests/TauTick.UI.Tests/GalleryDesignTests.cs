@@ -117,6 +117,30 @@ public sealed class GalleryDesignTests
     }
 
     [AvaloniaFact]
+    public void CalendarFollowsTheInterfacePaletteWithoutChangingDatesOrDensity()
+    {
+        var window = new GalleryWindow(new("calendar"));
+        window.Show();
+        try
+        {
+            var day = Target<Button>(window, "Date-2026-10-30");
+            var next = Target<Button>(window, "NextMonth");
+            var light = day.Background;
+            var size = next.Bounds.Size;
+            Assert.Contains("endpoint", day.Classes);
+            Assert.NotNull(Assert.Single(next.GetVisualDescendants().OfType<VectorIcon>()).Data);
+            Assert.Equal(ThemeVariant.Light, day.ActualThemeVariant);
+            Target<ComboBox>(window, "PaletteSelector").SelectedIndex = 1;
+            window.UpdateLayout();
+            Assert.Equal(ThemeVariant.Dark, day.ActualThemeVariant);
+            Assert.NotEqual(light, day.Background);
+            Assert.Contains("endpoint", day.Classes);
+            Assert.Equal(size, next.Bounds.Size);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void WindowMarksStayInsideNamedNativeButtons()
     {
         var window = new GalleryWindow(new("icons", true));

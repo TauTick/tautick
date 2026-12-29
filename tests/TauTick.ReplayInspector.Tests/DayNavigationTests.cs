@@ -1,9 +1,13 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using TauTick.UI;
 using TauTick.Adapters.Databento;
 using TauTick.Charting;
 using TauTick.MarketData;
@@ -12,6 +16,44 @@ namespace TauTick.ReplayInspector.Tests;
 
 public sealed class DayNavigationTests
 {
+    [AvaloniaFact]
+    public async Task CompactInspectorUsesSharedCaptionsAndKeepsReplayControlsReachable()
+    {
+        await WithWindow(async window =>
+        {
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            await window.OpenDayAsync(InspectorSource.Fixture);
+            Jump(window, "12:00:00");
+            Click(window, "ReplayInterval");
+            await Until(() => window.FindControl<Button>("Step")!.IsEnabled);
+            window.UpdateLayout();
+
+            var header = Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>());
+            Assert.True(header.TitleOnly);
+            Assert.DoesNotContain(header.GetVisualDescendants().OfType<ContentTabBar>(), t => t.IsEffectivelyVisible);
+            var maximize = header.FindControl<Button>("MaximizeWindow")!;
+            Assert.Equal(WindowDecorationsElementRole.MaximizeButton, WindowDecorationProperties.GetElementRole(maximize));
+            var icon = Assert.Single(maximize.GetVisualDescendants().OfType<VectorIcon>());
+            var normal = icon.Data;
+            Assert.NotNull(normal);
+            foreach (var name in new[] { "Play", "Pause", "Step" })
+            {
+                var button = window.FindControl<Button>(name)!;
+                Assert.NotNull(Assert.Single(button.GetVisualDescendants().OfType<VectorIcon>()).Data);
+                var end = button.TranslatePoint(new Point(button.Bounds.Width, button.Bounds.Height), window)!.Value;
+                Assert.InRange(end.X, 1, window.ClientSize.Width);
+                Assert.InRange(end.Y, 1, window.ClientSize.Height);
+            }
+            window.WindowState = WindowState.Maximized;
+            window.UpdateLayout();
+            Assert.Equal("Restore", AutomationProperties.GetName(maximize));
+            Assert.Equal("Restore", ToolTip.GetTip(maximize));
+            Assert.NotNull(icon.Data);
+            Assert.NotSame(normal, icon.Data);
+        });
+    }
+
     [AvaloniaFact]
     public async Task GeneratedDayJumpAlignsCentersAndClampsAtMidnight()
     {

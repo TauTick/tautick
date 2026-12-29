@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="TauTick.UI.ReplayGroupControl" Classes="tau">
   <StackPanel Width="260" Spacing="8">
-    <TextBlock Text="Replay target" FontWeight="SemiBold" Focusable="{Binding !IsEnabled, ElementName=Membership}" />
+    <TextBlock Text="Replay target" Classes="tauLabel" Focusable="{Binding !IsEnabled, ElementName=Membership}" />
     <ComboBox x:Name="Membership" AutomationProperties.Name="Replay target" AutomationProperties.AutomationId="ReplayMembership"
               HorizontalAlignment="Stretch" />
     <StackPanel Orientation="Horizontal" Spacing="6">

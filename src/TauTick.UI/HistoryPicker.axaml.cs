@@ -81,7 +81,7 @@ public partial class HistoryPicker : UserControl
         WidthChoice.ItemTemplate = new FuncDataTemplate<string>((width, _) => new TextBlock
         {
             Text = width?.Length > 1 ? width[1..] + (width[0] == 'M' ? " min" : " h") : width,
-            FontWeight = FontWeight.SemiBold, FontSize = 13
+            FontWeight = FontWeight.SemiBold
         });
         WidthChoice.SelectionChanged += (_, _) => { if (!writing) UpdatePreview(); };
         From.TextChanging += (_, _) => EditDate(true);
@@ -387,7 +387,7 @@ public partial class HistoryPicker : UserControl
         foreach (var prompt in preview.Prompts)
         {
             var heading = $"Source for {prompt.Day:yyyy-MM-dd} UTC";
-            Sources.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
+            Sources.Children.Add(new TextBlock { Text = heading, Classes = { "tauLabel" } });
             var box = new ComboBox { ItemsSource = prompt.Choices, PlaceholderText = "Choose a recording or omit this day",
                 ItemTemplate = new FuncDataTemplate<SourceChoice>((choice, _) =>
                     new TextBlock { Text = choice?.Label ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = 310 }),

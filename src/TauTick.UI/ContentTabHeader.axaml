@@ -3,7 +3,7 @@
              x:Class="TauTick.UI.ContentTabHeader" x:DataType="ui:ContentTabItem" x:Name="Root" Classes="tau"
              chrome:WindowDecorationProperties.ElementRole="User">
   <Grid>
-    <Button x:Name="SelectTab" Classes="tau tauCompact" Padding="12,4" MinWidth="76" MaxWidth="200" Margin="1,2"
+    <Button x:Name="SelectTab" Classes="tau tauCompact" Classes.selected="{Binding IsSelected, ElementName=Root}" Padding="12,4" MinWidth="76" MaxWidth="200" Margin="1,2"
             ToolTip.Tip="{Binding Title}" IsVisible="{Binding !IsRenaming, ElementName=Root}">
       <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
       <Button.ContextMenu>

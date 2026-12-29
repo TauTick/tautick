@@ -454,7 +454,7 @@
         "dependencies": {
           "Avalonia.Desktop": "[12.2.2, )",
           "Avalonia.Fonts.Inter": "[12.2.2, )",
-          "Avalonia.Themes.Fluent": "[12.2.2, )",
+          "Avalonia.Themes.Fluent2": "[12.2.2, )",
           "Dock.Avalonia.Themes.Fluent": "[12.2.0, )",
           "TauTick.Adapters.Databento": "[1.0.0, )",
           "TauTick.Charting": "[1.0.0, )",
@@ -508,11 +508,11 @@
           "Avalonia": "12.2.2"
         }
       },
-      "Avalonia.Themes.Fluent": {
+      "Avalonia.Themes.Fluent2": {
         "type": "CentralTransitive",
         "requested": "[12.2.2, )",
         "resolved": "12.2.2",
-        "contentHash": "bK+BEe9eORVknbfNDcjk3XFHtgkIqTOnyT4SX5IMkvN/ZVV4eby3MclqpboZam32KJLpGxLteFll2CWmg5JddA==",
+        "contentHash": "kRvF3EOMAvfIBysOwWBXo/W3y8Fn9NSPJIZsrWDH71YYekGlEeaIA+4d3iiXfh0Tdwvzxya5V9Lx5pKyCs3++g==",
         "dependencies": {
           "Avalonia": "12.2.2"
         }

@@ -1,3 +1,29 @@
+# Fluent 2 rollout
+
+2026-12-29, TAU-61 working tree on `90e942f`. See the
+[host record](../../docs/workspace-validation.md#fluent-2-desktop-and-replay-inspector)
+for the final source identity, Linux environment, Release isolation and
+pending Windows checks. Earlier catalog results below describe the gallery
+before the production hosts adopted Fluent 2.
+
+- At scale 1, selected October 30 through November 2 in the calendar,
+  switched palettes and inspected availability, endpoints and range fill.
+  Compact density and a 560 DIP window stacked the months. Tested keyboard
+  menu opening, disabled actions, toggle selection, Settings validation,
+  reset and toolbar overflow. In Layouts, dragging the divider to a 103 DIP
+  chart exposed the Dock arrows. Left and Right switched SYN and Pinned
+  with a 24 DIP tab row. Reset restored equal widths.
+- At scale 2, inspected the expanded Icons catalog and the caption marks.
+  In Dark, Tab moved from Play past disabled Pause to Step event with a
+  visible focus border. Applied a Settings draft, canceled another edit and
+  reset to the sample.
+- With Settings open in Debug PID 1131312, editing the shared heading in
+  place rendered **SYN settings**. Adding an invalid `Broken` property
+  surfaced the file, line and property in the reload error. Correcting the
+  edit rendered **SYN restored** in that same process. Restoring the source
+  and resetting returned **Presentation settings**. All probes were removed
+  and both native gallery sessions exited cleanly.
+
 # Fluent 2 catalog
 
 2026-12-28, TAU-60 working changes on `b535a26`. The [catalog](README.md#fluent-2-catalog) used Avalonia 12.2.2, Dock 12.2.0 and SDK 10.0.116 on Ubuntu 24.04.5. The Debug gallery ran on a private 2400 × 1800 Xvfb display with Openbox, D-Bus and temporary XDG directories. Inspection used PID-scoped AT-SPI, XTEST and local captures. Scale was 1 unless indicated.

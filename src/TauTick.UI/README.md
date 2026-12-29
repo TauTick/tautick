@@ -4,7 +4,7 @@ TauTick.UI owns reusable Avalonia presentation controls, AXAML compositions, tem
 
 ## Presentation API and ownership
 
-Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 32 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **…** and expose full labels through tooltips, automation names and flyouts. Below 180 DIP a Viewbox scales the compact strip together. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
+Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 32 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Below 180 DIP a Viewbox scales the compact strip together. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
 
 Use `CanOpen`, `CanFit` and either `OpenCommand`, `FitCommand`, `IndicatorsCommand` or the corresponding request events. Assigning both invokes both. Overflow buttons share the direct commands and availability. Requests for timeframe, range, transport, seek, recovery and pane actions are events. Layout and binding refresh must never dispatch a request. Reacquire children after markup reload.
 
@@ -42,8 +42,12 @@ after the state transition and decoration insets settle; this preserves normal
 bounds on Windows and avoids retained maximized dimensions or cumulative inset
 loss on Linux at scale 2.
 
+Replay Inspector uses the same header with `TitleOnly="True"`. The title
+acts as a drag handle and the workspace menu and tabs stay hidden. The caption
+targets, decoration roles and maximize/restore state follow the same code path.
+
 `ContentTabBar` and its AXAML `ContentTabHeader` present ordered content tabs,
-selection, +, context actions and insertion feedback. `SetTabs` accepts presentation-only
+selection, the **Add tab or widget** button, context actions and insertion feedback. `SetTabs` accepts presentation-only
 `ContentTabItem` values and retains controls by tab ID, including during rename commits
 that occur inside a focus/press event. Add/Selection/Close/Detach/Rename and drag events are requests; the owner
 commits transfers. `InsertionAt` uses screen coordinates, including headers and
@@ -79,7 +83,7 @@ the callback on other platforms.
 
 Call `HistoryPicker.BeginRefresh` and `FocusFilter` before awaiting catalog retrieval. The filter and Cancel stay available while the previous selection is unavailable. The host owns native window activation. Completing a refresh applies the current filter and leaves focus where the user moved it.
 
-`HistoryPicker.ShowContracts` receives symbols, friendly names, presentation labels, timeframe names, optional saved dates and callbacks for descriptions and preview. `RecordingMonth` presents each Monday-first grid. At widths below 640 DIP the months stack. The dark selector uses teal availability marks, an amber outline at each endpoint and a muted fill between. Day tooltips and accessible names share the host’s detail. The picker shows one tooltip across both months. Keyboard navigation cancels pending hover detail and a stationary pointer leaves focus detail visible. `PickerDates` reports both inclusive dates, a year only on confirmation, timeframe and explicit choices by date. A choice key is opaque to the control. The filter puts exact case-insensitive symbol matches ahead of substring matches. Closing the list with the same contract preserves the range, its anchor, source choices and timeframe. When competing instrument entries have a `SourceLabel`, the filter waits for an explicit list choice, even for an exact match. A verified saved choice can still be selected on entry. Desktop supplies a disabled preview for a saved selection whose recordings cannot be verified. Desktop supplies the adapter’s valid choices, omission option and final validation. The picker raises `OpenRequested`, `FoldersRequested` and `Canceled`. Use the [calendar scenes](../../samples/TauTick.UI.Gallery/README.md#calendar-scenes) to check keyboard traversal, labels and reset.
+`HistoryPicker.ShowContracts` receives symbols, friendly names, presentation labels, timeframe names, optional saved dates and callbacks for descriptions and preview. `RecordingMonth` presents each Monday-first grid. At widths below 640 DIP the months stack. Both palettes use teal availability marks, an amber outline at each endpoint and a muted fill between. Day tooltips and accessible names share the host’s detail. The picker shows one tooltip across both months. Keyboard navigation cancels pending hover detail and a stationary pointer leaves focus detail visible. `PickerDates` reports both inclusive dates, a year only on confirmation, timeframe and explicit choices by date. A choice key is opaque to the control. The filter puts exact case-insensitive symbol matches ahead of substring matches. Closing the list with the same contract preserves the range, its anchor, source choices and timeframe. When competing instrument entries have a `SourceLabel`, the filter waits for an explicit list choice, even for an exact match. A verified saved choice can still be selected on entry. Desktop supplies a disabled preview for a saved selection whose recordings cannot be verified. Desktop supplies the adapter’s valid choices, omission option and final validation. The picker raises `OpenRequested`, `FoldersRequested` and `Canceled`. Use the [calendar scenes](../../samples/TauTick.UI.Gallery/README.md#calendar-scenes) to check keyboard traversal, labels and reset.
 
 `WindowHeader` raises `LibraryRequested` for **Menu → Data Library…**. `DataLibraryPanel` raises `ImportRequested` for **Import MBO or CSV…** (`ImportFile`), `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
 
@@ -87,17 +91,19 @@ The inventory supports multiple recording selections. **Manage cache…** (`Mana
 
 ## Resources, fonts and component authoring
 
-Desktop and Replay Inspector load `FluentTheme`, `DockFluentTheme`, then `TauTick.UI.Theme`. The [gallery](../../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) loads `Fluent2Theme`, `DockFluentTheme`, `TauTick.UI.Theme` and `TauTick.UI.FluentDesign` in that order. All three use `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.
+Desktop, Replay Inspector and the [gallery](../../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) load `Fluent2Theme`, `DockFluentTheme`, `TauTick.UI.Theme` and `TauTick.UI.FluentDesign` in that order. All three use `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.
 
-`Theme.axaml` centralizes initial colors (`TauAccent`, `TauInk`, `TauSurface`, `TauBorder`, hover/pressed/error brushes), body/heading sizes, gap, panel/control padding, minimum button height, border width and corner radius. `TauButton` owns the button template and real hover, pressed, disabled and keyboard-focus feedback. `Button.tau` selects it; `UserControl.tau` applies shared typography. Toggle selection and error examples use shared values while native input, editing, focus navigation, selectors, popups and accessibility retain Avalonia's foundations. Unclassified existing product controls retain their framework themes.
+`Theme.axaml` defines the base font, body size, gap, panel and control padding, minimum button height, border width, corner radius and chart action brushes. `TauButton` owns the button template and real hover, pressed, disabled and keyboard-focus feedback. `Button.tau` selects it; `UserControl.tau` applies shared typography. Toggle selection and error examples use shared values while native input, editing, focus navigation, selectors, popups and accessibility retain Avalonia's foundations. Unclassified existing product controls retain their framework themes.
 
 Use AXAML for iterated structure. Prefer dynamic resources for authored design values and styled properties for values a host binds. Preserve input/focus behavior and automation IDs when changing templates; do not replace an input control with a drawing that only looks editable. Add a component to a gallery scene before expanding production adoption.
 
 The explicit `Theme : Styles` class gives the resource source a stable reload identity. Gallery `GalleryApp.axaml` is also essential: HotAvalonia needs an AXAML Application root to reapply global resources. A C#-only app root can leave resources stale even when the tool reports recompilation. Production loads the same resources normally and does not require live reload.
 
-## Fluent 2 preview conventions
+## Fluent 2 conventions
 
-[FluentDesign.axaml](FluentDesign.axaml) is an opt-in style layer. Its light and dark dictionaries supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Keep the chart's dark drawing surface and 32 DIP action strip stable as the surrounding palette changes.
+Desktop and Replay Inspector follow the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
+
+The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 32 DIP action strip stable as the surrounding palette changes.
 
 | Use | Resource or class | Default |
 | --- | --- | --- |
@@ -106,24 +112,26 @@ The explicit `Theme : Styles` class gives the resource source a stable reload id
 | Fixed spacing | `TauSpaceXS` through `TauSpaceXL` | 4, 8, 12, 16, 24 DIP |
 | Group of related controls | `Border.tauPanel`, `TauGap` | 16 DIP padding and 12 DIP gaps |
 | Actions | `Button.tau` plus `primary`, `quiet` or `quiet navigation` | 32 DIP minimum height |
+| Labeled replay actions | `Button.tau` plus `tauPlay`, `tauPause` or `tauStep` | Shared icon and text from the button content |
 
 For compact density, merge [CompactDensity.axaml](CompactDensity.axaml) into the window resources and set [Fluent2Theme.DensityStyle](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Themes.Fluent2/Fluent2Theme.axaml.cs) to `Compact`. Remove that dictionary and return the theme to `Normal` to reverse it. Compact panels use 12 DIP padding, 8 DIP gaps and 28 DIP action buttons. Width determines overflow independently.
 
 In a reloadable host, declare the compact dictionary as a keyed `ResourceInclude` in [window AXAML](../../samples/TauTick.UI.Gallery/GalleryWindow.axaml). Resolve the current resource when applying density and replace any previously merged instance. HotAvalonia rebuilds the window resources while the same window object survives. A constructor-cached include retains its original values across edits. [Check compact resource reload](../../samples/TauTick.UI.Gallery/README.md#warm-editing-and-recovery)
 
-[VectorIcon](VectorIcon.cs) presents stroked paths from [VectorIcons.axaml](VectorIcons.axaml) on a 24-unit grid in a 16 DIP box. Leave the icon out of hit testing. Keep a stable automation ID, accessible name and tooltip on the owning button. The caption marks use a thinner stroke, the same center and a 38 DIP button target. The `restoring` class switches the maximize button's graphic with its name. Preserve the native decoration roles. The toolbar uses content templates for standalone actions so a new glyph can fill its box even where the original path was smaller.
+[VectorIcon](VectorIcon.cs) presents stroked paths from [VectorIcons.axaml](VectorIcons.axaml) on a 24-unit grid in a 16 DIP box. Leave the icon out of hit testing. Keep a stable automation ID, accessible name and tooltip on the owning button. The caption marks use a thinner stroke, the same center and a 38 DIP button target. The `restoring` class switches the maximize button's graphic with its name. Preserve the native decoration roles. Toolbar buttons use the same icon grid. Range, price picking, status and clock slots switch between text and icons as space permits. Keep the full label on the owning button.
 
-The action paths are adapted from [lucide-static 1.96.0](https://www.npmjs.com/package/lucide-static/v/1.96.0) SVGs. Keep the [Lucide and Feather notices](Lucide-LICENSE.txt) with redistributed copies. The shared project copies them to build output. [Upstream licenses](https://lucide.dev/license) cover Lucide under ISC and Feather-derived icons under MIT. The four caption paths are authored here.
+Paths prefixed with `Lucide` are adapted from [lucide-static 1.96.0](https://www.npmjs.com/package/lucide-static/v/1.96.0) SVGs. Keep the [Lucide and Feather notices](Lucide-LICENSE.txt) with redistributed copies. The shared project copies them to build output. [Upstream licenses](https://lucide.dev/license) cover Lucide under ISC and Feather-derived icons under MIT. The `Caption` and `Tau` paths are authored here.
 
 ## Design decisions and checks
 
-The Fluent 2 palette, sizing and icon choices remain under review in the gallery. User feedback becomes durable by editing these shared values/templates, checking the affected gallery scenes at compact/wide sizes, exercising real input, and recording accepted decisions here when they change. There is no runtime source write-back or separate copied gallery design.
+Edit shared values and templates here. Exercise the affected gallery scenes at compact and wide sizes with real input, then check the production hosts. The gallery never writes preview settings back to source.
 
 From the repository root, after the [initial gallery setup](../../samples/TauTick.UI.Gallery/README.md#setup-and-launch):
 
 ```sh
 dotnet test tests/TauTick.UI.Tests --no-build --no-restore
 dotnet test tests/TauTick.Desktop.Tests --no-build --no-restore
+dotnet test tests/TauTick.ReplayInspector.Tests --no-build --no-restore
 ```
 
 Build affected projects first after C# changes. Tests cover meaningful bindings, availability, commands, settings drafts and deterministic scene setup/reset; desktop tests cover the production import/chart/indicator seam. AXAML/template/resource changes also require the native edit → reload → inspect → exercise → refine loop. Source inspection and headless tests cannot establish native behavior. See the [validation record](../../samples/TauTick.UI.Gallery/VALIDATION.md) for actual checks and platform limits.

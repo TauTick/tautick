@@ -14,6 +14,11 @@ public partial class WindowHeader : UserControl
     private (Size Size, PixelPoint Position)? _pendingRestore;
     private bool _normalGeometryQueued;
 
+    /// <summary>Show the native window title in place of workspace commands and tabs.</summary>
+    public static readonly StyledProperty<bool> TitleOnlyProperty =
+        AvaloniaProperty.Register<WindowHeader, bool>(nameof(TitleOnly));
+    public bool TitleOnly { get => GetValue(TitleOnlyProperty); set => SetValue(TitleOnlyProperty, value); }
+
     public ContentTabBar Tabs { get; } = new() { Name = "ContentTabs" };
     public event Action? ResearchRequested;
     public event Action? LibraryRequested;
@@ -155,7 +160,6 @@ public partial class WindowHeader : UserControl
         var button = this.FindControl<Button>("MaximizeWindow")!;
         var maximized = _window?.WindowState == WindowState.Maximized;
         button.Classes.Set("restoring", maximized);
-        button.Content = maximized ? "❐" : "□";
         button.IsEnabled = _window?.CanResize ?? true;
         var name = maximized ? "Restore" : "Maximize";
         AutomationProperties.SetName(button, name);

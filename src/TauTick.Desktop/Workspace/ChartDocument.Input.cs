@@ -37,13 +37,13 @@ public sealed partial class ChartDocument
 
     private static Task<bool> ConfirmReplacement(Window host)
     {
-        var dialog = new Window { Title = "Replace grouped chart input", Width = 440, Height = 170,
+        var dialog = new Window { Title = "Replace grouped chart input", Width = 440, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
-        var accept = new Button { Content = "Change file/instrument and leave replay group" };
-        var cancel = new Button { Content = "Cancel" };
+        var accept = new Button { Classes = { "tau", "primary" }, Content = "Change file/instrument and leave replay group" };
+        var cancel = new Button { Classes = { "tau" }, Content = "Cancel", IsCancel = true };
         accept.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
-        dialog.Content = new StackPanel { Margin = new(16), Spacing = 10, Children =
+        dialog.Content = new StackPanel { Margin = new(16), Spacing = 12, Children =
         {
             new TextBlock { Text = "Only this chart will leave after a replacement is successfully loaded.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
             accept, cancel

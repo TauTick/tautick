@@ -2,19 +2,19 @@
         xmlns:c="using:TauTick.Charting" x:Class="TauTick.Desktop.Research.ReplayWindow"
         Title="TauTick — Replay group" Width="1140" Height="820" MinWidth="940" MinHeight="600"
         FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
-  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*,Auto,Auto,Auto" Margin="12" RowSpacing="6">
-    <TextBlock x:Name="TitleText" AutomationProperties.AutomationId="TitleText" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="54"/>
-    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6">
-      <Button x:Name="Play" AutomationProperties.AutomationId="Play" Classes="tau" Content="Play"/>
-      <Button x:Name="Pause" AutomationProperties.AutomationId="Pause" Classes="tau" Content="Pause"/>
-      <ComboBox x:Name="Speed" AutomationProperties.AutomationId="Speed" Width="82"/>
-      <Button x:Name="Step" AutomationProperties.AutomationId="Step" Classes="tau" Content="Event"/>
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*,Auto,Auto,Auto" Margin="{DynamicResource TauPanelPadding}" RowSpacing="8">
+    <TextBlock x:Name="TitleText" AutomationProperties.AutomationId="TitleText" Classes="tauHeading" TextWrapping="Wrap" MaxHeight="54"/>
+    <WrapPanel Grid.Row="1" ItemSpacing="6" LineSpacing="6">
+      <Button x:Name="Play" AutomationProperties.AutomationId="Play" Classes="tau tauPlay" Content="Play"/>
+      <Button x:Name="Pause" AutomationProperties.AutomationId="Pause" Classes="tau tauPause" Content="Pause"/>
+      <ComboBox AutomationProperties.Name="Replay speed" x:Name="Speed" AutomationProperties.AutomationId="Speed" Width="82"/>
+      <Button x:Name="Step" AutomationProperties.AutomationId="Step" Classes="tau tauStep" Content="Event"/>
       <Button x:Name="Trade" AutomationProperties.AutomationId="Trade" Classes="tau" Content="Next trade"/>
       <Button x:Name="Candle" AutomationProperties.AutomationId="Candle" Classes="tau" Content="Next candle"/>
-      <TextBox x:Name="Destination" AutomationProperties.AutomationId="Destination" Width="212"/>
-      <Button x:Name="Seek" AutomationProperties.AutomationId="Seek" Classes="tau" Content="Seek UTC"/>
+      <TextBox AutomationProperties.Name="Seek time in UTC" x:Name="Destination" AutomationProperties.AutomationId="Destination" Width="212"/>
+      <Button x:Name="Seek" AutomationProperties.AutomationId="Seek" Classes="tau primary" Content="Seek UTC"/>
       <Button x:Name="CancelSeek" AutomationProperties.AutomationId="CancelSeek" Classes="tau" Content="Cancel"/>
-    </StackPanel>
+    </WrapPanel>
     <TextBlock x:Name="Clock" AutomationProperties.AutomationId="Clock" Grid.Row="2" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <c:BarChart x:Name="Fast" Grid.Row="3" AutomationProperties.AutomationId="ReplayFastChart"/>
     <TextBlock x:Name="Book" AutomationProperties.AutomationId="Book" Grid.Row="4" TextWrapping="Wrap"/>

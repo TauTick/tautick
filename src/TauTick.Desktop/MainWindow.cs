@@ -14,13 +14,13 @@ namespace TauTick.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 11 };
+    private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauCaption" }, Margin = new(8, 4) };
     private readonly ContentControl _content = new();
     private ContentTab? _presentedTab;
     private readonly WindowHeader _header = new();
     private ContentTabBar _tabs => _header.Tabs;
-    private readonly Button _retrySave = new() { Name = "RetryWorkspaceSave", Content = "Retry", IsVisible = false };
-    private readonly Button _discardAndClose = new() { Content = "Close without saving", IsVisible = false };
+    private readonly Button _retrySave = new() { Name = "RetryWorkspaceSave", Margin = new(8, 0, 0, 8), Content = "Retry", Classes = { "tau", "primary" }, IsVisible = false };
+    private readonly Button _discardAndClose = new() { Content = "Close without saving", Classes = { "tau" }, IsVisible = false };
     private bool _allowClose;
     private bool _layoutClose;
     private bool _resumeCloseAfterPersistence;
@@ -75,7 +75,7 @@ public sealed class MainWindow : Window
         AutomationProperties.SetAutomationId(_status, "WorkspaceStatus");
         AutomationProperties.SetAutomationId(_retrySave, "RetryWorkspaceSave");
         AutomationProperties.SetAutomationId(_discardAndClose, "CloseWithoutSaving");
-        var recovery = new WrapPanel { Children = { _retrySave, _discardAndClose } };
+        var recovery = new WrapPanel { ItemSpacing = 8, Children = { _retrySave, _discardAndClose } };
         var header = new StackPanel { Children = { _header, _status, recovery } };
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);

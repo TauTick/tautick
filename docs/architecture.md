@@ -24,7 +24,10 @@ The nested **Avalonia / Skia** boundary contains Desktop, ReplayInspector, UI an
 Windows and Linux are the native platform targets. The separate **source-adapter**
 and **domain/calculation** boundaries contain plain .NET code without Avalonia.
 The dated diagram shows Avalonia 12.1.5. The same project graph now uses 12.2.2.
-Only the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) opts into Fluent 2.
+Desktop, Replay Inspector and the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog)
+load the same [Fluent 2 presentation resources](../src/TauTick.UI/README.md#fluent-2-conventions).
+The hosts supply the Avalonia and Dock themes. The gallery owns its preview controls,
+fixtures and live reload. Charting continues to render the chart's own colors.
 Current versions come from [Directory.Build.props](../Directory.Build.props) and
 [Directory.Packages.props](../Directory.Packages.props).
 

@@ -29,12 +29,12 @@ Use `--scene` followed by a key from the catalog below, optionally with `--compa
 
 ## Fluent 2 catalog
 
-The gallery is the opt-in host for the [shared design resources](../../src/TauTick.UI/README.md#fluent-2-preview-conventions). Use the scene selector at any width. At 840 DIP and wider the sidebar also groups scenes by purpose. Toggle the **Palette** and **Density** selectors independently. The phone and monitor buttons set the window to 560 and 1040 DIP. The initial density is Normal and the initial palette is Light, even with `--compact`. Resize normally for other widths. Scroll vertically for additional content.
+The gallery loads the same [design resources](../../src/TauTick.UI/README.md#fluent-2-conventions) as Desktop and Replay Inspector. Use the scene selector at any width. At 840 DIP and wider the sidebar also groups scenes by purpose. Toggle the **Palette** and **Density** selectors independently. The phone and monitor buttons set the window to 560 and 1040 DIP. The initial density is Normal and the initial palette is Light, even with `--compact`. Resize normally for other widths. Scroll vertically for additional content.
 
 | Group | Scene keys | What to exercise |
 | --- | --- | --- |
 | Foundations | `typography`, `spacing`, `icons` | Compare Inter sizes and palette swatches. Switch density while viewing spacing. Compare the four window marks with the real caption buttons. |
-| Components | `controls` (default), `navigation`, `layouts` | Hover and hold Action, Tab to the menu, toggle selection and enter a required name. In Navigation, choose Chart from the widget menu and switch to History. In Layouts, select Pinned and drag the Dock splitter. Reset returns to equal panes with SYN active. |
+| Components | `controls` (default), `navigation`, `layouts` | Hover and hold Action, Tab to the menu, toggle selection and enter a required name. Compare the Play, disabled Pause and Step event buttons. In Navigation, choose Chart from the widget menu and switch to History. In Layouts, select Pinned and drag the Dock splitter until the document tabs overflow. Check the arrows and switch tabs with the keyboard. Reset returns to equal panes with SYN active. |
 | Trading | `toolbar`, `settings`, `library`, `empty`, `calendar`, `conflict` | Exercise chart and content tab requests, draft validation, simulated scans, cache maintenance and recording choices. |
 
 Ctrl+1 through Ctrl+7 still select controls, toolbar, settings, library, empty, calendar and conflict in that order. Changing scenes, **Reset** or Ctrl+R creates a fresh sample and preserves the preview settings. Nothing is saved between runs.
@@ -140,7 +140,7 @@ Close with the window close button or Alt+F4, require process exit code 0, then 
 
 Add an AXAML UserControl under `Scenes`, using real shared controls and a typed `GalleryState` or a separate gallery-owned sample model. Add its stable key, title, section and icon to `GalleryOptions.Pages` and the `GalleryWindow.ResetScene` factory; keep startup and reset deterministic, then add a focused setup/state test. Restart after adding a file/class. Use existing `SyntheticBars.Create` and `BarChart.SetDataset` for chart context; fixtures are explicitly invented, immutable and prepared before rendering.
 
-Extend the library through presentation APIs, demonstrate the exact implementation here, then integrate at a narrow desktop seam. The production chart toolbar already uses `ChartToolbar` and `Theme`, with the shared Inter font. The Fluent 2 preview layer remains gallery-only. Do not copy its appearance into a gallery lookalike. Design values remain provisional; record accepted source-backed conventions in the [library guide](../../src/TauTick.UI/README.md), and measurements/limitations in [VALIDATION.md](VALIDATION.md).
+Extend the library through presentation APIs, demonstrate the exact implementation here, then integrate at a narrow desktop seam. Keep the preview selectors, synthetic charts and reload tooling in the gallery. Record shared conventions in the [library guide](../../src/TauTick.UI/README.md) and checks in [VALIDATION.md](VALIDATION.md).
 
 In the toolbar scene, toggle Play and Pause. Open the replay target to create,
 join or leave the synthetic group. Step an event, then open the clock and enter

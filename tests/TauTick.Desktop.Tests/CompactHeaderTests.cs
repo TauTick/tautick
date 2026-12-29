@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -145,7 +146,11 @@ public sealed partial class WorkspaceTests
             else
             {
                 var point = secondButton.TranslatePoint(new Point(secondButton.Bounds.Width / 2, secondButton.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left); window.MouseUp(point, MouseButton.Left);
+                window.MouseDown(point, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.Equal(point, secondButton.TranslatePoint(new Point(secondButton.Bounds.Width / 2, secondButton.Bounds.Height / 2), window));
+                window.MouseUp(point, MouseButton.Left);
+                Assert.True(double.IsNaN(firstHeader.Width));
             }
             Assert.Equal("Renamed first", first.Name);
             Assert.Same(secondButton, Header(second.Id).FindControl<Button>("SelectTab"));
@@ -172,12 +177,18 @@ public sealed partial class WorkspaceTests
             var firstChart = first.Charts.Values.Single();
             for (var i = 0; i < 12; i++) owner.AddTab(window.Model, new string('A', 190) + i);
             window.UpdateLayout();
+            // ScrollChanged reveals the arrows after the initial layout pass.
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            window.UpdateLayout();
             var header = window.GetVisualDescendants().OfType<WindowHeader>().Single();
             Assert.Equal(WindowDecorations.BorderOnly, window.WindowDecorations);
             Assert.True(window.ExtendClientAreaToDecorationsHint);
-            foreach (var id in new[] { "AddContentTab", "MinimizeWindow", "MaximizeWindow", "CloseWindow" })
+            foreach (var id in new[] { "AddContentTab", "ScrollTabsLeft", "ScrollTabsRight", "MinimizeWindow", "MaximizeWindow", "CloseWindow" })
             {
                 var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == id);
+                Assert.True(button.IsEffectivelyVisible, id);
+                Assert.NotNull(Assert.Single(button.GetVisualDescendants().OfType<VectorIcon>()).Data);
+                Assert.Equal(AutomationProperties.GetName(button), ToolTip.GetTip(button));
                 var origin = button.TranslatePoint(default, window)!.Value;
                 Assert.InRange(origin.X, 0, window.Bounds.Width - button.Bounds.Width);
                 Assert.InRange(origin.Y, 0, 2);

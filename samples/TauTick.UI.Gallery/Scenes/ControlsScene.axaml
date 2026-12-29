@@ -23,6 +23,11 @@
           </Button>
           <Button Classes="tau" Content="Disabled" IsEnabled="False" AutomationProperties.AutomationId="StateDisabled" />
         </WrapPanel>
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
+          <Button Classes="tau tauPlay" Content="Play" Command="{Binding Open}" />
+          <Button Classes="tau tauPause" Content="Pause" IsEnabled="False" />
+          <Button Classes="tau tauStep" Content="Step event" Command="{Binding Open}" />
+        </WrapPanel>
         <TextBlock Classes="tauCaption" Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult"
                    AutomationProperties.LiveSetting="Polite" />
       </StackPanel>

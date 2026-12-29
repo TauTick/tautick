@@ -2,7 +2,7 @@
              xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.DataLibraryPanel" Classes="tau">
   <Grid Margin="{DynamicResource TauPanelPadding}">
   <Grid x:Name="Inventory" RowDefinitions="Auto,Auto,Auto,Auto,Auto,2*,Auto,3*" RowSpacing="8">
-    <TextBlock Classes="tauHeading" FontWeight="SemiBold" Text="Data Library" />
+    <TextBlock Classes="tauHeading" Text="Data Library" />
     <TextBlock Grid.Row="1" TextWrapping="Wrap"
                Text="Scans check daily Databento MBO headers and leave recordings in place. Loading an entire archive can take a long time. Open just the dates you need." />
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -10,7 +10,7 @@
                AutomationProperties.AutomationId="LibraryPath" AutomationProperties.Name="Folder path, leave blank to browse" />
       <Button x:Name="Add" Grid.Column="1" Content="Add folder" Classes="tau" AutomationProperties.AutomationId="AddFolder" />
     </Grid>
-    <Button x:Name="Import" HorizontalAlignment="Right" Classes="tau" Content="Import MBO or CSV…"
+    <Button x:Name="Import" HorizontalAlignment="Right" Classes="tau primary" Content="Import MBO or CSV…"
             AutomationProperties.AutomationId="ImportFile" ToolTip.Tip="Open selected recordings or one minute CSV in the active chart" />
     <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
       <Button x:Name="Rescan" Content="Rescan" Classes="tau" AutomationProperties.AutomationId="RescanFolders" />
@@ -19,8 +19,7 @@
     </StackPanel>
     <TextBlock x:Name="Status" Grid.Row="4" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                AutomationProperties.AutomationId="LibraryStatus" AutomationProperties.LiveSetting="Polite" />
-    <Border Grid.Row="5" Grid.RowSpan="3" x:Name="Empty" Background="{DynamicResource TauSurface}"
-            CornerRadius="{DynamicResource TauCorner}" Padding="{DynamicResource TauPanelPadding}">
+    <Border Grid.Row="5" Grid.RowSpan="3" x:Name="Empty" Classes="tauPanel">
       <StackPanel Spacing="8">
         <TextBlock Text="No source folders yet" FontWeight="SemiBold" />
         <TextBlock TextWrapping="Wrap" Text="Choose Add folder for each location containing daily .dbn.zst files. Add subfolders separately." />
@@ -54,9 +53,9 @@
       </ListBox.ItemTemplate>
     </ListBox>
   </Grid>
-  <Grid x:Name="Maintenance" IsVisible="False" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="10">
+  <Grid x:Name="Maintenance" IsVisible="False" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="{DynamicResource TauGap}">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-      <TextBlock Classes="tauHeading" FontWeight="SemiBold" Text="Manage cache" VerticalAlignment="Center" />
+      <TextBlock Classes="tauHeading" Text="Manage cache" VerticalAlignment="Center" />
       <Button Grid.Column="1" x:Name="Back" Content="Back to folders" Classes="tau" AutomationProperties.AutomationId="CacheBack" />
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">

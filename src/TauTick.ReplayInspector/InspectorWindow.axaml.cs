@@ -27,6 +27,7 @@ public partial class InspectorWindow : Window
         this.recipes = recipes ?? new SyntheticRecipeStore(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TauTick", "SyntheticRecipes"));
         InitializeComponent();
+        UI.WindowHeader.ConfigureWindow(this);
         // Keep a usable plot when date navigation and replay observations wrap in a small window.
         InspectionArea.SizeChanged += (_, e) =>
             ReadoutScroll.MaxHeight = Math.Max(64, e.NewSize.Height - InspectionArea.RowSpacing - 160);

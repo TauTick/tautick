@@ -5,16 +5,23 @@
              x:Class="TauTick.UI.ContentTabBar" Classes="tau" Focusable="True">
   <ui:WindowDragRegion x:Name="DragBackground" Background="{DynamicResource TauSurface}">
     <Grid x:Name="Strip" ColumnDefinitions="Auto,*,Auto,Auto" Height="38" HorizontalAlignment="Left" ClipToBounds="True">
-      <Button x:Name="ScrollTabsLeft" Content="‹" Classes="tau tauCompact" Width="24" IsVisible="False"
-              chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs left" ToolTip.Tip="Scroll tabs left" />
+      <Button x:Name="ScrollTabsLeft" Classes="tau tauCompact" Width="24" IsVisible="False"
+              chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs left" ToolTip.Tip="Scroll tabs left"
+              AutomationProperties.AutomationId="ScrollTabsLeft">
+        <ui:VectorIcon Data="{DynamicResource LucideChevronLeft}" />
+      </Button>
       <ScrollViewer x:Name="TabScroll" Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
         <StackPanel x:Name="Headers" Orientation="Horizontal" HorizontalAlignment="Left" />
       </ScrollViewer>
-      <Button x:Name="ScrollTabsRight" Grid.Column="2" Content="›" Classes="tau tauCompact" Width="24" IsVisible="False"
-              chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs right" ToolTip.Tip="Scroll tabs right" />
-      <Button x:Name="AddContentTab" Grid.Column="3" Content="+" Classes="tau tauCompact" Width="32" Margin="2,2"
+      <Button x:Name="ScrollTabsRight" Grid.Column="2" Classes="tau tauCompact" Width="24" IsVisible="False"
+              chrome:WindowDecorationProperties.ElementRole="User" AutomationProperties.Name="Scroll tabs right" ToolTip.Tip="Scroll tabs right"
+              AutomationProperties.AutomationId="ScrollTabsRight">
+        <ui:VectorIcon Data="{DynamicResource LucideChevronRight}" />
+      </Button>
+      <Button x:Name="AddContentTab" Grid.Column="3" Classes="tau tauCompact" Width="32" Margin="2,2"
               chrome:WindowDecorationProperties.ElementRole="User"
               AutomationProperties.AutomationId="AddContentTab" AutomationProperties.Name="Add tab or widget" ToolTip.Tip="Add tab or widget">
+        <ui:VectorIcon Data="{DynamicResource LucidePlus}" />
         <Button.Flyout>
           <MenuFlyout Placement="BottomEdgeAlignedLeft">
             <MenuItem x:Name="NewWidget" Header="New _Widget" AutomationProperties.AutomationId="NewWidget">
