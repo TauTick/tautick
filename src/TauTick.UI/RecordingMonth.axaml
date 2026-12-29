@@ -1,10 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="TauTick.UI.RecordingMonth">
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.RecordingMonth">
   <UserControl.Styles>
     <Style Selector="Button.recordingDay">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#8B919A" />
+      <Setter Property="Foreground" Value="{DynamicResource TauMuted}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="Height" Value="38" />
       <Setter Property="Template">
@@ -22,7 +22,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.recordingDay.recorded">
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource TauInk}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.recordingDay.recorded /template/ Path#Marker">
@@ -32,49 +32,56 @@
       <Setter Property="StrokeDashArray" Value="2,1" />
     </Style>
     <Style Selector="Button.recordingDay.unchecked /template/ Path#Marker">
-      <Setter Property="Stroke" Value="#98A7BC" />
+      <Setter Property="Stroke" Value="{DynamicResource TauMuted}" />
       <Setter Property="StrokeDashArray" Value="1,1" />
     </Style>
     <Style Selector="Button.recordingDay.selected">
-      <Setter Property="Background" Value="#31251B" />
+      <Setter Property="Background" Value="{DynamicResource RecordingRange}" />
       <Setter Property="CornerRadius" Value="0" />
     </Style>
     <Style Selector="Button.recordingDay.endpoint">
-      <Setter Property="Background" Value="#47301D" />
+      <Setter Property="Background" Value="{DynamicResource RecordingEndpoint}" />
       <Setter Property="BorderBrush" Value="{DynamicResource RecordingAmber}" />
       <Setter Property="Foreground" Value="{DynamicResource RecordingAmber}" />
       <Setter Property="CornerRadius" Value="5" />
       <Setter Property="FontWeight" Value="Bold" />
     </Style>
     <Style Selector="Button.recordingDay:pointerover, Button.recordingDay:focus-visible">
-      <Setter Property="Background" Value="#3D4044" />
+      <Setter Property="Background" Value="{DynamicResource TauHover}" />
     </Style>
-    <Style Selector="Button.recordingDay:focus-visible"><Setter Property="BorderBrush" Value="White" /></Style>
+    <Style Selector="Button.recordingDay:pressed"><Setter Property="Background" Value="{DynamicResource TauPressed}" /></Style>
+    <Style Selector="Button.recordingDay:focus-visible"><Setter Property="BorderBrush" Value="{DynamicResource TauAccent}" /></Style>
     <Style Selector="UniformGrid > TextBlock">
       <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="#B4BAC2" />
+      <Setter Property="FontSize" Value="{DynamicResource TauCaptionSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource TauMuted}" />
     </Style>
   </UserControl.Styles>
   <StackPanel Margin="12,0">
     <Grid ColumnDefinitions="32,*,32">
-      <Button x:Name="Previous" Classes="nav" Content="‹" FontSize="20" AutomationProperties.Name="Previous month" />
-      <Button Grid.Column="1" x:Name="Heading" HorizontalAlignment="Center" Background="Transparent" FontWeight="SemiBold">
+      <Button x:Name="Previous" Classes="tau" Padding="0" Width="32"
+              AutomationProperties.Name="Previous month" ToolTip.Tip="Previous month">
+        <ui:VectorIcon Data="{DynamicResource LucideChevronLeft}" />
+      </Button>
+      <Button Grid.Column="1" x:Name="Heading" Classes="tau quiet" HorizontalAlignment="Center" ToolTip.Tip="Choose month and year">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock x:Name="Caption" FontSize="15" VerticalAlignment="Center" />
-          <PathIcon Data="M0 0 L4 4 L8 0 L7 0 L4 3 L1 0 Z" Width="9" Height="6" Foreground="#A1A1A1" />
+          <TextBlock x:Name="Caption" Classes="tauLabel" VerticalAlignment="Center" />
+          <ui:VectorIcon Data="{DynamicResource TauExpand}" Foreground="{DynamicResource TauMuted}" />
         </StackPanel>
         <Button.Flyout>
           <Flyout>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <ComboBox x:Name="Month" MinWidth="135" AutomationProperties.Name="Month" />
               <ComboBox x:Name="Year" MinWidth="90" AutomationProperties.Name="Year" />
-              <Button x:Name="Go" Content="Go" />
+              <Button x:Name="Go" Content="Go" Classes="tau primary" />
             </StackPanel>
           </Flyout>
         </Button.Flyout>
       </Button>
-      <Button Grid.Column="2" x:Name="Next" Classes="nav" Content="›" FontSize="20" AutomationProperties.Name="Next month" />
+      <Button Grid.Column="2" x:Name="Next" Classes="tau" Padding="0" Width="32"
+              AutomationProperties.Name="Next month" ToolTip.Tip="Next month">
+        <ui:VectorIcon Data="{DynamicResource LucideChevronRight}" />
+      </Button>
     </Grid>
     <UniformGrid Columns="7" Rows="1" Margin="0,8,0,6">
       <TextBlock Text="Mon" />

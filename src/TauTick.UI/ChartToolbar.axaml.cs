@@ -329,16 +329,19 @@ public partial class ChartToolbar : UserControl
         Slot("Position", clock);
         Slot("Feedback", feedback);
         ActionButton("OpenCsv").Content = ActionButton("OpenCsv").Width >= 130 ? "Choose instrument…" : "Choose…";
-        ActionButton("SelectRange").Content = primary > icon ? "Select range" : "[ ]";
+        Label("RangeLabel").IsVisible = primary > icon;
+        this.FindControl<VectorIcon>("RangeIcon")!.IsVisible = primary <= icon;
         Label("TargetName").Text = state?.Linked == true ?
             (target > 60 ? state.Target : state.ShortTarget ?? "G") :
             target > 60 ? "Independent" : target >= 35 ? "Solo" : "S";
-        this.FindControl<PathIcon>("ClockIcon")!.IsVisible = clock < 52 && !picking;
+        this.FindControl<VectorIcon>("ClockIcon")!.IsVisible = clock < 52 && !picking;
+        this.FindControl<VectorIcon>("PickingIcon")!.IsVisible = picking && clock < 36;
         Label("PositionLabel").Text = picking && clock < 110
-            ? clock < 36 ? "?" : state?.ShortPrompt
+            ? clock < 36 ? "" : state?.ShortPrompt
             : clock < 52 ? "" : state?.Position;
         Label("PinLabel").Text = pinText;
-        Label("Message").Text = feedback < 80 ? "!" : message;
+        Label("Message").Text = feedback < 80 ? "" : message;
+        this.FindControl<VectorIcon>("NoticeIcon")!.IsVisible = feedback < 80;
         ActionButton("MenuFit").IsVisible = !ActionButton("FitData").IsVisible;
         ActionButton("MenuIndicators").IsVisible = !ActionButton("OpenIndicators").IsVisible;
         ActionButton("MenuStep").IsVisible = range && !ActionButton("Step").IsVisible;

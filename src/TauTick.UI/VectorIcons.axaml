@@ -32,6 +32,14 @@
   <StreamGeometry x:Key="CaptionRestore">M4.5 8H16V19.5H4.5Z M8 8V4.5H19.5V16H16</StreamGeometry>
   <StreamGeometry x:Key="CaptionClose">M5 5L19 19 M19 5L5 19</StreamGeometry>
 
+  <!-- TauTick actions, on the same 24-unit grid. -->
+  <StreamGeometry x:Key="TauRange">M7 5H3V19H7 M17 5H21V19H17 M8 12H16</StreamGeometry>
+  <StreamGeometry x:Key="TauNotice">M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3Z M12 8V13 M12 16V16.1</StreamGeometry>
+  <StreamGeometry x:Key="TauMoveUp">M5 11L12 4L19 11 M12 4V20</StreamGeometry>
+  <StreamGeometry x:Key="TauMoveDown">M5 13L12 20L19 13 M12 20V4</StreamGeometry>
+  <StreamGeometry x:Key="TauSearch">M10 3A7 7 0 1 1 10 17A7 7 0 1 1 10 3Z M15 15L21 21</StreamGeometry>
+  <StreamGeometry x:Key="TauExpand">M6 9L12 15L18 9</StreamGeometry>
+
   <!-- lucide-static 1.96.0, converted from SVG. See Lucide-LICENSE.txt (ISC and MIT). -->
   <StreamGeometry x:Key="LucidePlus">M5 12h14 M12 5v14</StreamGeometry>
   <StreamGeometry x:Key="LucideChevronLeft">M0 0m15 18-6-6 6-6</StreamGeometry>

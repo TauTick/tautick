@@ -4,37 +4,36 @@
         FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
   <Window.Styles>
     <Style Selector="TextBlock.section">
-      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,10,0,2"/>
     </Style>
     <Style Selector="TextBlock.wrap"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
   </Window.Styles>
-  <Grid RowDefinitions="Auto,*,Auto" Margin="12" RowSpacing="10">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="{DynamicResource TauPanelPadding}" RowSpacing="{DynamicResource TauGap}">
     <DockPanel>
-      <TextBlock Text="Research" FontSize="{DynamicResource TauHeadingSize}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock Text="Research" Classes="tauHeading" VerticalAlignment="Center"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <TextBlock Text="Active chart" VerticalAlignment="Center"/>
         <ComboBox x:Name="ActivePane" AutomationProperties.AutomationId="ActivePane" Width="220"/>
         <Button x:Name="Back" AutomationProperties.AutomationId="Back" Classes="tau" Content="Back"/>
         <Button x:Name="Fit" AutomationProperties.AutomationId="Fit" Classes="tau" Content="Fit"/>
         <Button x:Name="ClosePane" AutomationProperties.AutomationId="ClosePane" Classes="tau" Content="Close chart"/>
-        <Button x:Name="Replay" AutomationProperties.AutomationId="Replay" Classes="tau" Content="Open paused replay"/>
+        <Button x:Name="Replay" AutomationProperties.AutomationId="Replay" Classes="tau primary" Content="Open paused replay"/>
       </StackPanel>
     </DockPanel>
-    <Grid Grid.Row="1" ColumnDefinitions="338,*" ColumnSpacing="12">
+    <Grid Grid.Row="1" ColumnDefinitions="338,*" ColumnSpacing="{DynamicResource TauGap}">
       <TabControl x:Name="Tools" AutomationProperties.AutomationId="Tools">
         <TabItem Header="Library">
           <ScrollViewer>
-            <StackPanel Spacing="7" Margin="0,0,12,8">
+            <StackPanel Spacing="8" Margin="0,0,12,8">
               <TextBlock Classes="wrap" Text="Registration reads MBO headers only. Originals stay in place. Loading a whole archive can take time."/>
               <TextBox x:Name="PathEntry" AutomationProperties.AutomationId="PathEntry" PlaceholderText="Folder or minute CSV path"/>
-              <StackPanel Orientation="Horizontal" Spacing="5">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
                 <Button x:Name="Register" AutomationProperties.AutomationId="Register" Classes="tau" Content="Register folder"/>
                 <Button x:Name="Csv" AutomationProperties.AutomationId="Csv" Classes="tau" Content="Open CSV"/>
                 <Button x:Name="Refresh" AutomationProperties.AutomationId="Refresh" Classes="tau" Content="Refresh"/>
-              </StackPanel>
-              <TextBlock Classes="section" Text="Contract and period · UTC"/>
+              </WrapPanel>
+              <TextBlock Classes="tauLabel section" Text="Contract and period · UTC"/>
               <ComboBox x:Name="Contract" AutomationProperties.AutomationId="Contract"/>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                 <TextBox x:Name="PeriodFrom" AutomationProperties.AutomationId="PeriodFrom" PlaceholderText="yyyy-MM-dd"/>
@@ -42,41 +41,41 @@
               </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <ComboBox x:Name="OverviewWidth" AutomationProperties.AutomationId="OverviewWidth"/>
-                <Button x:Name="Browse" AutomationProperties.AutomationId="Browse" Classes="tau" Grid.Column="1" Content="Load candles"/>
+                <Button x:Name="Browse" AutomationProperties.AutomationId="Browse" Classes="tau primary" Grid.Column="1" Content="Load candles"/>
               </Grid>
-              <TextBlock Classes="section" Text="Sources · select to inspect"/>
+              <TextBlock Classes="tauLabel section" Text="Sources · select to inspect"/>
               <ListBox x:Name="Sources" AutomationProperties.AutomationId="Sources" Height="120" SelectionMode="Multiple,Toggle" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
               <CheckBox x:Name="Override" AutomationProperties.AutomationId="Override" Content="Use only selected recordings"/>
               <TextBlock x:Name="Inventory" AutomationProperties.AutomationId="Inventory" Classes="wrap"/>
-              <TextBlock Classes="section" Text="Disk cache and pins"/>
+              <TextBlock Classes="tauLabel section" Text="Disk cache and pins"/>
               <TextBlock x:Name="Usage" AutomationProperties.AutomationId="Usage" Classes="wrap"/>
               <ComboBox x:Name="Pins" AutomationProperties.AutomationId="Pins"/>
-              <StackPanel Orientation="Horizontal" Spacing="6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
                 <Button x:Name="Pin" AutomationProperties.AutomationId="Pin" Classes="tau" Content="Pin chart"/>
                 <Button x:Name="ReadPin" AutomationProperties.AutomationId="ReadPin" Classes="tau" Content="Load pin"/>
                 <Button x:Name="Unpin" AutomationProperties.AutomationId="Unpin" Classes="tau" Content="Unpin"/>
-              </StackPanel>
+              </WrapPanel>
             </StackPanel>
           </ScrollViewer>
         </TabItem>
         <TabItem Header="Inspect">
           <ScrollViewer>
             <StackPanel Margin="0,0,12,8" Spacing="8">
-              <TextBlock Classes="section" Text="Open selection"/>
+              <TextBlock Classes="tauLabel section" Text="Open selection"/>
               <ComboBox x:Name="Target" AutomationProperties.AutomationId="Target"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <ComboBox x:Name="InspectWidth" AutomationProperties.AutomationId="InspectWidth"/>
                 <Button x:Name="Drill" AutomationProperties.AutomationId="Drill" Classes="tau" Grid.Column="1" Content="Open interval"/>
               </Grid>
-              <TextBlock Classes="section" Text="Detail on active chart"/>
+              <TextBlock Classes="tauLabel section" Text="Detail on active chart"/>
               <ComboBox x:Name="Kind" AutomationProperties.AutomationId="Kind"/>
-              <StackPanel Orientation="Horizontal" Spacing="6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
                 <Button x:Name="LoadDetail" AutomationProperties.AutomationId="LoadDetail" Classes="tau" Content="Load"/>
                 <Button x:Name="Unload" AutomationProperties.AutomationId="Unload" Classes="tau" Content="Unload"/>
                 <Button x:Name="ToggleRows" AutomationProperties.AutomationId="ToggleRows" Classes="tau" Content="Hide footprint"/>
-              </StackPanel>
+              </WrapPanel>
               <TextBlock x:Name="DetailHint" AutomationProperties.AutomationId="DetailHint" Classes="wrap"/>
-              <TextBlock Classes="section" Text="Tick and range bars"/>
+              <TextBlock Classes="tauLabel section" Text="Tick and range bars"/>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
                 <TextBlock Text="Tick size"/><TextBlock Grid.Column="1" Text="Ticks per price row"/>
                 <TextBox x:Name="Tick" AutomationProperties.AutomationId="Tick" Grid.Row="1"/>
@@ -85,11 +84,11 @@
                 <TextBox x:Name="Anchor" AutomationProperties.AutomationId="Anchor" Grid.Row="3" Text="00:00"/>
                 <TextBox x:Name="SizeInput" AutomationProperties.AutomationId="SizeInput" Grid.Row="3" Grid.Column="1" Text="10"/>
               </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
                 <Button x:Name="TickBars" AutomationProperties.AutomationId="TickBars" Classes="tau" Content="Tick bars"/>
                 <Button x:Name="RangeBars" AutomationProperties.AutomationId="RangeBars" Classes="tau" Content="Range bars"/>
                 <Button x:Name="TimeBars" AutomationProperties.AutomationId="TimeBars" Classes="tau" Content="Time bars"/>
-              </StackPanel>
+              </WrapPanel>
               <TextBlock x:Name="ActivityInfo" AutomationProperties.AutomationId="ActivityInfo" Classes="wrap"/>
               <TextBlock x:Name="SessionCoverage" AutomationProperties.AutomationId="SessionCoverage" Classes="wrap"/>
               <TextBlock x:Name="LoadedDetail" AutomationProperties.AutomationId="LoadedDetail" Classes="wrap"/>
@@ -98,24 +97,24 @@
         </TabItem>
         <TabItem Header="Journal">
           <ScrollViewer>
-            <StackPanel Margin="0,0,12,8" Spacing="7">
-              <TextBlock Classes="section" Text="Annotate selection"/>
+            <StackPanel Margin="0,0,12,8" Spacing="8">
+              <TextBlock Classes="tauLabel section" Text="Annotate selection"/>
               <TextBox x:Name="MarkName" AutomationProperties.AutomationId="MarkName" PlaceholderText="Unique bookmark name"/>
               <TextBox x:Name="Note" AutomationProperties.AutomationId="Note" AcceptsReturn="True" TextWrapping="Wrap" Height="80" PlaceholderText="Observation"/>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                 <TextBox x:Name="Price" AutomationProperties.AutomationId="Price" PlaceholderText="Price (optional)"/>
                 <TextBox x:Name="Year" AutomationProperties.AutomationId="Year" Grid.Column="1" PlaceholderText="Contract year"/>
               </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="6">
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
                 <Button x:Name="SavePoint" AutomationProperties.AutomationId="SavePoint" Classes="tau" Content="Save start point"/>
                 <Button x:Name="SaveInterval" AutomationProperties.AutomationId="SaveInterval" Classes="tau" Content="Save interval"/>
-              </StackPanel>
-              <TextBlock Classes="section" Text="Saved observations"/>
+              </WrapPanel>
+              <TextBlock Classes="tauLabel section" Text="Saved observations"/>
               <TextBlock x:Name="JournalWarning" AutomationProperties.AutomationId="JournalWarning" Classes="wrap" IsVisible="False"/>
               <ListBox x:Name="Marks" AutomationProperties.AutomationId="Marks" Height="110"/>
               <TextBlock x:Name="Annotation" AutomationProperties.AutomationId="Annotation" Classes="wrap"/>
               <Button x:Name="OpenMark" AutomationProperties.AutomationId="OpenMark" Classes="tau" Content="Replay bookmark"/>
-              <TextBlock Classes="section" Text="Replay settings"/>
+              <TextBlock Classes="tauLabel section" Text="Replay settings"/>
               <TextBlock Text="Lead-in minutes · read-ahead records (0 auto)"/>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                 <TextBox x:Name="Lead" AutomationProperties.AutomationId="Lead" Text="5"/>
@@ -126,7 +125,7 @@
         </TabItem>
       </TabControl>
       <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
-        <WrapPanel>
+        <WrapPanel LineSpacing="8">
           <TextBlock Text="UTC selection" VerticalAlignment="Center" Margin="0,0,8,0"/>
           <TextBox x:Name="From" AutomationProperties.AutomationId="From" Width="186" PlaceholderText="Start" Margin="0,0,6,0"/>
           <TextBox x:Name="Until" AutomationProperties.AutomationId="Until" Width="186" PlaceholderText="End (exclusive)" Margin="0,0,6,0"/>

@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
+using Avalonia.Themes.Fluent2;
 using Avalonia.VisualTree;
 using TauTick.Desktop;
 using TauTick.MarketData;
@@ -24,8 +24,10 @@ internal sealed class NativeApp : Application
 {
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        Styles.Add(new Fluent2Theme());
         Styles.Add(new Dock.Avalonia.Themes.Fluent.DockFluentTheme());
+        Styles.Add(new TauTick.UI.Theme());
+        Styles.Add(new TauTick.UI.FluentDesign());
     }
 
     public override void OnFrameworkInitializationCompleted()

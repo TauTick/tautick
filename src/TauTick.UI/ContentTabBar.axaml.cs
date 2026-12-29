@@ -21,6 +21,7 @@ public partial class ContentTabBar : UserControl
     private PixelPoint _origin;
     private bool _dragging;
     private IPointer? _pointer;
+    private ContentTabHeader? _renaming;
     public event Action<string>? SelectionRequested;
     public event Action<string>? CloseRequested;
     public event Action<string>? DetachRequested;
@@ -84,6 +85,10 @@ public partial class ContentTabBar : UserControl
             header.TabPressed += e =>
             {
                 if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                // Focus leaves the editor on press. Keep the next tab under the pointer
+                // until Button has received the release, even for a much shorter new name.
+                _renaming = headers.Children.OfType<ContentTabHeader>().FirstOrDefault(h => h.IsRenaming);
+                if (_renaming is not null) _renaming.Width = _renaming.Bounds.Width;
                 _pressed = item.Id; _origin = this.PointToScreen(e.GetPosition(this)); _pointer = e.Pointer;
             };
             header.TabMoved += Move;
@@ -116,8 +121,15 @@ public partial class ContentTabBar : UserControl
         e.Handled = true;
     }
 
+    private void ReleaseRenameWidth()
+    {
+        _renaming?.ClearValue(WidthProperty);
+        _renaming = null;
+    }
+
     private void Release(PointerReleasedEventArgs e)
     {
+        ReleaseRenameWidth();
         if (_pressed is not { } id) return;
         var dragging = _dragging;
         var point = this.PointToScreen(e.GetPosition(this));
@@ -133,6 +145,7 @@ public partial class ContentTabBar : UserControl
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        ReleaseRenameWidth();
         if (_dragging) CancelDrag();
     }
     protected override void OnKeyDown(KeyEventArgs e)
@@ -142,6 +155,7 @@ public partial class ContentTabBar : UserControl
     }
     public void CancelDrag()
     {
+        ReleaseRenameWidth();
         _pressed = null; _dragging = false;
         _pointer?.Capture(null); _pointer = null;
         ShowInsertion(null);

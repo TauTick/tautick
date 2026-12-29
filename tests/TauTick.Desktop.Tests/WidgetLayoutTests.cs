@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -50,6 +51,33 @@ public sealed partial class WorkspaceTests
         Assert.Same(right.LatestChart, charts[1]);
         Assert.True(charts[1].Focus());
         return (left, right);
+    }
+
+    [AvaloniaFact]
+    public async Task OverflowArrowsStayInsideTheDocumentTabRowWhenSelectingANarrowChart()
+    {
+        var host = new MainWindow { Width = 560 };
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await GroupAndSplit(host);
+            owner.SelectedTab!.Views[owner.InitialChart.Id].Title = "Chart 1 · LONG CONTRACT NAME · M5";
+            var strip = Assert.Single(await Panes<DocumentTabStrip>(host, 1));
+            var first = (Control)strip.ContainerFromIndex(0)!;
+            Assert.True(first.Focus());
+            WorkspaceTestUi.Press(host, Key.Left, PhysicalKey.ArrowLeft);
+            WorkspaceTestUi.Press(host, Key.Right, PhysicalKey.ArrowRight);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            host.UpdateLayout();
+
+            var arrows = strip.GetVisualDescendants().OfType<RepeatButton>().Where(b => b.IsEffectivelyVisible);
+            Assert.NotEmpty(arrows);
+            Assert.All(arrows, b => Assert.True(b.Bounds.Width <= 24 && b.Bounds.Height <= 24));
+            Assert.Equal(24, strip.Bounds.Height);
+            Assert.All(await Panes<BarChart>(host, 2), chart => Assert.True(chart.Bounds.Height > 0));
+        }
+        finally { owner.Close(); }
     }
 
     [AvaloniaFact]

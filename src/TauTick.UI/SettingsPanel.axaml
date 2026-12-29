@@ -18,7 +18,7 @@
     <TextBlock Text="{Binding ErrorText, ElementName=Root}" Classes="tauError" TextWrapping="Wrap"
                AutomationProperties.AutomationId="SettingsError" />
     <WrapPanel>
-      <Button Content="Apply" Classes="tau" Margin="0,0,8,0" AutomationProperties.AutomationId="ApplySettings"
+      <Button Content="Apply" Classes="tau primary" Margin="0,0,8,0" AutomationProperties.AutomationId="ApplySettings"
               Command="{Binding ApplyCommand, ElementName=Root}" IsEnabled="{Binding CanApply, ElementName=Root}" />
       <Button Content="Cancel" Classes="tau" AutomationProperties.AutomationId="CancelSettings"
               Command="{Binding CancelCommand, ElementName=Root}" />

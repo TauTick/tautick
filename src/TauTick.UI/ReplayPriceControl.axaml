@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="using:TauTick.UI"
              x:Class="TauTick.UI.ReplayPriceControl" Classes="tau">
   <StackPanel Spacing="8" Width="368">
-    <TextBlock Text="Resting liquidity" FontWeight="SemiBold" />
+    <TextBlock Text="Resting liquidity" Classes="tauLabel" />
     <StackPanel x:Name="PriceActions" Orientation="Horizontal" Spacing="4">
       <TextBox x:Name="Entry" PlaceholderText="Exact price" Width="104" AutomationProperties.Name="Exact price"
                AutomationProperties.AutomationId="ReplayPriceEntry" />
@@ -12,7 +12,7 @@
     </StackPanel>
     <TextBlock x:Name="Readout" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="ReplayPriceReadout"
                Focusable="{Binding !IsEnabled, ElementName=Entry}" />
-    <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" AutomationProperties.AutomationId="ReplayPriceError" />
+    <TextBlock x:Name="Error" Classes="tauError" IsVisible="False" TextWrapping="Wrap" AutomationProperties.AutomationId="ReplayPriceError" />
     <ComboBox x:Name="History" IsVisible="False" HorizontalAlignment="Stretch" MaxDropDownHeight="210"
               AutomationProperties.Name="Price history, select an event to inspect" AutomationProperties.AutomationId="ReplayPriceHistory">
       <ComboBox.ItemTemplate>

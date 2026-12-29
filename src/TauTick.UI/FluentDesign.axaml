@@ -7,6 +7,10 @@
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="RecordingTeal">#007969</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingAmber">#914700</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingRange">#FFF4E4</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingEndpoint">#FFE4BB</SolidColorBrush>
           <SolidColorBrush x:Key="TauCanvas">#F5F6F8</SolidColorBrush>
           <SolidColorBrush x:Key="TauSurface">#FFFFFF</SolidColorBrush>
           <SolidColorBrush x:Key="TauInk">#191E26</SolidColorBrush>
@@ -29,6 +33,10 @@
           <StaticResource x:Key="DockSplitterDragBrush" ResourceKey="TauAccent" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="RecordingTeal">#47D6BF</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingAmber">#FFB15D</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingRange">#31251B</SolidColorBrush>
+          <SolidColorBrush x:Key="RecordingEndpoint">#47301D</SolidColorBrush>
           <SolidColorBrush x:Key="TauCanvas">#17191D</SolidColorBrush>
           <SolidColorBrush x:Key="TauSurface">#202328</SolidColorBrush>
           <SolidColorBrush x:Key="TauInk">#F2F4F7</SolidColorBrush>
@@ -70,6 +78,16 @@
     <Setter Property="Foreground" Value="{DynamicResource TauInk}" />
     <Setter Property="Background" Value="{DynamicResource TauCanvas}" />
   </Style>
+  <Style Selector="Menu, MenuItem, ToolTip, FlyoutPresenter, MenuFlyoutPresenter">
+    <Setter Property="FontFamily" Value="{DynamicResource TauFont}" />
+    <Setter Property="FontSize" Value="{DynamicResource TauBodySize}" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="Foreground" Value="{DynamicResource TauInk}" />
+    <Setter Property="Background" Value="{DynamicResource TauSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TauBorder}" />
+    <Setter Property="Padding" Value="8,4" />
+  </Style>
   <Style Selector="TextBlock.tauTitle">
     <Setter Property="FontSize" Value="{DynamicResource TauTitleSize}" />
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -104,6 +122,10 @@
     <Style Selector="^:pointerover"><Setter Property="Background" Value="{DynamicResource TauHover}" /></Style>
     <Style Selector="^:pressed"><Setter Property="Background" Value="{DynamicResource TauPressed}" /></Style>
   </Style>
+  <Style Selector="ui|ContentTabHeader Button.selected">
+    <Setter Property="Background" Value="{DynamicResource TauPressed}" />
+    <Setter Property="Foreground" Value="{DynamicResource TauAccent}" />
+  </Style>
   <Style Selector="Button.tau.navigation">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -116,85 +138,43 @@
   <Style Selector="ui|ContentTabBar Button#AddContentTab, ui|ContentTabBar Button#ScrollTabsLeft, ui|ContentTabBar Button#ScrollTabsRight">
     <Setter Property="Padding" Value="0" />
   </Style>
+  <!-- Dock's overflow arrows contain a Viewbox. Constrain them to the tab row
+       so an arrow cannot measure against the full pane height under Fluent 2. -->
+  <Style Selector="#PART_TabStrip /template/ ScrollViewer#PART_ScrollViewer /template/ Grid > RepeatButton">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="4" />
+  </Style>
   <Style Selector="Button#CloseWindow:pointerover">
     <Setter Property="Background" Value="#C42B1C" />
     <Setter Property="Foreground" Value="White" />
   </Style>
 
-  <!-- Change only the graphic. The native button still owns chrome roles, input and naming. -->
-  <Style Selector="Button#MinimizeWindow">
+  <Style Selector="Button.tauPlay, Button.tauPause, Button.tauStep">
     <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionMinimize}" /></DataTemplate>
+      <DataTemplate>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ui:VectorIcon />
+          <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+        </StackPanel>
+      </DataTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button#MaximizeWindow">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionMaximize}" /></DataTemplate>
-    </Setter>
+  <Style Selector="Button.tauPlay ui|VectorIcon">
+    <Setter Property="Data" Value="{DynamicResource LucidePlay}" />
   </Style>
-  <Style Selector="Button#MaximizeWindow.restoring">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionRestore}" /></DataTemplate>
-    </Setter>
+  <Style Selector="Button.tauPause ui|VectorIcon">
+    <Setter Property="Data" Value="{DynamicResource LucidePause}" />
   </Style>
-  <Style Selector="Button#CloseWindow">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionClose}" /></DataTemplate>
-    </Setter>
+  <Style Selector="Button.tauStep ui|VectorIcon">
+    <Setter Property="Data" Value="{DynamicResource LucideSkipForward}" />
   </Style>
-  <Style Selector="Button#AddContentTab">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucidePlus}" /></DataTemplate>
-    </Setter>
+  <Style Selector="Button#MaximizeWindow ui|VectorIcon">
+    <Setter Property="Data" Value="{DynamicResource CaptionMaximize}" />
   </Style>
-  <Style Selector="Button#ScrollTabsLeft">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideChevronLeft}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button#ScrollTabsRight">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideChevronRight}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Play">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucidePlay}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Pause">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucidePause}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Step">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideSkipForward}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Stop">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideSquare}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Overview">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideUndo2}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Pane">
-    <Setter Property="ContentTemplate">
-      <DataTemplate><ui:VectorIcon Data="{DynamicResource LucideEllipsis}" /></DataTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Price PathIcon">
-    <Setter Property="Template">
-      <ControlTemplate><ui:VectorIcon Width="14" Height="14" Data="{DynamicResource LucidePin}" /></ControlTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="Button.chartAction#Position PathIcon">
-    <Setter Property="Template">
-      <ControlTemplate><ui:VectorIcon Width="14" Height="14" Data="{DynamicResource LucideClock}" /></ControlTemplate>
-    </Setter>
+  <Style Selector="Button#MaximizeWindow.restoring ui|VectorIcon">
+    <Setter Property="Data" Value="{DynamicResource CaptionRestore}" />
   </Style>
 </Styles>

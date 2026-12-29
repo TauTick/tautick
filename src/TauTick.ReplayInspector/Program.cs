@@ -1,6 +1,6 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
+using Avalonia.Themes.Fluent2;
 
 namespace TauTick.ReplayInspector;
 
@@ -15,9 +15,11 @@ public sealed class InspectorApp : Application
 {
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        RequestedThemeVariant = TauTick.UI.FluentDesign.Palette(Environment.GetEnvironmentVariable("TAUTICK_THEME"));
+        Styles.Add(new Fluent2Theme());
         Styles.Add(new Dock.Avalonia.Themes.Fluent.DockFluentTheme());
-        Styles.Add(new UI.Theme());
+        Styles.Add(new TauTick.UI.Theme());
+        Styles.Add(new TauTick.UI.FluentDesign());
     }
 
     public override void OnFrameworkInitializationCompleted()

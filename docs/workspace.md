@@ -11,6 +11,13 @@ save named arrangements or load a different workspace. The header shows content
 tabs for this window. A single full-width chart supplies its tab's automatic
 title, including the instrument and timeframe when available.
 
+Main and detached windows use the same Fluent 2 header. The palette follows
+the system unless you set `TAUTICK_THEME` to `light` or `dark` before launch.
+This leaves the 32 DIP chart row, market colors and saved study settings intact.
+In a narrow chart group, use the arrows at the ends of the group to reveal
+more charts. With a chart tab focused, Left and Right switch charts.
+[Desktop and Inspector checks](workspace-validation.md#fluent-2-desktop-and-replay-inspector)
+
 ## Controls and acceptance walkthrough
 
 Build/run with the [developer guide](development.md#build-test-and-launch):
@@ -188,7 +195,7 @@ preparation leaves it where you moved it.
 
 Use **…** for instrument selection, splitting, closing and any controls that no longer
 fit, including Fit, Indicators, Step event, Stop and Overview. The status
-button (sometimes **!**) opens full preparation, coverage, footprint and error
+button (a circled exclamation mark in narrow panes) opens full preparation, coverage, footprint and error
 messages, with file and saved replay recovery actions when available. For
 minute CSV, incomplete coverage includes partial candles and gaps between
 complete candles. If a saved recording cannot reopen, status keeps its

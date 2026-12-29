@@ -74,7 +74,7 @@ internal sealed partial class ChartView : UserControl
         _toolbar.StopRequested += document.Stop;
         _toolbar.OverviewRequested += document.Overview;
         _toolbar.IndicatorsRequested += (_, _) => document.OpenIndicators();
-        var indicatorMenu = new MenuItem { Header = "Indicators… (Ctrl+I)" };
+        var indicatorMenu = new MenuItem { Header = "Indicators… (Ctrl+I)", Icon = new VectorIcon("LucideSlidersHorizontal") };
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         AutomationProperties.SetAutomationId(_loadFootprints, "LoadFootprints");
         _loadFootprints.Click += (_, _) => document.RequestFootprints();
@@ -147,8 +147,8 @@ internal sealed partial class ChartView : UserControl
 
         var dialog = new Window { Title = "Sync the same recording?", Width = 420, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
-        var sync = new Button { Content = "Sync same recording" };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var sync = new Button { Classes = { "tau", "primary" }, Content = "Sync same recording" };
+        var cancel = new Button { Classes = { "tau" }, Content = "Cancel", IsCancel = true };
         AutomationProperties.SetAutomationId(sync, "ConfirmRecordingSync");
         sync.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);

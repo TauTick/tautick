@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using TauTick.Desktop.Workspace;
 using TauTick.MarketData;
 using TauTick.Studies;
+using TauTick.UI;
 
 namespace TauTick.Desktop.Studies;
 
@@ -31,6 +33,7 @@ internal sealed class IndicatorManager : Window
         Title = $"Indicators · {document.Id.ToString()[..6]}";
         Width = 1000; Height = 600; MinWidth = 700; MinHeight = 400;
         var search = new TextBox { Name = "IndicatorSearch", PlaceholderText = "Search indicators" };
+        AutomationProperties.SetName(search, "Search indicators");
         void Search() => _available.ItemsSource = _studies.Catalog.Where(r => r.Definition.Name.Contains(search.Text ?? "", StringComparison.OrdinalIgnoreCase))
             .Select(r => new CatalogItem(r.Definition.TypeId, r.Definition.Name)).ToArray();
         search.TextChanged += (_, _) => Search();
@@ -39,16 +42,16 @@ internal sealed class IndicatorManager : Window
         {
             if (_available.SelectedItem is CatalogItem item) { _selected = _studies.Add(item.Id); Refresh(); Edit(); }
         });
-        var catalog = new StackPanel { Spacing = 8, Children = { Label("Available indicators"), search, _available, add } };
+        var catalog = new StackPanel { Spacing = 8, Children = { Heading("Available indicators"), search, _available, add } };
         var actions = new WrapPanel { Children =
         {
             Button("Show / hide", "ToggleIndicator", () => { if (_selected is { } i) _studies.SetVisible(i, !i.Saved.Descriptor.Visible); }),
-            Button("↑", "MoveIndicatorUp", () => { if (_selected is { } i) _studies.Move(i, -1); }),
-            Button("↓", "MoveIndicatorDown", () => { if (_selected is { } i) _studies.Move(i, 1); }),
+            MoveButton("Up", () => { if (_selected is { } i) _studies.Move(i, -1); }),
+            MoveButton("Down", () => { if (_selected is { } i) _studies.Move(i, 1); }),
             Button("Remove", "RemoveIndicator", () => { if (_selected is { } i) { _selected = null; _studies.Remove(i); Edit(); } })
         } };
-        var instances = new StackPanel { Spacing = 8, Children = { Label("On this chart"), _added, actions } };
-        var editor = new StackPanel { Spacing = 8, Children = { Label("Selected indicator"), _settings, _message } };
+        var instances = new StackPanel { Spacing = 8, Children = { Heading("On this chart"), _added, actions } };
+        var editor = new StackPanel { Spacing = 8, Children = { Heading("Selected indicator"), _settings, _message } };
         var grid = new Grid { ColumnDefinitions = new("1*,1*,1.4*"), Margin = new(12) };
         foreach (var (control, column) in new[] { (catalog, 0), (instances, 1), (editor, 2) })
         { var scroll = new ScrollViewer { Content = control, Margin = new(6) }; Grid.SetColumn(scroll, column); grid.Children.Add(scroll); }
@@ -134,7 +137,7 @@ internal sealed class IndicatorManager : Window
         _settings.Children.Add(Label("Anchor (inclusive, bar-aligned UTC)")); _settings.Children.Add(anchor);
         var rebind = new CheckBox { Name = "RebindVwapAnchor", Content = "Bind selected anchor to this dataset on Apply" };
         _settings.Children.Add(rebind);
-        _settings.Children.Add(Label("Appearance"));
+        _settings.Children.Add(Heading("Appearance"));
         var color = new TextBox { Name = "VwapColor", Text = saved.Appearance.Color, PlaceholderText = "#RRGGBB" };
         var width = new NumericUpDown { Name = "VwapWidth", Minimum = 0.5m, Maximum = 10, Increment = 0.5m, Value = (decimal)saved.Appearance.Width };
         _settings.Children.Add(Label("Color")); _settings.Children.Add(color);
@@ -154,9 +157,29 @@ internal sealed class IndicatorManager : Window
         }));
         _settings.Children.Add(Label("Apply saves these fields. Changing selection or closing discards unapplied fields. Add, visibility, order and remove take effect immediately.\n\nUses available OHLCV bars through the chart cursor, including the anchor. Missing intervals remain missing. This is not exact trade or session VWAP."));
     }
+    private static TextBlock Heading(string text) => new() { Text = text, Classes = { "tauLabel" } };
     private static TextBlock Label(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
     private static Button Button(string text, string name, Action action)
-    { var button = new Button { Content = text, Name = name, Margin = new(2) }; button.Click += (_, _) => action(); return button; }
+    {
+        var button = new Button { Content = text, Name = name, Margin = new(2), Classes = { "tau" } };
+        if (name is "ApplyIndicator" or "AddIndicator") button.Classes.Add("primary");
+        AutomationProperties.SetAutomationId(button, name);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static Button MoveButton(string direction, Action action)
+    {
+        string label = "Move indicator " + direction.ToLowerInvariant();
+        var button = Button(label, "MoveIndicator" + direction, action);
+        button.Content = new VectorIcon("TauMove" + direction);
+        button.Width = 32;
+        button.Padding = default;
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+        return button;
+    }
+
     private sealed record CatalogItem(string Id, string Name) { public override string ToString() => Name; }
     private sealed record AnchorItem(long? Ticks, string Label) { public override string ToString() => Label; }
 }

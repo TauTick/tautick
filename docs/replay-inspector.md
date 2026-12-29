@@ -6,6 +6,13 @@ From the repository root on Windows or Linux, launch the native inspector with:
 dotnet run --project src/TauTick.ReplayInspector
 ```
 
+Drag the title to move the window. The caption buttons share Desktop's
+minimize, maximize/restore and close behavior. At the 680 DIP minimum width,
+source and replay actions wrap onto additional lines. The interface follows
+the system palette. Set `TAUTICK_THEME` to `light` or `dark` before launch
+to override it without changing candle colors or the control size.
+[Native window and replay checks](workspace-validation.md#fluent-2-desktop-and-replay-inspector)
+
 The window opens paused on the first completed event of the invented SYN recording. **Step event** advances to the next completed event for this contract. **Play** advances one event about every 400 ms for inspection. **Pause** lets a step already in progress finish. The status reads **Finishing event** until that cursor is published and stepping becomes available. Enter a decimal price and press Enter or **Apply price** to inspect resting bid and offer quantities at the displayed cursor.
 
 Drag across the readout area to select an individual value or an excerpt spanning multiple lines, then press **Ctrl+C** to copy it. Click the readout and press **Ctrl+A**, then **Ctrl+C**, to copy all displayed readout lines together, including the instrument header, status, historical candle summary and notices. Pause replay to hold values steady while selecting them. The clipboard preserves the displayed text, line breaks and precision.

@@ -3,31 +3,49 @@
              x:Class="TauTick.UI.WindowHeader" x:Name="Root" Classes="tau">
   <Border Background="{DynamicResource TauSurface}" BorderBrush="{DynamicResource TauBorder}" BorderThickness="0,0,0,1">
     <Grid ColumnDefinitions="Auto,*,32,Auto" Height="38">
-      <Menu VerticalAlignment="Center" chrome:WindowDecorationProperties.ElementRole="User">
+      <Menu IsVisible="{Binding !TitleOnly, ElementName=Root}" VerticalAlignment="Center" chrome:WindowDecorationProperties.ElementRole="User">
         <MenuItem Header="_Menu" AutomationProperties.AutomationId="ApplicationMenu" AutomationProperties.Name="Menu">
           <MenuItem x:Name="SaveWorkspace" Header="_Save workspace…" AutomationProperties.AutomationId="SaveWorkspace" />
-          <MenuItem x:Name="LoadWorkspace" Header="_Load workspace…" AutomationProperties.AutomationId="LoadWorkspace" />
+          <MenuItem x:Name="LoadWorkspace" Header="_Load workspace…" AutomationProperties.AutomationId="LoadWorkspace">
+            <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideFolderOpen}" /></MenuItem.Icon>
+          </MenuItem>
           <Separator />
-          <MenuItem x:Name="Library" Header="_Data Library…" AutomationProperties.AutomationId="DataLibrary" />
-          <MenuItem x:Name="Research" Header="_Research &amp; replay…" AutomationProperties.AutomationId="ResearchWorkspace" />
-          <MenuItem x:Name="AddChart" Header="_Add chart" AutomationProperties.AutomationId="AddChart" />
+          <MenuItem x:Name="Library" Header="_Data Library…" AutomationProperties.AutomationId="DataLibrary">
+            <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideFolderClosed}" /></MenuItem.Icon>
+          </MenuItem>
+          <MenuItem x:Name="Research" Header="_Research &amp; replay…" AutomationProperties.AutomationId="ResearchWorkspace">
+            <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideChartCandlestick}" /></MenuItem.Icon>
+          </MenuItem>
+          <MenuItem x:Name="AddChart" Header="_Add chart" AutomationProperties.AutomationId="AddChart">
+            <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucidePlus}" /></MenuItem.Icon>
+          </MenuItem>
           <Separator />
           <MenuItem x:Name="ExitApplication" Header="E_xit application" AutomationProperties.AutomationId="ExitApplication" />
         </MenuItem>
       </Menu>
-      <ContentControl Grid.Column="1" Content="{Binding Tabs, ElementName=Root}" />
+      <ContentControl Grid.Column="1" IsVisible="{Binding !TitleOnly, ElementName=Root}" Content="{Binding Tabs, ElementName=Root}" />
+      <ui:WindowDragRegion Grid.Column="1" Background="Transparent" IsVisible="{Binding TitleOnly, ElementName=Root}">
+        <TextBlock Classes="tauLabel" Text="{Binding $parent[Window].Title}" Margin="16,0"
+                   VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+      </ui:WindowDragRegion>
       <ui:WindowDragRegion x:Name="WindowDragArea" Grid.Column="2" Background="Transparent"
               AutomationProperties.AutomationId="WindowDragArea" />
       <StackPanel Grid.Column="3" Orientation="Horizontal">
-        <Button x:Name="MinimizeWindow" Content="─" Classes="tau tauCaption" ToolTip.Tip="Minimize"
+        <Button x:Name="MinimizeWindow" Classes="tau tauCaption" ToolTip.Tip="Minimize"
                 AutomationProperties.AutomationId="MinimizeWindow" AutomationProperties.Name="Minimize"
-                chrome:WindowDecorationProperties.ElementRole="MinimizeButton" />
-        <Button x:Name="MaximizeWindow" Content="□" Classes="tau tauCaption" ToolTip.Tip="Maximize"
+                chrome:WindowDecorationProperties.ElementRole="MinimizeButton">
+          <ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionMinimize}" />
+        </Button>
+        <Button x:Name="MaximizeWindow" Classes="tau tauCaption" ToolTip.Tip="Maximize"
                 AutomationProperties.AutomationId="MaximizeWindow" AutomationProperties.Name="Maximize"
-                chrome:WindowDecorationProperties.ElementRole="MaximizeButton" />
-        <Button x:Name="CloseWindow" Content="×" Classes="tau tauCaption" ToolTip.Tip="Close window"
+                chrome:WindowDecorationProperties.ElementRole="MaximizeButton">
+          <ui:VectorIcon Classes="caption" />
+        </Button>
+        <Button x:Name="CloseWindow" Classes="tau tauCaption" ToolTip.Tip="Close window"
                 AutomationProperties.AutomationId="CloseWindow" AutomationProperties.Name="Close window"
-                chrome:WindowDecorationProperties.ElementRole="CloseButton" />
+                chrome:WindowDecorationProperties.ElementRole="CloseButton">
+          <ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionClose}" />
+        </Button>
       </StackPanel>
     </Grid>
   </Border>

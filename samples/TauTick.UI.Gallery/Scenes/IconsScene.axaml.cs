@@ -22,6 +22,12 @@ public partial class IconsScene : UserControl
             ("Monitor", "Wide"), ("Smartphone", "Compact")
         })
             Actions.Children.Add(Sample(new VectorIcon("Lucide" + name), label));
+        foreach (var (name, label) in new (string, string)[]
+        {
+            ("Range", "Range"), ("Notice", "Status"), ("MoveUp", "Move up"),
+            ("MoveDown", "Move down"), ("Search", "Search"), ("Expand", "Expand")
+        })
+            Actions.Children.Add(Sample(new VectorIcon("Tau" + name), label));
         foreach (var label in new[] { "Minimize", "Maximize", "Restore", "Close" })
             Captions.Children.Add(Sample(new VectorIcon("Caption" + label) { Classes = { "caption" } }, label));
     }

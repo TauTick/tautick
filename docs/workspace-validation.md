@@ -1,3 +1,61 @@
+# Fluent 2 Desktop and Replay Inspector
+
+2026-12-29, TAU-61 working tree on `90e942fbb6942dba1d864852cb81611c73969fd2`.
+The final source, tests and lock files had SHA-256
+`f2cbb07a4c08f0635afb54f17845a91f818e85f15fd750391d544934fc5aff28`
+from `git diff --binary -- . ':(exclude)*.md'` with no staged or untracked changes.
+Ubuntu 24.04.5, SDK 10.0.116, Avalonia 12.2.2 and Dock 12.2.0.
+Debug native checks used private 2700 × 1900 Xvfb displays, Openbox, D-Bus
+and temporary profiles. Inspection combined PID-scoped AT-SPI, XTEST input
+and native captures outside Git. Scale 1 used Light and scale 2 used Dark.
+The [gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#fluent-2-rollout)
+also exercised independent palette and density changes.
+
+- **Workspace windows passed at both scales.** Checked normal and maximized
+  main and detached windows, 1200 and 560 DIP workspace widths, caption
+  alignment, title drag and restore. Renamed a tab, clicked its neighbor,
+  dragged a tab out and transferred a split chart tab across windows.
+  Saving and reloading the named workspace restored the order, chart and
+  divider. Exit and restart restored two windows. At scale 1, adding tabs
+  exposed both scroll arrows and keyboard focus revealed a hidden tab.
+- **Chart and dialogs passed at both scales.** Registered the tests' synthetic
+  [ESZ2023 recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+  in Data Library, inspected cache management and opened November 14, 2023
+  from the calendar. Exercised wheel zoom, drag, Fit and status dismissal.
+  Added a chart widget and dragged the divider to a 211 DIP chart. The
+  toolbar stayed 32 DIP high. Its menu exposed Fit and Indicators. Added
+  VWAP and checked return focus after closing the editor.
+- **Regression checks passed.** The initial rollout left an 8 DIP gap above
+  the chart and moved adjacent tabs during a rename click. Correcting recovery
+  spacing and holding the editor width through release resolved both. Native
+  selection of an overflowing Dock tab then exposed an oversized arrow that
+  consumed the chart area. After constraining the arrows, repeated selection
+  by click and Left/Right kept the tab row at 24 DIP and chart at 515 DIP at
+  both scales. Rechecked workspace loading and the narrow chart menu.
+- **Research passed at scale 2.** Loaded 1,440 one-minute intervals from
+  the same recording, opened paused replay and stepped to record 3. At the
+  narrow width, transport wrapped and the focused action remained visible.
+- **Inspector passed at both scales.** Stepped the built-in SYN sample from
+  record 4 to 5. At 680 × 660 DIP, browsed the synthetic day, entered
+  12:00:00 UTC, zoomed, dragged, fitted trades and replayed the interval.
+  Checked keyboard focus, disabled Pause, wrapped actions, maximize, restore,
+  drag and close. Also opened and canceled the generation dialog at scale 2.
+- **Rendering and packaging passed.** Inspected headless Skia frames at
+  560 and 1200 DIP for Desktop with 270 invented ESZ5 CSV minutes and at
+  680 and 1200 DIP for Inspector with SYN. Corresponding plot regions matched
+  pixel for pixel in Light and Dark. Locked restore, Debug build and focused
+  UI, Desktop, Inspector and Charting tests passed. Release output included
+  the Lucide notice, both hosts included Fluent 2, and neither host nor the
+  UI library shipped gallery, synthetic data, reload, runtime XAML loader or
+  diagnostic assemblies.
+
+Windows interaction pending: yes — no isolated interactive Windows session
+was available. Before merge, repeat the native scenarios above and the gallery
+checks at 125% and 150% on Windows. Inspect compact and wide captures in
+normal and maximized states, including caption alignment, hit targets, focus,
+tab transfer and restoration. Record the revision, display settings and evidence.
+Xvfb scaling does not establish physical display transitions or Wayland behavior.
+
 # Historical candle navigation
 
 TAU-56, 2026-12-27. Compared unchanged `7070627` with the working changes in Release. The [synthetic DBN writer](../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs) supplied November 2023 ESZ2023, ID 7, with four trades per minute at 15-second intervals. The first day had 1,440 M1 candles. The month had 37,440 across 26 files with 9–12 November absent. The native hosts, inputs, profiles and captures stayed outside Git.
