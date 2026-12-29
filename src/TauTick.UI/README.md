@@ -24,10 +24,10 @@ only if focus remains inside the panel.
 
 `WindowHeader` supplies the first row shared by Desktop and the native gallery:
 Menu, `ContentTabBar`, a reserved drag area and caption buttons. `ConfigureWindow`
-uses Avalonia 12.1.5 `WindowDecorations.BorderOnly`, extended client area and
+uses Avalonia 12.2.2 `WindowDecorations.BorderOnly`, extended client area and
 `WindowDecorationProperties.ElementRole`. `WindowDragRegion` uses native title-bar
 hit testing on Windows. On Linux it distinguishes a double-click from a drag before
-calling native `BeginMoveDrag`: Avalonia 12.1.5 X11 consumes TitleBar presses before
+calling native `BeginMoveDrag`: Avalonia 12.2.2 X11 consumes TitleBar presses before
 managed click recognition. Interactive children use their own roles. Caption buttons retain native
 hit testing, accessible names, tooltips and keyboard invocation. Application menu
 items raise `LibraryRequested`, `ResearchRequested`, `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
@@ -64,12 +64,12 @@ Each empty pane presents its own `WidgetChooser`. Its **Choose a widget** button
 The host decides where to place each chart and supplies the displayed tab title.
 
 Decoration API references: [Avalonia 12 migration](https://docs.avaloniaui.net/docs/avalonia12-breaking-changes),
-[12.1.5 attached-role source](https://github.com/AvaloniaUI/Avalonia/blob/12.1.5/src/Avalonia.Controls/Chrome/WindowDecorationProperties.cs),
-and [12.1.5 Window source](https://github.com/AvaloniaUI/Avalonia/blob/12.1.5/src/Avalonia.Controls/Window.cs).
+[12.2.2 attached-role source](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Controls/Chrome/WindowDecorationProperties.cs),
+and [12.2.2 Window source](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Controls/Window.cs).
 The removed `ExtendClientAreaChromeHints` and obsolete `SystemDecorations` are not used.
 On Windows, the pinned `BorderOnly` implementation drops `WS_SYSMENU`.
 `ConfigureWindow` retains that flag through the public
-[12.1.5 window-style callback](https://github.com/AvaloniaUI/Avalonia/blob/12.1.5/src/Avalonia.Controls/Platform/Win32Properties.cs)
+[12.2.2 window-style callback](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Controls/Platform/Win32Properties.cs)
 so Alt+Space keeps its native menu without adding another title bar. Avalonia ignores
 the callback on other platforms.
 
@@ -87,7 +87,7 @@ The inventory supports multiple recording selections. **Manage cache…** (`Mana
 
 ## Resources, fonts and component authoring
 
-Load framework `FluentTheme`, `DockFluentTheme`, then `new TauTick.UI.Theme()`. Both gallery and desktop use that order and `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.
+Desktop and Replay Inspector load `FluentTheme`, `DockFluentTheme`, then `TauTick.UI.Theme`. The [gallery](../../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) loads `Fluent2Theme`, `DockFluentTheme`, `TauTick.UI.Theme` and `TauTick.UI.FluentDesign` in that order. All three use `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.
 
 `Theme.axaml` centralizes initial colors (`TauAccent`, `TauInk`, `TauSurface`, `TauBorder`, hover/pressed/error brushes), body/heading sizes, gap, panel/control padding, minimum button height, border width and corner radius. `TauButton` owns the button template and real hover, pressed, disabled and keyboard-focus feedback. `Button.tau` selects it; `UserControl.tau` applies shared typography. Toggle selection and error examples use shared values while native input, editing, focus navigation, selectors, popups and accessibility retain Avalonia's foundations. Unclassified existing product controls retain their framework themes.
 
@@ -95,9 +95,29 @@ Use AXAML for iterated structure. Prefer dynamic resources for authored design v
 
 The explicit `Theme : Styles` class gives the resource source a stable reload identity. Gallery `GalleryApp.axaml` is also essential: HotAvalonia needs an AXAML Application root to reapply global resources. A C#-only app root can leave resources stale even when the tool reports recompilation. Production loads the same resources normally and does not require live reload.
 
+## Fluent 2 preview conventions
+
+[FluentDesign.axaml](FluentDesign.axaml) is an opt-in style layer. Its light and dark dictionaries supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Keep the chart's dark drawing surface and 32 DIP action strip stable as the surrounding palette changes.
+
+| Use | Resource or class | Default |
+| --- | --- | --- |
+| Page title, heading, label | `tauTitle`, `tauHeading`, `tauLabel` | Inter semibold 24, 18, 14 DIP |
+| Body, secondary text | `UserControl.tau`, `tauCaption` | 13, 12 DIP |
+| Fixed spacing | `TauSpaceXS` through `TauSpaceXL` | 4, 8, 12, 16, 24 DIP |
+| Group of related controls | `Border.tauPanel`, `TauGap` | 16 DIP padding and 12 DIP gaps |
+| Actions | `Button.tau` plus `primary`, `quiet` or `quiet navigation` | 32 DIP minimum height |
+
+For compact density, merge [CompactDensity.axaml](CompactDensity.axaml) into the window resources and set [Fluent2Theme.DensityStyle](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Themes.Fluent2/Fluent2Theme.axaml.cs) to `Compact`. Remove that dictionary and return the theme to `Normal` to reverse it. Compact panels use 12 DIP padding, 8 DIP gaps and 28 DIP action buttons. Width determines overflow independently.
+
+In a reloadable host, declare the compact dictionary as a keyed `ResourceInclude` in [window AXAML](../../samples/TauTick.UI.Gallery/GalleryWindow.axaml). Resolve the current resource when applying density and replace any previously merged instance. HotAvalonia rebuilds the window resources while the same window object survives. A constructor-cached include retains its original values across edits. [Check compact resource reload](../../samples/TauTick.UI.Gallery/README.md#warm-editing-and-recovery)
+
+[VectorIcon](VectorIcon.cs) presents stroked paths from [VectorIcons.axaml](VectorIcons.axaml) on a 24-unit grid in a 16 DIP box. Leave the icon out of hit testing. Keep a stable automation ID, accessible name and tooltip on the owning button. The caption marks use a thinner stroke, the same center and a 38 DIP button target. The `restoring` class switches the maximize button's graphic with its name. Preserve the native decoration roles. The toolbar uses content templates for standalone actions so a new glyph can fill its box even where the original path was smaller.
+
+The action paths are adapted from [lucide-static 1.96.0](https://www.npmjs.com/package/lucide-static/v/1.96.0) SVGs. Keep the [Lucide and Feather notices](Lucide-LICENSE.txt) with redistributed copies. The shared project copies them to build output. [Upstream licenses](https://lucide.dev/license) cover Lucide under ISC and Feather-derived icons under MIT. The four caption paths are authored here.
+
 ## Design decisions and checks
 
-The initial pale surface, blue accent, Inter typography and small corner treatment are provisional. User feedback becomes durable by editing these shared values/templates, checking the affected gallery scenes at compact/wide sizes, exercising real input, and recording accepted decisions here when they change. There is no runtime source write-back or separate copied gallery design.
+The Fluent 2 palette, sizing and icon choices remain under review in the gallery. User feedback becomes durable by editing these shared values/templates, checking the affected gallery scenes at compact/wide sizes, exercising real input, and recording accepted decisions here when they change. There is no runtime source write-back or separate copied gallery design.
 
 From the repository root, after the [initial gallery setup](../../samples/TauTick.UI.Gallery/README.md#setup-and-launch):
 

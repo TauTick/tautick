@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.Scenes.IconsScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Icons" />
+    <TextBlock Classes="tauCaption" Text="Lucide actions · 16 DIP · rounded strokes" />
+    <Border Classes="tauPanel">
+      <WrapPanel x:Name="Actions" ItemSpacing="8" LineSpacing="12" />
+    </Border>
+    <TextBlock Classes="tauLabel" Margin="0,8,0,0" Text="Window captions" />
+    <TextBlock Classes="tauCaption" Text="Use the window header to compare Maximize and Restore on the same centerline." TextWrapping="Wrap" />
+    <Border Classes="tauPanel">
+      <WrapPanel x:Name="Captions" ItemSpacing="8" LineSpacing="12" />
+    </Border>
+  </StackPanel>
+</UserControl>

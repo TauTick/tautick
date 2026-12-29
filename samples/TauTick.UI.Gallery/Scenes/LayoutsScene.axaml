@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dock="using:Dock.Avalonia.Controls" x:Class="TauTick.UI.Gallery.Scenes.LayoutsScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Layouts" />
+    <TextBlock Classes="tauCaption" Text="Drag the divider to resize the docked panes. Switch the active tab to compare synthetic charts." TextWrapping="Wrap" />
+    <Border Classes="tauPanel" Padding="1">
+      <dock:DockControl x:Name="Surface" Height="380" AutomationProperties.AutomationId="DockPreview"
+                        InitializeFactory="False" InitializeLayout="False" />
+    </Border>
+  </StackPanel>
+</UserControl>

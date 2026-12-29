@@ -1,26 +1,61 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:gallery="using:TauTick.UI.Gallery" x:DataType="gallery:GalleryState"
-             x:Class="TauTick.UI.Gallery.Scenes.ControlsScene" Classes="tau">
-  <StackPanel Margin="16" Spacing="{DynamicResource TauGap}">
-    <TextBlock Text="Control states" Classes="tauHeading" />
-    <TextBlock Text="Use pointer hover/press and Tab/Space to inspect real interaction states." TextWrapping="Wrap" />
-    <WrapPanel>
-      <Button Classes="tau" Margin="0,0,8,8" Content="Action" AutomationProperties.AutomationId="StateAction" Command="{Binding Open}" ToolTip.Tip="Native tooltip for the shared button" />
-      <Button Classes="tau" Margin="0,0,8,8" Content="+" AutomationProperties.Name="Add sample" AutomationProperties.AutomationId="IconAction" ToolTip.Tip="Add sample" />
-      <Button Classes="tau" Margin="0,0,8,8" Content="Disabled" IsEnabled="False" />
-      <ToggleButton Classes="tau" Margin="0,0,8,8" Content="Selected toggle" IsChecked="True" AutomationProperties.AutomationId="StateToggle" />
-    </WrapPanel>
-    <CheckBox Content="Show reference labels" IsChecked="True" AutomationProperties.AutomationId="StateCheckbox" />
-    <TextBlock Text="Editable and validation examples" />
-    <TextBox Text="Editable sample" AutomationProperties.AutomationId="StateText" AutomationProperties.Name="Sample text" />
-    <TextBox Classes="tauInvalid" Text="Invalid demonstration" AutomationProperties.AutomationId="StateInvalid" />
-    <TextBlock Text="Demonstration error: a name is required. Try actual validation in Settings." Classes="tauError" TextWrapping="Wrap" />
-    <NumericUpDown Value="2" Minimum="1" Maximum="8" AutomationProperties.AutomationId="StateNumber" />
-    <ComboBox SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="StateSelector">
-      <ComboBoxItem Content="Default selection" /><ComboBoxItem Content="A longer choice for compact layout inspection" />
-    </ComboBox>
-    <Button Content="Open native menu" Classes="tau" AutomationProperties.AutomationId="StateMenu">
-      <Button.Flyout><MenuFlyout><MenuItem Header="Sample menu action" Command="{Binding Open}" /><MenuItem Header="Disabled menu action" IsEnabled="False" /></MenuFlyout></Button.Flyout>
-    </Button>
-    <TextBlock Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult" />
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:gallery="using:TauTick.UI.Gallery" x:DataType="gallery:GalleryState"
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.Scenes.ControlsScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Controls" />
+    <TextBlock Classes="tauCaption" Text="Use Tab to move focus, Space to activate, or hold the pointer down to see the pressed state." TextWrapping="Wrap" />
+    <Border Classes="tauPanel">
+      <StackPanel Spacing="{DynamicResource TauGap}">
+        <TextBlock Classes="tauLabel" Text="Actions" />
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
+          <Button Classes="tau primary" Content="Action" AutomationProperties.AutomationId="StateAction" Command="{Binding Open}" ToolTip.Tip="Run the sample action" />
+          <Button Classes="tau" Content="Open native menu" AutomationProperties.AutomationId="StateMenu">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Sample menu action" Command="{Binding Open}" />
+                <MenuItem Header="Disabled menu action" IsEnabled="False" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="tau" Width="32" Padding="0" AutomationProperties.Name="Add sample" AutomationProperties.AutomationId="IconAction"
+                  ToolTip.Tip="Add sample" Command="{Binding Add}">
+            <ui:VectorIcon Data="{DynamicResource LucidePlus}" />
+          </Button>
+          <Button Classes="tau" Content="Disabled" IsEnabled="False" AutomationProperties.AutomationId="StateDisabled" />
+        </WrapPanel>
+        <TextBlock Classes="tauCaption" Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult"
+                   AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+    </Border>
+    <Border Classes="tauPanel">
+      <StackPanel Spacing="{DynamicResource TauGap}">
+        <TextBlock Classes="tauLabel" Text="Selection" />
+        <WrapPanel ItemSpacing="16" LineSpacing="8">
+          <ToggleButton Classes="tau" Content="Selected toggle" IsChecked="True" AutomationProperties.AutomationId="StateToggle" />
+          <CheckBox Content="Show reference labels" IsChecked="True" AutomationProperties.AutomationId="StateCheckbox" />
+        </WrapPanel>
+        <ComboBox SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.AutomationId="StateSelector" AutomationProperties.Name="Sample selection">
+          <ComboBoxItem Content="Default selection" />
+          <ComboBoxItem Content="A longer choice for compact layout inspection" />
+        </ComboBox>
+      </StackPanel>
+    </Border>
+    <Border Classes="tauPanel">
+      <StackPanel Spacing="{DynamicResource TauGap}">
+        <TextBlock Classes="tauLabel" Text="Input and validation" />
+        <Grid ColumnDefinitions="*,132" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="6">
+          <TextBlock Text="Name" />
+          <TextBlock Grid.Column="1" Text="Line width" />
+          <TextBox Grid.Row="1" Text="Editable sample" AutomationProperties.AutomationId="StateText" AutomationProperties.Name="Sample text" />
+          <NumericUpDown Grid.Row="1" Grid.Column="1" Value="2" Minimum="1" Maximum="8"
+                         AutomationProperties.AutomationId="StateNumber" AutomationProperties.Name="Sample line width" />
+        </Grid>
+        <TextBox Classes.tauInvalid="{Binding MissingName}" Text="{Binding RequiredName, Mode=TwoWay}"
+                 PlaceholderText="Required name" AutomationProperties.Name="Validation example"
+                 AutomationProperties.AutomationId="StateInvalid" />
+        <TextBlock Text="A name is required." Classes="tauError" IsVisible="{Binding MissingName}"
+                   AutomationProperties.AutomationId="NameError" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+    </Border>
   </StackPanel>
 </UserControl>

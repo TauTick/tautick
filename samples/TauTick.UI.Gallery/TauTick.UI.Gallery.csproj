@@ -8,8 +8,10 @@
     <ProjectReference Include="../../src/TauTick.Charting/TauTick.Charting.csproj" />
     <ProjectReference Include="../TauTick.SyntheticData/TauTick.SyntheticData.csproj" />
     <PackageReference Include="Avalonia.Desktop" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Themes.Fluent2" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Dock.Avalonia" />
+    <PackageReference Include="Dock.Model.Avalonia" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Markup.Xaml.Loader" PrivateAssets="all" />
     <PackageReference Include="HotAvalonia" PrivateAssets="all" />

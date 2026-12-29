@@ -154,6 +154,7 @@ public partial class WindowHeader : UserControl
     {
         var button = this.FindControl<Button>("MaximizeWindow")!;
         var maximized = _window?.WindowState == WindowState.Maximized;
+        button.Classes.Set("restoring", maximized);
         button.Content = maximized ? "❐" : "□";
         button.IsEnabled = _window?.CanResize ?? true;
         var name = maximized ? "Restore" : "Maximize";

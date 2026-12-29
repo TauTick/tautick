@@ -3,6 +3,7 @@
     <HotAvaloniaIncludeXamlLoader>false</HotAvaloniaIncludeXamlLoader>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Lucide-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Markup.Xaml.Loader" PrivateAssets="all" />
     <PackageReference Include="HotAvalonia" PrivateAssets="all" />

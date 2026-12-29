@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.Gallery.Scenes.TypographyScene" Classes="tau">
+  <StackPanel Margin="24" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauTitle" Text="Typography" />
+    <TextBlock Classes="tauCaption" Text="Inter · synthetic market samples" />
+    <Border Classes="tauPanel">
+      <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="24">
+        <TextBlock Classes="tauCaption" Text="Title · 24" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Classes="tauTitle" Text="Session overview" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Classes="tauCaption" Text="Heading · 18" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Classes="tauHeading" Text="Replay history" />
+        <TextBlock Grid.Row="2" Classes="tauCaption" Text="Label · 14" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="2" Grid.Column="1" Classes="tauLabel" Text="SYN · M1" />
+        <TextBlock Grid.Row="3" Classes="tauCaption" Text="Body · 13" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="3" Grid.Column="1" Text="Playback paused at 12:00 UTC." TextWrapping="Wrap" />
+        <TextBlock Grid.Row="4" Classes="tauCaption" Text="Caption · 12" VerticalAlignment="Center" />
+        <TextBlock Grid.Row="4" Grid.Column="1" Classes="tauCaption" Text="100.25   Bid 12   Offer 0" />
+      </Grid>
+    </Border>
+    <TextBlock Classes="tauLabel" Text="Palette" Margin="0,8,0,0" />
+    <Border Classes="tauPanel">
+      <WrapPanel ItemSpacing="16" LineSpacing="12">
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauCanvas}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Canvas" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauSurface}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Surface" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauInk}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Ink" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauMuted}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Muted" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauAccent}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Accent" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauPressed}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Pressed" />
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <Border Width="76" Height="40" Background="{DynamicResource TauError}" CornerRadius="{DynamicResource TauCorner}"
+                  BorderBrush="{DynamicResource TauBorder}" BorderThickness="1" />
+          <TextBlock Classes="tauCaption" Text="Error" />
+        </StackPanel>
+      </WrapPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
