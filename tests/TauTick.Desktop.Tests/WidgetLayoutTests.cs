@@ -12,6 +12,7 @@ using Dock.Controls.ProportionalStackPanel;
 using Dock.Model.Controls;
 using TauTick.Charting;
 using TauTick.Desktop.Workspace;
+using TauTick.Studies;
 using TauTick.UI;
 
 namespace TauTick.Desktop.Tests;
@@ -90,19 +91,46 @@ public sealed partial class WorkspaceTests
         {
             var (left, right) = await GroupAndSplit(host);
             ChartCommand(right.LatestChart, "CloseChart");
-            await Panes<WidgetChooser>(host, 1);
+            await Panes<WidgetChooser>(host, 0);
             Assert.True(right.IsClosed);
             Assert.Same(left.LatestChart, Assert.Single(await Panes<BarChart>(host, 1)));
             var saved = owner.Capture();
             Assert.Equal(left.Id, saved.ActiveChart);
             Assert.Equal(left.Id, saved.Windows[0].Tabs[0].Layout.FocusedView);
-            Assert.Equal(1, saved.Windows[0].Tabs[0].Layout.Root.Children.Single().Children[0].ActiveIndex);
+            var group = Assert.Single(saved.Windows[0].Tabs[0].Layout.Root.Children);
+            Assert.Equal("tabs", group.Kind);
+            Assert.Equal(1, group.ActiveIndex);
+            Assert.Equal(2, group.Children.Count);
             CheckIndicators(host, left.Id);
             await owner.RestoreAsync(saved);
             var restored = owner.SelectedTab!.Charts[left.Id];
             var displayed = Assert.Single(await Panes<BarChart>(host, 1));
             Assert.Same(restored.LatestChart, displayed);
             CheckIndicators(host, left.Id);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingAGroupedChartKeepsItsSiblingInTheSplit()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            var (grouped, right) = await GroupAndSplit(host);
+            var first = owner.InitialChart;
+            ChartCommand(grouped.LatestChart, "CloseChart");
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            var charts = await Panes<BarChart>(host, 2);
+            Assert.True(grouped.IsClosed);
+            Assert.Same(first.LatestChart, charts[0]);
+            Assert.Same(right.LatestChart, charts[1]);
+            await Panes<DocumentTabStrip>(host, 0);
+            await Panes<ProportionalStackPanelSplitter>(host, 1);
+            Assert.False(first.IsClosed);
+            Assert.False(right.IsClosed);
         }
         finally { owner.Close(); }
     }
@@ -119,7 +147,7 @@ public sealed partial class WorkspaceTests
             var tab = owner.SelectedTab!;
             var header = host.GetVisualDescendants().OfType<ContentTabHeader>().Single();
             InvokeItem(host.GetVisualDescendants().OfType<ContentTabBar>().Single(), "NewTab");
-            await Panes<WidgetChooser>(host, 2);
+            await Panes<WidgetChooser>(host, 1);
             header.FindControl<Button>("SelectTab")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             async Task CheckRight(MainWindow window)
             {
@@ -182,6 +210,9 @@ public sealed partial class WorkspaceTests
             var charts = await Panes<BarChart>(host, 2);
             var divider = Assert.Single(await Panes<ProportionalStackPanelSplitter>(host, 1));
             var point = divider.TranslatePoint(new(divider.Bounds.Width / 2, divider.Bounds.Height / 2), host)!.Value;
+            var line = divider.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Line");
+            Assert.Equal(1, vertical ? line.Bounds.Height : line.Bounds.Width);
+            point += vertical ? new Point(0, 2) : new Point(-2, 0);
             var end = point + (vertical ? new Point(0, 100) : new Point(200, 0));
             host.MouseDown(point, MouseButton.Left);
             host.MouseMove(end);
@@ -207,6 +238,15 @@ public sealed partial class WorkspaceTests
             await CheckSplit();
             await owner.RestoreAsync(owner.Capture());
             await CheckSplit();
+            ChartCommand((await Panes<BarChart>(host, 3))[2], "CloseChart");
+            var remaining = await Panes<BarChart>(host, 2);
+            await Panes<ProportionalStackPanelSplitter>(host, 1);
+            Assert.InRange(remaining[0].Bounds.Width, original.Width - 2, original.Width + 2);
+            Assert.InRange(remaining[0].Bounds.Height, original.Height - 2, original.Height + 2);
+            var split = Assert.Single(owner.Capture().Windows[0].Tabs[0].Layout.Root.Children);
+            Assert.Equal(vertical, split.Vertical);
+            Assert.Equal(["tabs", "splitter", "tabs"], split.Children.Select(child => child.Kind));
+            Assert.Equal(share, split.Children[0].Proportion!.Value, 3);
         }
         finally { owner.Close(); }
     }
@@ -246,8 +286,8 @@ public sealed partial class WorkspaceTests
                 foreach (var chart in await Panes<BarChart>(host, count))
                 {
                     var bar = WorkspaceTestUi.Toolbar(chart.FindAncestorOfType<ChartView>()!);
-                    Assert.Equal(32, bar.Bounds.Height);
-                    Assert.InRange(chart.TranslatePoint(default, host)!.Value.Y - top, 70, 72);
+                    Assert.Equal(24, bar.Bounds.Height);
+                    Assert.InRange(chart.TranslatePoint(default, host)!.Value.Y - top, 62, 64);
                     Assert.Equal(chart.Bounds.Width, bar.Bounds.Width);
                     Assert.True(chart.Bounds.Height > 300);
                 }
@@ -316,7 +356,7 @@ public sealed partial class WorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task NewTabChoosersAreEqualIndependentAndSurviveTransfersAndRestore()
+    public async Task NewTabStartsWithOneFullWidthChooserAndClosingTheLastChartKeepsTheTab()
     {
         var host = new MainWindow();
         host.Show();
@@ -330,16 +370,104 @@ public sealed partial class WorkspaceTests
             var added = owner.SelectedTab!;
             Assert.NotSame(first, added);
             Assert.Null(owner.ActiveChart);
+            var chooser = Assert.Single(await Panes<WidgetChooser>(host, 1));
+            Assert.InRange(chooser.Bounds.Width, host.Bounds.Width - 4, host.Bounds.Width);
+            Assert.False(chooser.FindControl<Button>("ClosePane")!.IsEnabled);
+            InvokeItem(chooser, "ChooseChart");
+            var chart = Assert.Single(added.Charts.Values);
+            Assert.Same(chart, owner.ActiveChart);
+            Assert.Equal("Chart 1", added.Title);
+            var surface = Assert.Single(await Panes<BarChart>(host, 1));
+            Assert.InRange(surface.Bounds.Width, host.Bounds.Width - 4, host.Bounds.Width);
+            var menu = WorkspaceTestUi.Toolbar(host).FindControl<Button>("Pane")!;
+            Assert.True(menu.Focus(NavigationMethod.Tab));
+            WorkspaceTestUi.Press(host, Key.Tab, PhysicalKey.Tab);
+            Assert.True(WorkspaceTestUi.Toolbar(host).FindControl<Button>("CloseChart")!.IsFocused);
+            WorkspaceTestUi.Press(host, Key.Enter, PhysicalKey.Enter);
+            chooser = Assert.Single(await Panes<WidgetChooser>(host, 1));
+            Assert.True(chart.IsClosed);
+            Assert.Same(added, owner.SelectedTab);
+            Assert.Null(owner.ActiveChart);
+            Assert.InRange(chooser.Bounds.Width, host.Bounds.Width - 4, host.Bounds.Width);
+            Assert.Empty(added.Charts);
+            await Panes<ProportionalStackPanelSplitter>(host, 0);
+            owner.SelectTab(host.Model, first);
+            await WorkspaceTestUi.Ready(host);
+            Assert.Same(owner.InitialChart, owner.ActiveChart);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingTheLastChartAfterExplicitSplitsLeavesOneChooser()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var tab = owner.SelectedTab!;
+            var id = owner.InitialChart.Id;
+            owner.SplitChart(tab, id, false);
+            owner.SplitChart(tab, id, true);
+            await Panes<WidgetChooser>(host, 2);
+            owner.CloseChart(tab, id);
+            var chooser = Assert.Single(await Panes<WidgetChooser>(host, 1));
+            Assert.False(chooser.CanClose);
+            Assert.Equal(host.Bounds.Width, chooser.Bounds.Width);
+            Assert.Same(tab, owner.SelectedTab);
+            Assert.Null(owner.ActiveChart);
+            Assert.Equal("tabs", Assert.Single(owner.Capture().Windows[0].Tabs[0].Layout.Root.Children).Kind);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task SavedEmptySplitStaysSplitUntilTheUserClosesOneChooser()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            owner.AddTab(host.Model, split: true);
+            await owner.RestoreAsync(owner.Capture());
             var panes = await Panes<WidgetChooser>(host, 2);
-            var left = panes[0].TranslatePoint(default, host)!.Value.X;
-            var right = panes[1].TranslatePoint(default, host)!.Value.X;
-            Assert.InRange(right - left, host.Bounds.Width / 2 - 5, host.Bounds.Width / 2 + 5);
+            Assert.All(panes, pane => Assert.True(pane.CanClose));
+            var button = panes[0].FindControl<Button>("ClosePane")!;
+            var corner = button.TranslatePoint(default, panes[0])!.Value;
+            Assert.Equal(panes[0].Bounds.Width - 24, corner.X);
+            Assert.Equal(0, corner.Y);
+            var point = button.TranslatePoint(new Point(12, 12), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            var remaining = Assert.Single(await Panes<WidgetChooser>(host, 1));
+            Assert.Equal(host.Bounds.Width, remaining.Bounds.Width);
+            Assert.False(remaining.CanClose);
+            Assert.True(remaining.FindControl<Button>("ChooseWidget")!.IsFocused);
+            await Panes<ProportionalStackPanelSplitter>(host, 0);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task IntentionalEmptyPanesSurviveTransferAndRestoreUntilExplicitlyClosed()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var first = owner.SelectedTab!;
+            var added = owner.AddTab(host.Model, split: true);
+            var panes = await Panes<WidgetChooser>(host, 2);
             InvokeItem(panes[0], "ChooseChart");
             var chart = Assert.Single(added.Charts.Values);
             Assert.Equal("Tab 2", added.Title);
-            Assert.Same(chart, owner.ActiveChart);
-            Assert.True((await Panes<WidgetChooser>(host, 1)).Single().TranslatePoint(default, host)!.Value.X >= host.Bounds.Width / 2 - 5);
-            Assert.True((await Panes<BarChart>(host, 1)).Single().TranslatePoint(default, host)!.Value.X < 10);
             owner.SelectTab(host.Model, first);
             await WorkspaceTestUi.Ready(host);
             Assert.Same(owner.InitialChart, owner.ActiveChart);
@@ -350,10 +478,68 @@ public sealed partial class WorkspaceTests
             await Panes<WidgetChooser>(host, 1);
             await owner.RestoreAsync(owner.Capture());
             var empty = (await Panes<WidgetChooser>(host, 1)).Single();
-            InvokeItem(empty, "ChooseChart");
+            Assert.True(empty.FindControl<Button>("ClosePane")!.Focus(NavigationMethod.Tab));
+            WorkspaceTestUi.Press(host, Key.Space, PhysicalKey.Space);
+            await Panes<WidgetChooser>(host, 0);
+            await Panes<ProportionalStackPanelSplitter>(host, 0);
+            var remaining = Assert.Single(await Panes<BarChart>(host, 1));
+            Assert.InRange(remaining.Bounds.Width, host.Bounds.Width - 4, host.Bounds.Width);
+            Assert.Equal(chart.Id, owner.ActiveChart!.Id);
+        }
+        finally { owner.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CloseEitherSideKeepsTheSurvivorAndSavesOnlyOneFullWidthPane(bool closeLeft)
+    {
+        using var temp = new TempInput(Csv);
+        var host = new MainWindow(picker: new PathPicker(temp.File));
+        var owner = host.Controller;
+        host.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var tab = owner.SelectedTab!;
+            var left = owner.InitialChart;
+            var right = owner.AddChart(picker: new PathPicker(temp.File), pane: tab.Factory.SplitRight(tab.ActivePane));
+            var (kept, removed) = closeLeft ? (right, left) : (left, right);
+            kept.ContractYearText = "2025";
+            await kept.Session.OpenAsync();
+            var data = kept.Dataset!;
+            var range = new ChartTimeRange(data.Bars[0].StartUtc.Ticks, data.Bars[0].EndUtc.Ticks);
+            kept.SetViewport(range, new(96, 108));
+            var study = kept.Studies.Add(VwapDefinition.Id);
+            await kept.Studies.Pending;
+            var closed = 0;
+            removed.Closed += () => closed++;
             await Panes<BarChart>(host, 2);
-            Assert.Equal(2, owner.SelectedTab!.Charts.Count);
-            Assert.NotEqual(chart.Id, owner.ActiveChart!.Id);
+            var button = WorkspaceTestUi.Toolbar(removed.LatestChart.FindAncestorOfType<ChartView>()!).FindControl<Button>("CloseChart")!;
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+            var chart = Assert.Single(await Panes<BarChart>(host, 1));
+            Assert.Equal(1, closed);
+            Assert.Same(kept, owner.ActiveChart);
+            Assert.True(chart.IsFocused);
+            Assert.Same(data, chart.Dataset);
+            Assert.Same(study, Assert.Single(kept.Studies.Instances));
+            Assert.Equal(range, chart.VisibleTimeRange);
+            Assert.Equal(new ChartPriceRange(96, 108), kept.ManualPriceRange);
+            Assert.InRange(chart.Bounds.Width, host.Bounds.Width - 4, host.Bounds.Width);
+            var store = new WorkspaceStore(Path.Combine(temp.Directory, "edited.json"));
+            await store.SaveAsync(owner.Capture());
+            await owner.RestoreAsync((await store.LoadAsync()).State!);
+            var restored = Assert.Single(owner.SelectedTab!.Charts.Values);
+            Assert.Equal(kept.Id, restored.Id);
+            Assert.Equal(range, restored.VisibleTimeRange);
+            Assert.Equal(study.Saved.Descriptor.Id, Assert.Single(restored.Studies.Instances).Saved.Descriptor.Id);
+            Assert.Equal("tabs", Assert.Single(owner.Capture().Windows[0].Tabs[0].Layout.Root.Children).Kind);
+            await Panes<BarChart>(host, 1);
+            await Panes<WidgetChooser>(host, 0);
+            await Panes<ProportionalStackPanelSplitter>(host, 0);
         }
         finally { owner.Close(); }
     }

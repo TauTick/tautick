@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Dock.Controls.ProportionalStackPanel;
 using Dock.Model.Avalonia;
 using Dock.Model.Avalonia.Controls;
 using Dock.Model.Avalonia.Core;
@@ -34,6 +35,9 @@ public partial class LayoutsScene : UserControl
         root.ActiveDockable = split;
         root.Window = new DockWindow { Id = "GallerySurface", Layout = root, Factory = factory };
         factory.InitLayout(root);
+        Surface.Styles.Add(FluentDesign.PaneSplitter<ProportionalStackPanelSplitter>(ProportionalStackPanelSplitter.ThicknessProperty));
+        StackPanes.IsCheckedChanged += (_, _) => split.Orientation = StackPanes.IsChecked == true
+            ? Dock.Model.Core.Orientation.Vertical : Dock.Model.Core.Orientation.Horizontal;
         Surface.Factory = factory;
         Surface.Layout = root;
 

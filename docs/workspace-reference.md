@@ -5,8 +5,10 @@ tabs** clarification in TAU-11, retrieved 2026-11-09. It supersedes the TAU-8
 multiple-workspace-tab interpretation. [TAU-37](https://linear.app/mitjasiska/issue/TAU-37/use-one-content-tab-strip-choose-widgets-in-split-panes-and-load-whole)
 records a Windows observation of ATAS X 8.0.16.689 on 2026-12-12. Its **New Tab**
 opened two equal choosers. Selecting a type under **New Widget** placed the
-widget beside a full-width chart. TauTick applies these interactions to Chart,
-its available widget, and keeps whole-workspace commands in Menu.
+widget beside a full-width chart. [TAU-64](https://linear.app/mitjasiska/issue/TAU-64/start-tabs-with-one-full-width-pane-and-close-widgets-in-one-click)
+revises the TauTick default to one full-width chooser. **New Widget → Chart**
+still adds a chart beside a full-width chart. Closing a pane reclaims its
+space in the same split. Whole-workspace commands remain in Menu.
 
 The following external evidence was inspected **2026-11-08** for the earlier task.
 

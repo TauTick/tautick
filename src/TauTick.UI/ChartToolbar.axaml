@@ -1,148 +1,156 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.ChartToolbar" x:Name="Root" Classes="tau"
-             Height="32" Background="{DynamicResource TauChartBar}" AutomationProperties.AutomationId="ChartToolbar">
-  <Viewbox StretchDirection="DownOnly">
-    <Grid x:Name="Actions" Height="32" ColumnDefinitions="Auto,*,Auto">
-      <StackPanel Orientation="Horizontal">
-        <Button x:Name="OpenCsv" Classes="chartAction primary" AutomationProperties.AutomationId="OpenCsv"
-                ToolTip.Tip="Choose instrument (Ctrl+O)" AutomationProperties.Name="Choose instrument"
-                Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}" />
-        <Button x:Name="Instrument" Classes="chartAction" FontWeight="SemiBold" AutomationProperties.AutomationId="Instrument"
-                Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}">
-          <TextBlock x:Name="Symbol" TextTrimming="CharacterEllipsis" />
-        </Button>
-        <Button x:Name="Interval" Classes="chartAction" AutomationProperties.AutomationId="ChooseTimeframe">
-          <Button.Flyout>
-            <Flyout>
-              <StackPanel Spacing="8">
-                <TextBlock Text="Timeframe" Classes="tauLabel" />
-                <ComboBox x:Name="Timeframe" AutomationProperties.Name="Timeframe" AutomationProperties.AutomationId="Timeframe" MinWidth="120" />
-                <TextBlock x:Name="TimeframeHint" MaxWidth="240" TextWrapping="Wrap" Focusable="True" />
-              </StackPanel>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
-        <Button x:Name="Target" Classes="chartAction" AutomationProperties.AutomationId="ReplayTarget">
-          <TextBlock x:Name="TargetName" TextTrimming="CharacterEllipsis" />
-          <Button.Flyout>
-            <Flyout><ui:ReplayGroupControl x:Name="Groups" /></Flyout>
-          </Button.Flyout>
-        </Button>
-        <Border x:Name="Divider" Width="1" Height="16" Background="{DynamicResource TauChartDivider}" Margin="3,0" />
-        <Panel x:Name="Transport" Focusable="True" IsTabStop="False" AutomationProperties.Name="Replay transport">
-          <Button x:Name="Play" Classes="chartAction primary" AutomationProperties.AutomationId="Play">
-            <ui:VectorIcon Data="{DynamicResource LucidePlay}" />
+             Height="24" Background="{DynamicResource TauChartBar}" AutomationProperties.AutomationId="ChartToolbar">
+  <UserControl.Styles>
+    <Style Selector="Button.chartAction"><Setter Property="Height" Value="24" /></Style>
+  </UserControl.Styles>
+  <Grid ColumnDefinitions="*,Auto">
+    <Viewbox StretchDirection="DownOnly">
+      <Grid x:Name="Actions" Height="24" ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="OpenCsv" Classes="chartAction primary" AutomationProperties.AutomationId="OpenCsv"
+                  ToolTip.Tip="Choose instrument (Ctrl+O)" AutomationProperties.Name="Choose instrument"
+                  Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}" />
+          <Button x:Name="Instrument" Classes="chartAction" FontWeight="SemiBold" AutomationProperties.AutomationId="Instrument"
+                  Command="{Binding OpenCommand, ElementName=Root}" IsEnabled="{Binding CanOpen, ElementName=Root}">
+            <TextBlock x:Name="Symbol" TextTrimming="CharacterEllipsis" />
           </Button>
-          <Button x:Name="Pause" Classes="chartAction primary" AutomationProperties.AutomationId="Pause">
-            <ui:VectorIcon Data="{DynamicResource LucidePause}" />
+          <Button x:Name="Interval" Classes="chartAction" AutomationProperties.AutomationId="ChooseTimeframe">
+            <Button.Flyout>
+              <Flyout>
+                <StackPanel Spacing="8">
+                  <TextBlock Text="Timeframe" Classes="tauLabel" />
+                  <ComboBox x:Name="Timeframe" AutomationProperties.Name="Timeframe" AutomationProperties.AutomationId="Timeframe" MinWidth="120" />
+                  <TextBlock x:Name="TimeframeHint" MaxWidth="240" TextWrapping="Wrap" Focusable="True" />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
           </Button>
-        </Panel>
-        <Button x:Name="Step" Classes="chartAction" AutomationProperties.AutomationId="StepEvent">
-          <ui:VectorIcon Data="{DynamicResource LucideSkipForward}" />
-        </Button>
-        <Button x:Name="Stop" Classes="chartAction" AutomationProperties.AutomationId="Stop">
-          <ui:VectorIcon Data="{DynamicResource LucideSquare}" />
-        </Button>
-        <Button x:Name="FitData" Classes="chartAction" AutomationProperties.AutomationId="FitData" Content="Fit"
-                ToolTip.Tip="Fit the full accepted range (Ctrl+0)" AutomationProperties.Name="Fit the full accepted range"
-                Command="{Binding FitCommand, ElementName=Root}" IsEnabled="{Binding CanFit, ElementName=Root}" />
-        <Button x:Name="OpenIndicators" Classes="chartAction" AutomationProperties.AutomationId="OpenIndicators" Content="Indicators…"
-                AutomationProperties.Name="Indicators" ToolTip.Tip="Indicators (Ctrl+I)" Command="{Binding IndicatorsCommand, ElementName=Root}" />
-      </StackPanel>
-      <StackPanel Grid.Column="2" Orientation="Horizontal">
-        <Button x:Name="Feedback" Classes="chartAction" AutomationProperties.AutomationId="ChartStatus">
-          <Grid>
-            <TextBlock x:Name="Message" TextTrimming="CharacterEllipsis" />
-            <ui:VectorIcon x:Name="NoticeIcon" Data="{DynamicResource TauNotice}" />
-          </Grid>
-          <Button.Flyout>
-            <Flyout>
-              <ScrollViewer Width="340" MaxHeight="270">
-                <StackPanel Spacing="8">
-                  <TextBlock Text="Chart status" Classes="tauLabel" Focusable="True" />
-                  <TextBlock x:Name="LoadStatus" AutomationProperties.AutomationId="LoadStatus" TextWrapping="Wrap" />
-                  <TextBlock x:Name="LoadError" Classes="tauError" TextWrapping="Wrap" />
-                  <TextBlock x:Name="Notice" TextWrapping="Wrap" />
-                  <TextBlock x:Name="ReplayStatus" TextWrapping="Wrap" />
-                  <TextBlock x:Name="SeekNotice" TextWrapping="Wrap" />
-                  <TextBlock x:Name="Coverage" TextWrapping="Wrap" />
-                  <TextBlock x:Name="FootprintStatus" TextWrapping="Wrap" />
-                  <Button x:Name="ClearSavedReplay" Classes="tau" Content="Clear saved replay" AutomationProperties.AutomationId="ClearSavedReplay" />
-                  <Button x:Name="RecoverFile" Classes="tau" Content="Choose instrument…" AutomationProperties.AutomationId="RecoverFile" />
-                </StackPanel>
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
-        <Button x:Name="SelectRange" Classes="chartAction primary" AutomationProperties.AutomationId="SelectRange">
-          <Grid>
-            <TextBlock x:Name="RangeLabel" Text="Select range" />
-            <ui:VectorIcon x:Name="RangeIcon" Data="{DynamicResource TauRange}" />
-          </Grid>
-        </Button>
-        <Button x:Name="Position" Classes="chartAction" AutomationProperties.AutomationId="ReplayPosition">
-          <Grid>
-            <TextBlock x:Name="PositionLabel" TextTrimming="CharacterEllipsis" />
-            <ui:VectorIcon x:Name="PickingIcon" Data="{DynamicResource LucideMousePointer2}" />
-            <ui:VectorIcon x:Name="ClockIcon" Data="{DynamicResource LucideClock}" />
-          </Grid>
-          <Button.Flyout>
-            <Flyout>
-              <ScrollViewer Width="350" MaxHeight="280">
-                <StackPanel Spacing="8">
-                  <TextBlock x:Name="ReplayRange" AutomationProperties.AutomationId="ReplayRange" TextWrapping="Wrap" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="NewRange" Content="Select range" Classes="tau tauCompact" AutomationProperties.AutomationId="NewRange" />
-                    <Button x:Name="AdjustStart" Content="Adjust start" Classes="tau tauCompact" AutomationProperties.AutomationId="AdjustStart" />
-                    <Button x:Name="AdjustEnd" Content="Adjust end" Classes="tau tauCompact" AutomationProperties.AutomationId="AdjustEnd" />
+          <Button x:Name="Target" Classes="chartAction" AutomationProperties.AutomationId="ReplayTarget">
+            <TextBlock x:Name="TargetName" TextTrimming="CharacterEllipsis" />
+            <Button.Flyout>
+              <Flyout><ui:ReplayGroupControl x:Name="Groups" /></Flyout>
+            </Button.Flyout>
+          </Button>
+          <Border x:Name="Divider" Width="1" Height="16" Background="{DynamicResource TauChartDivider}" Margin="3,0" />
+          <Panel x:Name="Transport" Focusable="True" IsTabStop="False" AutomationProperties.Name="Replay transport">
+            <Button x:Name="Play" Classes="chartAction primary" AutomationProperties.AutomationId="Play">
+              <ui:VectorIcon Data="{DynamicResource LucidePlay}" />
+            </Button>
+            <Button x:Name="Pause" Classes="chartAction primary" AutomationProperties.AutomationId="Pause">
+              <ui:VectorIcon Data="{DynamicResource LucidePause}" />
+            </Button>
+          </Panel>
+          <Button x:Name="Step" Classes="chartAction" AutomationProperties.AutomationId="StepEvent">
+            <ui:VectorIcon Data="{DynamicResource LucideSkipForward}" />
+          </Button>
+          <Button x:Name="Stop" Classes="chartAction" AutomationProperties.AutomationId="Stop">
+            <ui:VectorIcon Data="{DynamicResource LucideSquare}" />
+          </Button>
+          <Button x:Name="FitData" Classes="chartAction" AutomationProperties.AutomationId="FitData" Content="Fit"
+                  ToolTip.Tip="Fit the full accepted range (Ctrl+0)" AutomationProperties.Name="Fit the full accepted range"
+                  Command="{Binding FitCommand, ElementName=Root}" IsEnabled="{Binding CanFit, ElementName=Root}" />
+          <Button x:Name="OpenIndicators" Classes="chartAction" AutomationProperties.AutomationId="OpenIndicators" Content="Indicators…"
+                  AutomationProperties.Name="Indicators" ToolTip.Tip="Indicators (Ctrl+I)" Command="{Binding IndicatorsCommand, ElementName=Root}" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+          <Button x:Name="Feedback" Classes="chartAction" AutomationProperties.AutomationId="ChartStatus">
+            <Grid>
+              <TextBlock x:Name="Message" TextTrimming="CharacterEllipsis" />
+              <ui:VectorIcon x:Name="NoticeIcon" Data="{DynamicResource TauNotice}" />
+            </Grid>
+            <Button.Flyout>
+              <Flyout>
+                <ScrollViewer Width="340" MaxHeight="270">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="Chart status" Classes="tauLabel" Focusable="True" />
+                    <TextBlock x:Name="LoadStatus" AutomationProperties.AutomationId="LoadStatus" TextWrapping="Wrap" />
+                    <TextBlock x:Name="LoadError" Classes="tauError" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Notice" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ReplayStatus" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SeekNotice" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Coverage" TextWrapping="Wrap" />
+                    <TextBlock x:Name="FootprintStatus" TextWrapping="Wrap" />
+                    <Button x:Name="ClearSavedReplay" Classes="tau" Content="Clear saved replay" AutomationProperties.AutomationId="ClearSavedReplay" />
+                    <Button x:Name="RecoverFile" Classes="tau" Content="Choose instrument…" AutomationProperties.AutomationId="RecoverFile" />
                   </StackPanel>
-                  <TextBlock x:Name="ReplayClock" AutomationProperties.AutomationId="ReplayClock" TextWrapping="Wrap" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBox x:Name="SeekUtc" Width="240" PlaceholderText="UTC yyyy-MM-dd HH:mm:ss"
-                             AutomationProperties.Name="Seek time in UTC" AutomationProperties.AutomationId="SeekUtc" />
-                    <Button x:Name="SeekReplay" Content="Seek UTC" Classes="tau tauCompact" AutomationProperties.AutomationId="SeekReplay" />
+                </ScrollViewer>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="SelectRange" Classes="chartAction primary" AutomationProperties.AutomationId="SelectRange">
+            <Grid>
+              <TextBlock x:Name="RangeLabel" Text="Select range" />
+              <ui:VectorIcon x:Name="RangeIcon" Data="{DynamicResource TauRange}" />
+            </Grid>
+          </Button>
+          <Button x:Name="Position" Classes="chartAction" AutomationProperties.AutomationId="ReplayPosition">
+            <Grid>
+              <TextBlock x:Name="PositionLabel" TextTrimming="CharacterEllipsis" />
+              <ui:VectorIcon x:Name="PickingIcon" Data="{DynamicResource LucideMousePointer2}" />
+              <ui:VectorIcon x:Name="ClockIcon" Data="{DynamicResource LucideClock}" />
+            </Grid>
+            <Button.Flyout>
+              <Flyout>
+                <ScrollViewer Width="350" MaxHeight="280">
+                  <StackPanel Spacing="8">
+                    <TextBlock x:Name="ReplayRange" AutomationProperties.AutomationId="ReplayRange" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button x:Name="NewRange" Content="Select range" Classes="tau tauCompact" AutomationProperties.AutomationId="NewRange" />
+                      <Button x:Name="AdjustStart" Content="Adjust start" Classes="tau tauCompact" AutomationProperties.AutomationId="AdjustStart" />
+                      <Button x:Name="AdjustEnd" Content="Adjust end" Classes="tau tauCompact" AutomationProperties.AutomationId="AdjustEnd" />
+                    </StackPanel>
+                    <TextBlock x:Name="ReplayClock" AutomationProperties.AutomationId="ReplayClock" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBox x:Name="SeekUtc" Width="240" PlaceholderText="UTC yyyy-MM-dd HH:mm:ss"
+                               AutomationProperties.Name="Seek time in UTC" AutomationProperties.AutomationId="SeekUtc" />
+                      <Button x:Name="SeekReplay" Content="Seek UTC" Classes="tau tauCompact" AutomationProperties.AutomationId="SeekReplay" />
+                    </StackPanel>
+                    <TextBlock x:Name="SeekError" Classes="tauError" TextWrapping="Wrap" />
                   </StackPanel>
-                  <TextBlock x:Name="SeekError" Classes="tauError" TextWrapping="Wrap" />
-                </StackPanel>
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
-        <Button x:Name="Price" Classes="chartAction" AutomationProperties.AutomationId="InspectPrice">
-          <Grid ColumnDefinitions="Auto,*">
-            <ui:VectorIcon Data="{DynamicResource LucidePin}" />
-            <TextBlock Grid.Column="1" x:Name="PinLabel" TextTrimming="CharacterEllipsis" />
-          </Grid>
-          <Button.Flyout><Flyout Placement="BottomEdgeAlignedRight"><ui:ReplayPriceControl x:Name="Prices" /></Flyout></Button.Flyout>
-        </Button>
-        <Button x:Name="Overview" Classes="chartAction" AutomationProperties.AutomationId="Overview">
-          <ui:VectorIcon Data="{DynamicResource LucideUndo2}" />
-        </Button>
-        <Button x:Name="Pane" Classes="chartAction" AutomationProperties.AutomationId="PaneMenu"
-                ToolTip.Tip="Chart actions" AutomationProperties.Name="Chart actions">
-          <ui:VectorIcon Data="{DynamicResource LucideEllipsis}" />
-          <Button.Flyout>
-            <Flyout Placement="BottomEdgeAlignedRight">
-              <ScrollViewer Width="222" MaxHeight="290">
-                <StackPanel Spacing="2">
-                  <Button x:Name="MenuOpen" Classes="tau quiet chartMenu" Content="Choose instrument…" AutomationProperties.AutomationId="MenuOpen" />
-                  <Button x:Name="MenuFit" Classes="tau quiet chartMenu" Content="Fit    Ctrl+0" AutomationProperties.AutomationId="MenuFit" />
-                  <Button x:Name="MenuIndicators" Classes="tau quiet chartMenu" Content="Indicators…    Ctrl+I" AutomationProperties.AutomationId="MenuIndicators" />
-                  <Button x:Name="MenuStep" Classes="tau quiet chartMenu" Content="Step event" AutomationProperties.AutomationId="MenuStep" />
-                  <Button x:Name="MenuStop" Classes="tau quiet chartMenu" Content="Stop" AutomationProperties.AutomationId="MenuStop" />
-                  <Button x:Name="MenuOverview" Classes="tau quiet chartMenu" Content="Overview" AutomationProperties.AutomationId="MenuOverview" />
-                  <Separator />
-                  <TextBlock x:Name="DatasetSummary" AutomationProperties.AutomationId="DatasetSummary" TextWrapping="Wrap" Classes="tauCaption" />
-                  <TextBlock x:Name="SourceHint" TextWrapping="Wrap" Classes="tauCaption" />
-                  <Button x:Name="SplitRight" Classes="tau quiet chartMenu" Content="Split right" AutomationProperties.AutomationId="SplitRight" />
-                  <Button x:Name="SplitBelow" Classes="tau quiet chartMenu" Content="Split below" AutomationProperties.AutomationId="SplitBelow" />
-                  <Button x:Name="CloseChart" Classes="tau quiet chartMenu" Content="Close chart" AutomationProperties.AutomationId="CloseChart" />
-                </StackPanel>
-              </ScrollViewer>
-            </Flyout>
-          </Button.Flyout>
-        </Button>
-      </StackPanel>
-    </Grid>
-  </Viewbox>
+                </ScrollViewer>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="Price" Classes="chartAction" AutomationProperties.AutomationId="InspectPrice">
+            <Grid ColumnDefinitions="Auto,*">
+              <ui:VectorIcon Data="{DynamicResource LucidePin}" />
+              <TextBlock Grid.Column="1" x:Name="PinLabel" TextTrimming="CharacterEllipsis" />
+            </Grid>
+            <Button.Flyout><Flyout Placement="BottomEdgeAlignedRight"><ui:ReplayPriceControl x:Name="Prices" /></Flyout></Button.Flyout>
+          </Button>
+          <Button x:Name="Overview" Classes="chartAction" AutomationProperties.AutomationId="Overview">
+            <ui:VectorIcon Data="{DynamicResource LucideUndo2}" />
+          </Button>
+          <Button x:Name="Pane" Classes="chartAction" AutomationProperties.AutomationId="PaneMenu"
+                  ToolTip.Tip="Chart actions" AutomationProperties.Name="Chart actions">
+            <ui:VectorIcon Data="{DynamicResource LucideEllipsis}" />
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight">
+                <ScrollViewer Width="222" MaxHeight="290">
+                  <StackPanel Spacing="2">
+                    <Button x:Name="MenuOpen" Classes="tau quiet chartMenu" Content="Choose instrument…" AutomationProperties.AutomationId="MenuOpen" />
+                    <Button x:Name="MenuFit" Classes="tau quiet chartMenu" Content="Fit    Ctrl+0" AutomationProperties.AutomationId="MenuFit" />
+                    <Button x:Name="MenuIndicators" Classes="tau quiet chartMenu" Content="Indicators…    Ctrl+I" AutomationProperties.AutomationId="MenuIndicators" />
+                    <Button x:Name="MenuStep" Classes="tau quiet chartMenu" Content="Step event" AutomationProperties.AutomationId="MenuStep" />
+                    <Button x:Name="MenuStop" Classes="tau quiet chartMenu" Content="Stop" AutomationProperties.AutomationId="MenuStop" />
+                    <Button x:Name="MenuOverview" Classes="tau quiet chartMenu" Content="Overview" AutomationProperties.AutomationId="MenuOverview" />
+                    <Separator />
+                    <TextBlock x:Name="DatasetSummary" AutomationProperties.AutomationId="DatasetSummary" TextWrapping="Wrap" Classes="tauCaption" />
+                    <TextBlock x:Name="SourceHint" TextWrapping="Wrap" Classes="tauCaption" />
+                    <Button x:Name="SplitRight" Classes="tau quiet chartMenu" Content="Split right" AutomationProperties.AutomationId="SplitRight" />
+                    <Button x:Name="SplitBelow" Classes="tau quiet chartMenu" Content="Split below" AutomationProperties.AutomationId="SplitBelow" />
+                  </StackPanel>
+                </ScrollViewer>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Viewbox>
+    <Button x:Name="CloseChart" Grid.Column="1" Classes="chartAction" Width="24"
+            AutomationProperties.AutomationId="CloseChart" AutomationProperties.Name="Close chart" ToolTip.Tip="Close chart">
+      <ui:VectorIcon Data="{DynamicResource CaptionClose}" />
+    </Button>
+  </Grid>
 </UserControl>

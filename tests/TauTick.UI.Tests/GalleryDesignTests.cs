@@ -166,6 +166,50 @@ public sealed class GalleryDesignTests
     }
 
     [AvaloniaFact]
+    public void ToolbarSceneAddsAndClosesChartsAndChoosersWithoutReplacingTheSurvivor()
+    {
+        var window = new GalleryWindow(new("toolbar", true));
+        window.Show();
+        try
+        {
+            void Choose(Control owner, string item)
+            {
+                owner.FindControl<MenuItem>(item)!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                window.UpdateLayout();
+            }
+            void Click(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+            }
+            var tabs = Target<ContentTabBar>(window, "ContentTabs");
+            var width = Target<Charting.BarChart>(window, "BarChart").Bounds.Width;
+            Choose(tabs, "NewTab");
+            Assert.Equal(width, Assert.Single(window.GetVisualDescendants().OfType<WidgetChooser>()).Bounds.Width);
+            Choose(Assert.Single(window.GetVisualDescendants().OfType<WidgetChooser>()), "ChooseChart");
+            var chart = Target<Charting.BarChart>(window, "BarChart");
+            Assert.Equal(width, chart.Bounds.Width);
+            Choose(tabs, "NewChart");
+            var second = Target<Charting.BarChart>(window, "RightChart");
+            Assert.InRange(Math.Abs(chart.Bounds.Width - second.Bounds.Width), 0, 1);
+            var toolbars = window.GetVisualDescendants().OfType<ChartToolbar>().ToArray();
+            Assert.Equal(2, toolbars.Length);
+            Assert.All(toolbars, bar => Assert.Equal(24, bar.Bounds.Height));
+            Click(toolbars[0].FindControl<Button>("CloseChart")!);
+            Assert.Same(second, Target<Charting.BarChart>(window, "RightChart"));
+            Assert.Equal(width, second.Bounds.Width);
+            Click(toolbars[1].FindControl<Button>("SplitBelow")!);
+            Assert.True(Target<Button>(window, "ClosePane").IsEnabled);
+            Click(Target<Button>(window, "ClosePane"));
+            Assert.Equal(width, second.Bounds.Width);
+            Click(Target<Button>(window, "CloseChart"));
+            Assert.False(Target<Button>(window, "ClosePane").IsEnabled);
+            Assert.Equal(width, Assert.Single(window.GetVisualDescendants().OfType<WidgetChooser>()).Bounds.Width);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void DockedChartsAndContentTabsHaveIndependentResetPaths()
     {
         var window = new GalleryWindow(new("layouts"));
@@ -177,6 +221,10 @@ public sealed class GalleryDesignTests
             window.UpdateLayout();
             Assert.NotNull(Target<Charting.BarChart>(window, "DockChart-SYN").Dataset);
             Assert.Equal(100.25m, Target<Charting.BarChart>(window, "DockChart-Reference").WatchedPrice);
+            Assert.Equal(1, window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Line").Bounds.Width);
+            Target<CheckBox>(window, "StackPanes").IsChecked = true;
+            window.UpdateLayout();
+            Assert.Equal(1, window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Line").Bounds.Height);
             Target<Button>(window, "Scene-toolbar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
             Assert.Equal("toolbar", window.Scene);

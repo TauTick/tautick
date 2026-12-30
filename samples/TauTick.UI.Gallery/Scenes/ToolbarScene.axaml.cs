@@ -1,4 +1,8 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Dock.Controls.ProportionalStackPanel;
 using TauTick.Charting;
 using TauTick.SyntheticData;
 
@@ -7,26 +11,46 @@ public partial class ToolbarScene : UserControl
 {
     private readonly WindowHeader _header;
     private bool _tabsWired;
-    private readonly HashSet<string> _left = ["chart"];
-    private readonly HashSet<string> _right = [];
+    private sealed class SampleTab
+    {
+        public List<Control> Panes { get; } = [];
+        public Grid? ReplayPane { get; set; }
+        public Orientation Orientation { get; set; }
+    }
+    private readonly Dictionary<string, SampleTab> _samples = [];
+    private SampleTab Sample => _samples[_selected];
     private string _selected = "chart";
     public ToolbarScene() : this(new WindowHeader()) { }
     public ToolbarScene(WindowHeader header) { _header = header; InitializeComponent(); InitializeComponentState(); }
     private void InitializeComponentState()
     {
-        if (!_tabsWired) { InitializeTabs(); _tabsWired = true; }
-        InitializePane("Toolbar", "PreviewChart", "SYN", true);
-        InitializePane("OtherToolbar", "RightChart", "SYNTHETIC-LONG-CONTRACT", false);
-        this.FindControl<WidgetChooser>("LeftChooser")!.ChartRequested += () => Fill(_left);
-        this.FindControl<WidgetChooser>("RightChooser")!.ChartRequested += () => Fill(_right);
-        ShowPanes();
+        Preview.Styles.Add(FluentDesign.PaneSplitter<ProportionalStackPanelSplitter>(ProportionalStackPanelSplitter.ThicknessProperty));
+        // Markup reload replaces the panel and its chart template together.
+        _samples.Clear();
+        var initial = _samples["chart"] = new();
+        initial.Panes.Add(CreateChart(initial));
+        if (!_tabsWired)
+        {
+            InitializeTabs();
+            _tabsWired = true;
+        }
+        else
+        {
+            _samples.TryAdd(_selected, new());
+            ShowPanes();
+        }
     }
 
-    private void InitializePane(string name, string chartName, string symbol, bool loadedRange)
+    private Grid CreateChart(SampleTab tab)
     {
-        var chart = this.FindControl<BarChart>(chartName)!;
+        var pane = (Grid)((IDataTemplate)Preview.Resources["ChartPane"]!).Build(DataContext)!;
+        bool loadedRange = tab.ReplayPane is null;
+        if (loadedRange) tab.ReplayPane = pane;
+        var chart = pane.Children.OfType<BarChart>().Single();
         chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
-        var toolbar = this.FindControl<ChartToolbar>(name)!;
+        var symbol = loadedRange ? "SYN" : "SYNTHETIC-LONG-CONTRACT";
+        if (!loadedRange) AutomationProperties.SetAutomationId(chart, "RightChart");
+        var toolbar = pane.Children.OfType<ChartToolbar>().Single();
         toolbar.FitCommand = new PresentationCommand(chart.FitToData);
         var groups = toolbar.Membership;
         var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -60,12 +84,13 @@ public partial class ToolbarScene : UserControl
         toolbar.SelectRequested += () => { picking = true; Refresh(); };
         toolbar.AdjustStartRequested += () => Report("Adjust start requested.");
         toolbar.AdjustEndRequested += () => Report("Adjust end requested.");
-        toolbar.SplitRightRequested += () => Fill(_right);
-        toolbar.SplitBelowRequested += () => Report("Split below requested.");
-        toolbar.CloseRequested += () => Report("Close chart requested.");
+        toolbar.SplitRightRequested += () => Split(Orientation.Horizontal);
+        toolbar.SplitBelowRequested += () => Split(Orientation.Vertical);
+        toolbar.CloseRequested += () => Close(pane);
         chart.BarClicked += _ => { if (picking) { picking = false; loadedRange = true; Refresh(); } };
         Refresh();
         InitializePrices(chart, toolbar, loadedRange);
+        return pane;
     }
 
     private void InitializePrices(BarChart chart, ChartToolbar toolbar, bool pinnedInitially)
@@ -97,22 +122,58 @@ public partial class ToolbarScene : UserControl
         };
         Show();
     }
-    private void Fill(HashSet<string> pane)
+    private WidgetChooser EmptyPane()
     {
-        pane.Add(_selected);
+        var chooser = new WidgetChooser();
+        chooser.ChartRequested += () => AddChart(chooser);
+        chooser.CloseRequested += () => Close(chooser);
+        return chooser;
+    }
+
+    private void Split(Orientation orientation)
+    {
+        Sample.Orientation = orientation;
+        if (Sample.Panes.Count == 1) Sample.Panes.Insert(0, EmptyPane());
         ShowPanes();
+    }
+
+    private void AddChart(WidgetChooser? target = null)
+    {
+        var panes = Sample.Panes;
+        target ??= panes.OfType<WidgetChooser>().FirstOrDefault();
+        if (target is not null) panes[panes.IndexOf(target)] = CreateChart(Sample);
+        else if (panes.Count == 1)
+        {
+            Sample.Orientation = Orientation.Horizontal;
+            panes.Add(CreateChart(Sample));
+        }
+        else return;
+        ShowPanes();
+    }
+
+    private void Close(Control pane)
+    {
+        if (Sample.ReplayPane == pane) Sample.ReplayPane = null;
+        Sample.Panes.Remove(pane);
+        ShowPanes();
+        if (Sample.Panes[0] is Grid grid) grid.Children.OfType<BarChart>().Single().Focus();
+        else Sample.Panes[0].FindControl<Button>("ChooseWidget")!.Focus();
     }
 
     private void ShowPanes()
     {
-        var single = _selected == "chart" && !_right.Contains(_selected);
-        var chart = this.FindControl<Grid>("LeftPane")!;
-        Grid.SetColumnSpan(chart, single ? 3 : 1);
-        chart.IsVisible = _left.Contains(_selected);
-        this.FindControl<WidgetChooser>("LeftChooser")!.IsVisible = !chart.IsVisible;
-        this.FindControl<Border>("Divider")!.IsVisible = !single;
-        this.FindControl<Grid>("RightPane")!.IsVisible = _right.Contains(_selected);
-        this.FindControl<WidgetChooser>("RightChooser")!.IsVisible = !single && !_right.Contains(_selected);
+        var panes = Sample.Panes;
+        if (panes.Count == 0) panes.Add(EmptyPane());
+        Preview.Children.Clear();
+        Preview.Orientation = Sample.Orientation;
+        foreach (var pane in panes)
+        {
+            if (Preview.Children.Count > 0) Preview.Children.Add(new ProportionalStackPanelSplitter { ZIndex = 1 });
+            if (pane is WidgetChooser chooser) chooser.CanClose = panes.Count > 1;
+            ProportionalStackPanel.SetProportion(pane, 1d / panes.Count);
+            ProportionalStackPanel.SetCollapsedProportion(pane, 1d / panes.Count);
+            Preview.Children.Add(pane);
+        }
     }
 
     private void InitializeTabs()
@@ -122,18 +183,18 @@ public partial class ToolbarScene : UserControl
         var number = 2;
         void Select(string id)
         {
+            _samples.TryAdd(id, new());
             _selected = id;
             tabs.SetTabs(items, id);
             ShowPanes();
         }
         tabs.SelectionRequested += Select;
         tabs.AddRequested += () => { var id = "empty-" + ++number; items.Add(new(id, "Empty " + number)); Select(id); };
-        tabs.NewChartRequested += () => Fill(_left.Contains(_selected) ? _right : _left);
+        tabs.NewChartRequested += () => AddChart();
         tabs.CloseRequested += id =>
         {
             items.RemoveAll(t => t.Id == id);
-            _left.Remove(id);
-            _right.Remove(id);
+            _samples.Remove(id);
             if (items.Count == 0) items.Add(new("empty", "Empty"));
             Select(items[0].Id);
         };
@@ -142,8 +203,8 @@ public partial class ToolbarScene : UserControl
         _header.AddChartRequested += () =>
         {
             if (items.All(item => item.Id != "chart")) items.Add(new("chart", "Synthetic chart"));
-            _left.Add("chart");
             Select("chart");
+            if (Sample.Panes[0] is WidgetChooser chooser) AddChart(chooser);
         };
         _header.ResearchRequested += () => (DataContext as GalleryState)?.Report("Research workspace requested.");
         _header.SaveWorkspaceRequested += () => (DataContext as GalleryState)?.Report("Save workspace requested.");

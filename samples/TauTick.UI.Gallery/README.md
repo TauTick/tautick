@@ -34,12 +34,12 @@ The gallery loads the same [design resources](../../src/TauTick.UI/README.md#flu
 | Group | Scene keys | What to exercise |
 | --- | --- | --- |
 | Foundations | `typography`, `spacing`, `icons` | Compare Inter sizes and palette swatches. Switch density while viewing spacing. Compare the four window marks with the real caption buttons. |
-| Components | `controls` (default), `navigation`, `layouts` | Hover and hold Action, Tab to the menu, toggle selection and enter a required name. Compare the Play, disabled Pause and Step event buttons. In Navigation, choose Chart from the widget menu and switch to History. In Layouts, select Pinned and drag the Dock splitter until the document tabs overflow. Check the arrows and switch tabs with the keyboard. Reset returns to equal panes with SYN active. |
+| Components | `controls` (default), `navigation`, `layouts` | Hover and hold Action, Tab to the menu, toggle selection and enter a required name. Compare the Play, disabled Pause and Step event buttons. In Navigation, choose Chart from the widget menu and switch to History. In Layouts, select Pinned. Start dragging 2 DIP beside the divider and resize until the document tabs overflow. Check the arrows and switch tabs with the keyboard. Toggle **Stack panes vertically** and drag just above or below the horizontal line. Reset returns to equal panes with SYN active. |
 | Trading | `toolbar`, `settings`, `library`, `empty`, `calendar`, `conflict` | Exercise chart and content tab requests, draft validation, simulated scans, cache maintenance and recording choices. |
 
 Ctrl+1 through Ctrl+7 still select controls, toolbar, settings, library, empty, calendar and conflict in that order. Changing scenes, **Reset** or Ctrl+R creates a fresh sample and preserves the preview settings. Nothing is saved between runs.
 
-The [Layouts scene](Scenes/LayoutsScene.axaml.cs) uses a real Dock root, proportional split and document tabs. Its synthetic documents stay inside the preview. The [toolbar scene](Scenes/ToolbarScene.axaml) demonstrates the shared content tab strip and the 32 DIP toolbar with the custom chart. The two examples keep their state separate. Both use prepared, invented minute bars. [Native results and limitations](VALIDATION.md#fluent-2-catalog)
+The [Layouts scene](Scenes/LayoutsScene.axaml.cs) uses a real Dock root, proportional split and document tabs. Its synthetic documents stay inside the preview. The [toolbar scene](Scenes/ToolbarScene.axaml) demonstrates the shared content tab strip and the 24 DIP toolbar with the custom chart. The two examples keep their state separate. Both use prepared, invented minute bars. [Native results and limitations](VALIDATION.md#single-pane-tabs-and-dividers)
 
 In the toolbar scene choose **Menu → Research & replay…** to exercise `ResearchRequested`. The scene reports the request and owns no market data.
 
@@ -106,16 +106,19 @@ python3 samples/TauTick.UI.Gallery/tools/inspect-linux.py --pid "$TAUTICK_APP_PI
 
 Replace `FitData` with `DisplayName` for settings or `StateAction` for controls. Captures must be outside Git. Open the PNG with the agent's image viewer; a capture saved but never inspected is not a visual check. The helper's JSON supplies current screen bounds for XTEST mouse/keyboard input using `xdotool`, following the developer guide. A matching label alone does not prove pixels or real interaction.
 
-Important IDs: `SceneSelector`, `Scene-<key>` in the wide sidebar, `PaletteSelector`, `DensitySelector`, `DockPreview`, `DockChart-SYN`, `DockChart-Pinned`, `DockChart-Reference`, `NavigationTabs`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `Instrument`, `ChooseTimeframe`, `ReplayTarget`, `ReplayPosition`, `InspectPrice`, `PaneMenu`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
+Important IDs: `SceneSelector`, `Scene-<key>` in the wide sidebar, `PaletteSelector`, `DensitySelector`, `DockPreview`, `StackPanes`, `DockChart-SYN`, `DockChart-Pinned`, `DockChart-Reference`, `NavigationTabs`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `Instrument`, `ChooseTimeframe`, `ReplayTarget`, `ReplayPosition`, `InspectPrice`, `PaneMenu`, `CloseChart`, `ChooseWidget`, `ClosePane`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
 
 The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open **Inspect price** on the toolbar, expand the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
 
 The gallery's first row uses the production `WindowHeader`, including caption
 buttons and native drag regions. In the toolbar scene, open **+ → New Widget**
 and press Escape. Reopen it and choose **Chart** to show the second synthetic
-chart. Choose **+ → New Tab** for two empty panes. In one pane choose **Choose
-a widget → Chart** and check the other chooser remains. The preview has two
-slots per tab. Desktop owns actual docking and resizing.
+chart. Drag just beside the 1 DIP divider and click **×** on either chart.
+The other chart should fill the preview. Choose **+ → New Tab** for one
+full-width chooser. Select **Choose a widget → Chart**. Use **… → Split
+below** and close the empty pane with its **×**. Close the last chart using
+Tab from **…** and Enter. The same tab should show one chooser. The preview
+supports two panes per tab. Desktop owns nested docking and persistence.
 
 Use Rename/Close/Detach through the context menu (also Shift+F10), reorder with
 a real drag and cancel with Escape. Long labels
@@ -145,7 +148,7 @@ Extend the library through presentation APIs, demonstrate the exact implementati
 In the toolbar scene, toggle Play and Pause. Open the replay target to create,
 join or leave the synthetic group. Step an event, then open the clock and enter
 a UTC seek value. Inspect `SceneResult` for the Step and Seek requests. Add the
-second chart and switch to Compact. Check both 32 DIP rows, the second symbol's
+second chart and switch to Compact. Check both 24 DIP rows, the second symbol's
 full tooltip, **Select range**, and **…** for actions that moved off the row.
 Resize to Wide and reset. The scene uses synthetic presentation state. Desktop
 owns file handling, endpoint validation and replay reconstruction.

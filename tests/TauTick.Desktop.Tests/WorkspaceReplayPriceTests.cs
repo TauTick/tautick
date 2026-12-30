@@ -246,7 +246,8 @@ public sealed partial class WorkspaceReplayTests
             owner.Attach(first);
             owner.SetSelection(first.Source!.Day!.SelectRange(Start, Start.AddMinutes(1)));
             first.CreateReplayGroup();
-            var peer = workspace.AddChart(picker: new LocalPicker(path));
+            var tab = workspace.SelectedTab!;
+            var peer = workspace.AddChart(picker: new LocalPicker(path), pane: tab.Factory.SplitRight(tab.ActivePane));
             await peer.Session.OpenAsync();
             peer.JoinReplayGroup(owner);
             first.PinPrice(101_000_000_000);
@@ -279,10 +280,14 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal(new(0, 0), peer.PriceHistory.Current);
             peer.PinPrice(Price99);
             var beforeClose = owner.PriceConfiguration;
-            workspace.CloseChart(workspace.SelectedTab!, peer.Id);
+            var cursor = first.Frame!.Cursor;
+            workspace.CloseChart(tab, peer.Id);
             await beforeClose;
             owner.Refresh();
             Assert.True(peer.IsClosed);
+            Assert.Same(owner, first.Replay);
+            Assert.Equal(cursor, first.Frame!.Cursor);
+            Assert.Equal("tabs", Assert.Single(workspace.Capture().Windows[0].Tabs[0].Layout.Root.Children).Kind);
             Assert.Null(peer.PriceHistory);
             Assert.Equal(new long[] { 101_000_000_000 }, first.Frame!.Prices.Keys);
             first.StepReplay();

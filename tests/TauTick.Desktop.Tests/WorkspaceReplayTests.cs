@@ -220,7 +220,7 @@ public sealed partial class WorkspaceReplayTests
             window.UpdateLayout();
             view.Width = 560;
             window.UpdateLayout();
-            Assert.Equal(32, view.Chart.Bounds.Top);
+            Assert.Equal(24, view.Chart.Bounds.Top);
             Rect Plot()
             {
                 window.UpdateLayout();

@@ -6,6 +6,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Dock.Avalonia.Controls;
+using Dock.Controls.ProportionalStackPanel;
 using Dock.Model.Avalonia;
 using Dock.Model.Avalonia.Controls;
 using Dock.Model.Avalonia.Core;
@@ -22,6 +23,7 @@ internal sealed class WorkspaceDockFactory : Factory
     internal Action<Guid>? ClosedView { get; set; }
     internal Action<Guid>? ActivatedView { get; set; }
     internal Action<IDocumentDock>? ChartRequested { get; set; }
+    internal Action<IDocumentDock>? ClosePaneRequested { get; set; }
     private sealed record EmptyPane(IDocumentDock Pane);
 
     internal WorkspaceDockFactory(string group)
@@ -104,13 +106,15 @@ internal sealed class WorkspaceDockFactory : Factory
             new FuncDataTemplate(value => value is EmptyPane, (value, _) =>
             {
                 var empty = (EmptyPane)value!;
-                var chooser = new WidgetChooser();
+                var chooser = new WidgetChooser { CanClose = empty.Pane.Owner is IProportionalDock };
+                chooser.CloseRequested += () => ClosePaneRequested?.Invoke(empty.Pane);
                 chooser.ChartRequested += () => ChartRequested?.Invoke(empty.Pane);
                 return chooser;
             })
         },
         Styles =
         {
+            FluentDesign.PaneSplitter<ProportionalStackPanelSplitter>(ProportionalStackPanelSplitter.ThicknessProperty),
             new Style(s => s.OfType<DocumentTabStrip>())
             {
                 Setters = { new Setter(Avalonia.Visual.IsVisibleProperty, new Binding("VisibleDockables.Count")
@@ -130,6 +134,51 @@ internal sealed class WorkspaceDockFactory : Factory
         // parent. Only a new nested split needs its own pair of equal proportions.
         if (left.Owner != parent) left.Proportion = right.Proportion = .5;
         return right;
+    }
+
+    internal void ChartClosed(IRootDock root, IDocumentDock pane, bool lastChart)
+    {
+        if (lastChart && root.VisibleDockables?.SingleOrDefault() is IProportionalDock split)
+        {
+            // Several intentional empty panes can remain after the final chart.
+            RemoveDockable(split, collapse: false);
+            FirstGroup(root);
+        }
+        else RemoveEmptyPane(pane);
+    }
+
+    // Only explicit closes prune a leaf. Splitting, moving and restoring may
+    // deliberately leave an empty document dock in the tree.
+    internal bool RemoveEmptyPane(IDocumentDock pane)
+    {
+        if (pane.VisibleDockables?.Count != 0 ||
+            pane.Owner is not IProportionalDock { VisibleDockables: { } children } split ||
+            !children.Contains(pane)) return false;
+
+        var index = children.IndexOf(pane);
+        var neighbor = children.Take(index).LastOrDefault(c => c is not ISplitter)
+            ?? children.Skip(index + 1).FirstOrDefault(c => c is not ISplitter);
+        if (neighbor is null) return false;
+
+        // Dock removes orphaned splitters. Give a vacated share to one adjacent
+        // pane instead of normalizing all siblings in a multi-way split.
+        RemoveDockable(pane, collapse: false);
+        if (children.Count > 1)
+        {
+            neighbor.Proportion = neighbor.CollapsedProportion = neighbor.Proportion + pane.Proportion;
+            split.ActiveDockable ??= neighbor;
+        }
+        else if (split.Owner is IDock { VisibleDockables: { } siblings } parent)
+        {
+            // Promote the surviving branch even at the root, retaining the
+            // original documents, selection and the outer split's proportions.
+            neighbor.Proportion = neighbor.CollapsedProportion = split.Proportion;
+            InitDockable(neighbor, parent);
+            siblings[siblings.IndexOf(split)] = neighbor;
+            if (parent.ActiveDockable == split) parent.ActiveDockable = neighbor;
+            if (parent.DefaultDockable == split) parent.DefaultDockable = neighbor;
+        }
+        return true;
     }
 
     public override void OnDockableClosed(IDockable? dockable)

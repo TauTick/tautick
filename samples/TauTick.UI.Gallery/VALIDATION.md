@@ -1,3 +1,30 @@
+# Single-pane tabs and dividers
+
+2026-12-30, TAU-64, Debug on Ubuntu 24.04.5. See the [Desktop record](../../docs/workspace-validation.md#single-pane-tabs-and-chart-close)
+for the working snapshot, isolated X11 setup, tests and Windows follow-up.
+Used the gallery's synthetic minute bars, PID-scoped AT-SPI, native pointer
+and keyboard input and inspected captures.
+
+- **Toolbar passed.** At scale 1, toggled Play and Pause, created a tab,
+  filled its only chooser and added a second chart. Dragged beside the
+  divider, closed a chart, split below, closed the empty pane and closed
+  the remaining chart. The chooser filled the preview. At both scales the
+  compact preview gave the charts 263 and 264 DIP with a 1 DIP line.
+  At scale 2, closed the left chart, added a chart again and tested Tab
+  from the ellipsis and Enter on **×**. Reset restored the SYN sample.
+- **Dock layouts passed.** Dragged beside the vertical line, enabled
+  **Stack panes vertically**, then dragged beside the horizontal line.
+  At scales 1 and 2, the visible line and transparent target measured
+  1/7 and 2/14 pixels respectively. The scale 2 drags moved the dividers
+  150 and 80 pixels from presses 4 pixels off the line.
+- **Reload passed.** Early runs exposed a retained chart parent after
+  reloading the template, unequal initial widths and extra document
+  borders. Rebuilt the preview controls on reload, reset both proportions
+  and removed the adjoining borders. Rechecked the layouts. At each scale,
+  a temporary heading appeared, an invalid property produced a reload
+  error and restoring the source recovered the toolbar in the same process.
+  Ctrl+R and normal exit succeeded. Removed all temporary edits.
+
 # Fluent 2 rollout
 
 2026-12-29, TAU-61 working tree on `90e942f`. See the

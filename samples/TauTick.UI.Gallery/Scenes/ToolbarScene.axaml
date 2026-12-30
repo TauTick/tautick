@@ -1,22 +1,19 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:gallery="using:TauTick.UI.Gallery" x:DataType="gallery:GalleryState"
-             xmlns:ui="using:TauTick.UI" xmlns:chart="using:TauTick.Charting"
+             xmlns:dock="using:Dock.Controls.ProportionalStackPanel" xmlns:ui="using:TauTick.UI" xmlns:chart="using:TauTick.Charting"
              x:Class="TauTick.UI.Gallery.Scenes.ToolbarScene" Classes="tau">
   <StackPanel Spacing="12" Margin="16">
     <TextBlock Text="Toolbar and content tabs" Classes="tauHeading" />
     <TextBlock Text="SYNTHETIC · invented minute bars, including a gap and known zero volume" TextWrapping="Wrap" />
-    <Grid ColumnDefinitions="*,Auto,*" Height="332">
-      <Grid x:Name="LeftPane" RowDefinitions="Auto,*">
-        <ui:ChartToolbar x:Name="Toolbar" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
-        <chart:BarChart x:Name="PreviewChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="BarChart" />
-      </Grid>
-      <ui:WidgetChooser x:Name="LeftChooser" />
-      <Border x:Name="Divider" Grid.Column="1" Width="2" Background="{DynamicResource TauBorder}" />
-      <ui:WidgetChooser x:Name="RightChooser" Grid.Column="2" />
-      <Grid x:Name="RightPane" Grid.Column="2" RowDefinitions="Auto,*">
-        <ui:ChartToolbar x:Name="OtherToolbar" CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
-        <chart:BarChart x:Name="RightChart" Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="RightChart" />
-      </Grid>
-    </Grid>
+    <dock:ProportionalStackPanel x:Name="Preview" Height="332">
+      <dock:ProportionalStackPanel.Resources>
+        <DataTemplate x:Key="ChartPane" x:DataType="gallery:GalleryState">
+          <Grid RowDefinitions="Auto,*">
+            <ui:ChartToolbar CanFit="True" OpenCommand="{Binding Open}" IndicatorsCommand="{Binding Indicators}" />
+            <chart:BarChart Grid.Row="1" Focusable="True" AutomationProperties.AutomationId="BarChart" />
+          </Grid>
+        </DataTemplate>
+      </dock:ProportionalStackPanel.Resources>
+    </dock:ProportionalStackPanel>
     <TextBlock Text="{Binding Result}" TextWrapping="Wrap" AutomationProperties.AutomationId="SceneResult" />
   </StackPanel>
 </UserControl>

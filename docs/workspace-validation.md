@@ -1,3 +1,60 @@
+# Single-pane tabs and chart close
+
+2026-12-30, [TAU-64](https://linear.app/mitjasiska/issue/TAU-64/start-tabs-with-one-full-width-pane-and-close-widgets-in-one-click),
+working tree on `bd1f2951c3a8541d66ad413fc7e93a189552517e`. Final source and
+test diff SHA-256 `73073b8a795b85c7c04becc50aa6a6219bba1448bcf9d50e224dc1765c65d742`
+from `git diff --binary -- . ':(exclude)*.md'` with no staged or untracked
+changes. Earlier entries record previous toolbar heights and tab defaults.
+
+Ubuntu 24.04.5, SDK 10.0.116, Avalonia 12.2.2, Dock 12.2.0, Debug.
+Native checks used private 2560 × 1800 Xvfb displays, Openbox, D-Bus,
+a temporary profile, PID-scoped AT-SPI, XTEST input and inspected captures
+outside Git. Desktop used light at scale 1 and dark at scale 2. A temporary
+version 3 workspace put a two-chart group beside an empty pane at 61/39.
+The first chart used the synthetic [ESZ2023 MBO recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+at M1. The other chart was blank.
+
+- **Build and tests passed.** Locked solution restore, Debug solution build
+  without restore (zero warnings or errors), then `dotnet test` with
+  `--no-build --no-restore` for Desktop (489), UI (41), Charting (71) and
+  Replay Inspector (26). Covered keyboard close, focus after Dock replaces
+  presenters, both split directions, grouped siblings, all-empty layouts,
+  tab transfer, replay cursor, and a synthetic CSV viewport and VWAP
+  through close and disk save/load. Early focus checks failed when the
+  old presenter cleared focus. Deferring focus until layout settled fixed
+  both close directions.
+- **Headless Skia passed.** Inspected the restored group and chooser at
+  1200 × 760 and 560 × 500, then the expanded chart at 560 × 500. The
+  warning compacted to an icon. The controls and **×** stayed on one row.
+- **Desktop at scale 1 passed.** Created a tab, filled the full-width
+  chooser, added a chart, dragged 2 pixels beside the divider and closed
+  the left chart. The survivor filled 1200 DIP. Tab from **…** and Enter
+  closed the last chart and retained the chooser. Restored the saved
+  group and empty pane, closed the chooser and split the group below.
+  A drag 2 pixels below the line moved it 70 pixels. Added a third chart
+  beside the lower chart and closed it. The upper chart stayed 266 DIP
+  high and the lower chart regained 1200 DIP width. Closed the upper
+  chart and saved **Edited**. Added a chart and loaded **Edited** again.
+  The saved tree and reopened workspace had one chart and no divider.
+- **Desktop at scale 2 passed.** Restarted with the edited layout and
+  resized to 560 DIP. Measured 48-pixel toolbars and close buttons,
+  a 2-pixel divider and a 14-pixel hit area. Dragging 4 pixels off the
+  line resized the panes. Added VWAP, selected 12:00–12:01 UTC, paused
+  replay, zoomed and tested adding and closing a chart. The chart kept
+  focus and its replay position. After stepping to record 9 and restarting,
+  the full-width captures before adding and after closing the right chart
+  were identical. The accessible clock stayed at 07:00:02.000 EST, record 9.
+- **Native gallery passed.** [Toolbar, Dock layouts and reload checks](../samples/TauTick.UI.Gallery/VALIDATION.md#single-pane-tabs-and-dividers)
+  covered both scales.
+
+**Windows interaction pending.** Before merge, an authorized verifier in
+an isolated interactive Windows session should repeat the Desktop and
+gallery scenarios above at normal and increased scaling. Record the
+revision, OS and scale, inspect native captures of wide and narrow rows,
+both divider directions and the reopened layout, and report keyboard
+focus, hit targets, surviving chart state and gallery reload recovery.
+Linux and headless checks do not establish Windows behavior.
+
 # Fluent 2 Desktop and Replay Inspector
 
 2026-12-29, TAU-61 working tree on `90e942fbb6942dba1d864852cb81611c73969fd2`.
