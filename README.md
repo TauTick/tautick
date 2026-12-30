@@ -19,6 +19,11 @@ Requires Git and a stable .NET 10 SDK (10.0.114 or later in the 10.0 line). [SDK
 
 On Linux, run `bash ./run.sh` from the repository root. [Linux requirements](docs/development.md#build-test-and-launch)
 
+Each launch builds Desktop and its dependencies in a fresh Debug directory.
+Closing Desktop removes that build by default. Your saved workspaces stay in
+your profile. For faster repeated builds, use the [incremental SDK commands](docs/development.md#build-test-and-launch).
+See [temporary verification and retention](docs/development.md#temporary-builds) to run tests or keep a build for inspection.
+
 ## Quick start
 
 Choose **Menu → Appearance → Light** or **Dark** in any workspace window.
