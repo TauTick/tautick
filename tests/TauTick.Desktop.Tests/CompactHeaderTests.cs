@@ -14,6 +14,48 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class WorkspaceTests
 {
+    [AvaloniaFact]
+    public async Task DetachedRestoreSurvivesInitialNativeSizingAndTracksLaterUserResizes()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var tab = owner.AddTab(host.Model, split: true);
+            owner.DetachTab(tab);
+            var saved = owner.Capture();
+            var normal = new WindowGeometry(40, 50, 560, 642, false);
+            saved.Windows[1] = saved.Windows[1] with { Geometry = normal };
+
+            var restore = owner.RestoreAsync(saved);
+            var detached = owner.Windows[1].Host!;
+            // A native resize can arrive after Show and the header's posted
+            // restore, while the initial layout is still settling.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                detached.Height = 426;
+                detached.UpdateLayout();
+            }, DispatcherPriority.Default);
+            await restore;
+            detached.UpdateLayout();
+            Assert.Equal(new Size(560, 642), detached.ClientSize);
+            Assert.Equal(normal, owner.Capture().Windows[1].Geometry);
+
+            detached.Width = 600;
+            detached.Height = 470;
+            detached.UpdateLayout();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var resized = owner.Capture();
+            Assert.Equal(normal with { Width = 600, Height = 470 }, resized.Windows[1].Geometry);
+            await owner.RestoreAsync(resized);
+            Assert.Equal(new Size(600, 470), owner.Windows[1].Host!.ClientSize);
+            Assert.Equal(tab.Id, owner.Windows[1].SelectedTabId);
+        }
+        finally { owner.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
