@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop.Workspace;
@@ -33,10 +32,8 @@ internal sealed partial class ReplayOwner
         {
             var seeds = await Task.Run(async () =>
             {
-                await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
-                await CsvInputSnapshot.CopyVerifiedRecordingAsync(paths, range.Revision, snapshot, token).ConfigureAwait(false);
-                using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(snapshot,
-                    Source.Instrument.Symbol, cancellation: token, instrumentId: range.InstrumentId));
+                using var input = await ReplayInput.OpenAsync(Source, paths, range.Revision, token).ConfigureAwait(false);
+                using var session = MarketDataSession.ForCursorInspection(input.Reader(token));
                 _ = new IntervalReplay(session, range, token);
                 return missing.ToImmutableDictionary(price => price, price => ReplayPriceHistory.Seed(session, price));
             }, token);

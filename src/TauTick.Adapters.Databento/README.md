@@ -6,7 +6,7 @@ mappings and translates CME records into ordered updates for recorded-day prepar
 
 For research replay, the first selected row identifies the instrument’s channel. If earlier records on that channel flagged a loss, the reader rewinds the verified private copy once and streams those notices in original record order. This avoids collecting an unbounded prefix while the channel is unknown. Ordinary history preparation retains only the initial loss and timing constraints needed for aggregate coverage.
 
-On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Version 7 added the crossing event for each boundary. Version 8 added the earliest and latest non-snapshot exchange times from the selected instrument, excluding channel notices from other instruments. Version 9 includes initial same-channel gap notices in the exchange watermark at the first completed event. The first open rebuilds older entries under a new key. [Inspector cache and replay](../../docs/replay-inspector.md#browse-a-recording) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
+On a recorded-day cache miss, MarketData streams those updates to aggregate completed trades, confirmed coverage and replay boundaries. The cache stores the compressed revision, selected contract and 15-second intervals alongside the first and last observed file index timestamps and whether every record has a reliable index. Version 7 added the crossing event for each boundary. Version 8 added the earliest and latest non-snapshot exchange times from the selected instrument, excluding channel notices from other instruments. Version 9 includes initial same-channel gap notices in the exchange watermark at the first completed event. The first open rebuilds older entries under a new key. [Headless cache and replay checks](../../docs/replay-workflow.md#portable-checks) · [Production day import on Linux](../../docs/historical-candle-generation.md#production-day-import-on-linux)
 
 For [regular historical charts](../../docs/local-history.md#regular-chart-overviews), [ReadChartHistory](History/ChartHistory.cs) checks the selected paths, revisions and contract against the shared history catalog. Saved revision mismatches stop preparation of the changed recording. Matching file metadata permits reuse of verified M1 contributions and their final publication context. A single file supplies range boundaries from its indexed clock for range selection and playback. The workspace keeps sequential replay and on-demand footprint preparation on the verified recording.
 
@@ -85,7 +85,7 @@ December 2013 definition for `CLZ3` cannot supply a tick for November 2023
 or obscure a matching December 2023 definition. An explicit source expiration
 can establish coverage beyond the month in the raw symbol. [Databento definition fields](https://databento.com/docs/schemas/instrument-definitions)
 
-For local files, Desktop and the Inspector check the decoded sibling definitions
+For local files, Desktop checks the decoded sibling definitions
 even when the full year is known. A constant tick uses the outright definition's
 positive `min_price_increment` in billionths of a point. The adapter resolves
 the time-ordered updates for each matching maturity independently. Exactly one

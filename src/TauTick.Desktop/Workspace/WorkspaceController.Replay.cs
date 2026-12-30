@@ -160,7 +160,7 @@ internal sealed partial class WorkspaceController
 
     private static string? SavedReferenceMismatch(CsvInputReference chart, CsvInputReference group)
     {
-        if (!chart.MatchesContent(group)) return "The recording revision differs from the saved group.";
+        if (!chart.MatchesReplay(group)) return "The recording revision differs from the saved group.";
         if (chart.InstrumentId.HasValue && chart.InstrumentId != group.InstrumentId ||
             chart.Symbol is not null && group.Symbol is not null && chart.Symbol != group.Symbol)
             return "The source instrument or contract differs from the saved group.";
@@ -186,7 +186,7 @@ internal sealed partial class WorkspaceController
         // Older layouts have no explicit origin. Preserve an agreeing membership even while its file is missing.
         if (member.SameBoundary(group.Setup)) return chart with { ReplayOrigin = new(id) };
         if (groups.Values.Any(other => other.Id != id && other.Instrument == group.Instrument && other.Input is not null &&
-            group.Input.MatchesContent(other.Input) && group.Input.InstrumentId == other.Input.InstrumentId &&
+            group.Input.MatchesReplay(other.Input) && group.Input.InstrumentId == other.Input.InstrumentId &&
             other.Setup is { } setup && member.SameBoundary(setup)))
         {
             error = "The chart's saved replay setup conflicts with the referenced group.";

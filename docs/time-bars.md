@@ -41,7 +41,7 @@ half-open exchange-time range at its enclosing completed cursor. In-memory sourc
 must explicitly supply those ranges; the absence of trades alone proves nothing.
 Overlapping and adjacent ranges are merged only after applying the as-of limit.
 
-The version 1 synthetic day source explicitly confirms contiguous coverage at each completed trade event. Its final no-action record confirms the rest of the UTC day. The Inspector can therefore show partial coverage at an interval's ending replay cursor and complete coverage in the historical day. [Generated source contract](market-data-engine.md#generated-utc-days)
+The version 1 synthetic day source explicitly confirms contiguous coverage at each completed trade event. Its final no-action record confirms the rest of the UTC day. Desktop can therefore show partial coverage at an interval's ending replay cursor and complete coverage in the historical day. [Generated source contract](market-data-engine.md#generated-utc-days)
 
 `TimeBarInterval.Coverage` is Complete, Partial or Missing. `IsClosed` describes
 clock progress and `IsComplete` requires both closure and complete coverage.
@@ -133,7 +133,7 @@ also exercise nanosecond boundaries, unfinished events, late publication and cov
 
 Regular Overview uses [shared history](local-history.md#regular-chart-overviews) for M1, M5, M15, M30, H1 and H4. H4 starts at 00:00 UTC and every four hours thereafter. The final watermark can close a preceding day’s candle. A later selected recording can contribute to that candle or correct it after closure. The correction carries the publishing recording and its local record number. Omitted recordings contribute no coverage or prices. A selected file can still confirm a quiet interval on a neighboring exchange date. The chart preserves elapsed UTC time across gaps.
 
-For range selection and playback of a single file, the workspace takes the completed record before each 15-second watermark crossing from the indexed clock. The Inspector stores these boundaries with its 15-second bars. Version 7 of that cache added the crossing event, version 8 added selected exchange activity bounds and version 9 accounts for initial same-channel gap notices at first publication. A print published in a crossing event can correct a closed child interval while its parent is still forming. A parent correction must follow the parent’s own crossing.
+For range selection and playback of a single file, the workspace takes the completed record before each 15-second watermark crossing from the indexed clock. The separate recorded-day cache used by the verifier stores these boundaries with its 15-second bars. Version 7 of that cache added the crossing event, version 8 added selected exchange activity bounds and version 9 accounts for initial same-channel gap notices at first publication. A print published in a crossing event can correct a closed child interval while its parent is still forming. A parent correction must follow the parent’s own crossing.
 
 For a single recording, historical detail is a second, cancellable streaming read of the verified recording. An ordered UTC grid of 1,440 minutes retains executed quantities at their exact billionth-unit prices. Higher timeframes sum each side at each price. Per-chart projections share the minute basis. Bars and coverage come from the same verified day. Footprint grids identify the revision, symbol, instrument ID, interval, UTC origin and completed publication cursor.
 
@@ -171,7 +171,7 @@ their chart.
 dotnet test tests/TauTick.Desktop.Tests --configuration Release --filter FullyQualifiedName~IndicatorTests
 ```
 
-The [Inspector](replay-inspector.md) and [workspace](workspace.md#replay-a-recorded-range) use the same rule for recorded-day replay boundaries. The Inspector maintains 15-second cursor buckets. The workspace publishes candles and Bid × Ask rows at each chart’s selected timeframe and supports seeking within the selected UTC interval. Tick bars and strategy execution remain proposed. Native platform acceptance and recording-based measurements are tracked in the [workspace validation record](workspace-validation.md#replay-groups).
+[Workspace replay](workspace.md#replay-a-recorded-range) uses the same boundary rule for a recording or generated day. It publishes candles and Bid × Ask rows at each chart’s selected timeframe and supports seeking within the selected UTC interval. Tick bars and strategy execution remain proposed. Native platform acceptance and recording-based measurements are tracked in the [workspace validation record](workspace-validation.md#replay-groups).
 
 ## Shared replay projections
 

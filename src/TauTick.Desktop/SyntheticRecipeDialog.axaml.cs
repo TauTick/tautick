@@ -2,7 +2,7 @@ using System.Globalization;
 using Avalonia.Controls;
 using TauTick.MarketData;
 
-namespace TauTick.ReplayInspector;
+namespace TauTick.Desktop;
 
 internal partial class SyntheticRecipeDialog : Window
 {

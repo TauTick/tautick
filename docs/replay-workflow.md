@@ -1,6 +1,6 @@
 # TauTick replay and research workflow
 
-Use the workspace to pin a price, inspect changes in resting liquidity and revisit the exact event on linked charts. The offline command below reports quantities at the same completed source records. The standalone Replay Inspector also browses a recorded UTC day and replays a selected interval. Later sections propose extensions to a month, strategies and live inputs. [Workspace price inspection](workspace.md#inspect-resting-liquidity) · [Replay Inspector](replay-inspector.md) · [Platform status](platform-status.md) · [Entry Trigger experiment](recorded-session-research.md)
+Use the workspace to pin a price, inspect changes in resting liquidity and revisit the exact event on linked charts. The offline command below reports quantities at the same completed source records. Desktop can also generate a day offline. Later sections propose extensions to a month, strategies and live inputs. [Workspace price inspection](workspace.md#inspect-resting-liquidity) · [Generate a day](workspace.md#generate-synthetic-data-offline) · [Platform status](platform-status.md) · [Entry Trigger experiment](recorded-session-research.md)
 
 ## Offline replay command
 
@@ -123,6 +123,18 @@ dotnet test tests/TauTick.MarketData.Tests -c Release
 dotnet test tests/TauTick.Adapters.Databento.Tests -c Release
 ```
 
+The [depth](../tests/Fixtures/depth.dbn.zst) and [trades-only](../tests/Fixtures/trades.dbn.zst) fixtures contain invented SYN events. At completed record 6 a cancellation leaves 7 bid at 99 while the best bid stays at 100. Expect a second report at EOF. [Parity tests](../tests/TauTick.Adapters.Databento.Tests/PlaybackParityTests.cs) compare the recording with bounded simulated-live batches at completed cursors. The trades-only source reports depth unavailable.
+
+Run the CLI from the repository root. For the Python commands use the [local recording setup](sample-data/README.md#verify-a-local-daily-mbo-recording) with its pinned packages and active environment.
+
+```sh
+dotnet run --project src/TauTick.Replay -- tests/Fixtures/depth.dbn.zst --symbol SYN --at 6 --price 99
+python -B -m unittest discover -s scripts/verify-candles
+python -B scripts/verify-candles/verify_day.py tests/Fixtures/depth.dbn.zst SYN 2023-11-14 12:00:15 99
+```
+
+The independent decoder checks UTC starts, OHLCV and coverage for all 5,760 intervals on fresh and cached reads. The later interval's opening and ending books at 99 must match uninterrupted replay at records 6 and 10. For the [private October 28 reference](esz6-candle-verification.md), use the same command with the verified local path followed by `ESZ6 2026-10-28 12:00:00 7760.75`.
+
 ### Private reference-day verification
 
 On the reference ES day the opening snapshot closed at record **9,378**. The
@@ -157,7 +169,7 @@ clearly labeled synthetic data in public demonstrations and shared fixtures.
 [TauTick sample-data guide](sample-data/README.md) ·
 [Databento CME conventions](https://databento.com/docs/datasets/glbx-mdp3)
 
-**Proposed month workflow.** The Inspector currently opens and caches one UTC day at a time. For a month, the user would open the dataset once. TauTick would stream through its trade records to
+**Proposed month workflow.** For a month, the user would open the dataset once. TauTick would stream through its trade records to
 build and cache candles. Subsequent chart opens use those candles for a fast
 overview, and replay reads detailed events for the selected interval and its
 required preceding history. The same trade records can also supply footprints
@@ -226,7 +238,7 @@ recording, including loads already in progress.
 
 ## Indicators, strategies, and future chart trading
 
-Today the main workspace runs each chart’s studies on the bars it displays. For a recorded MBO day, studies use the selected timeframe and see only bars available at the published cursor during replay. The standalone Inspector separately supports event stepping. The proposed workspace integration would let a trader add or reconfigure
+Today the main workspace runs each chart’s studies on the bars it displays. For a recorded MBO day, studies use the selected timeframe and see only bars available at the published cursor during replay. Desktop steps one completed event at a time. The proposed workspace integration would let a trader add or reconfigure
 a study while the chart and book keep advancing. During warmup, the manager should
 show progress as the study reads the required shared history and catches up in event
 order. Its result must use only information available at the current replay position.
@@ -308,13 +320,11 @@ This sequence records the design proposal. The current implementation and its li
 1. **Reconstruct and verify one ESZ6 book.** TAU-15 delivered the sequential CLI
    and source-independent book. The [reference-day verification](#private-reference-day-verification)
    records the independent checks, throughput and memory measurements.
-2. **Build the headless engine and exercise it in a standalone Replay Inspector.**
-   The session, trade-derived bars, simulated feed and single-day interval replay are implemented in their respective hosts.
+2. **Exercise the headless engine with Desktop and the CLI.**
+   The workspace supports event stepping, indicators and replay groups.
    The [engine delivery plan](market-data-engine.md#delivery-order-and-acceptance)
-   specifies the first inspector, month browsing, repeatable strategy runs, seeks
-   and live parity. The proposed workspace integration would use the same session and exercise
-   a running indicator addition and two linked charts using a single stream.
-   Retain the [ES acceptance scenarios](#es-replay-acceptance-scenarios) for that integration.
+   covers month browsing, repeatable strategy runs, seeks and live parity.
+   Retain the [ES acceptance scenarios](#es-replay-acceptance-scenarios) for integration checks.
 3. **Compare TPO with volume profile.** Start with one question about an observable
    reaction around the prior session's point of control. TPO uses time brackets
    at a price. Volume profile uses traded quantity. Use the same session

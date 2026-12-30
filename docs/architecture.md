@@ -5,7 +5,7 @@ This reference owns production responsibilities, direct project dependencies and
 [![TauTick production project dependencies and Desktop recorded MBO replay](assets/architecture.png)](assets/architecture.png)
 
 The diagram shows production project dependencies and recorded MBO replay as of
-2026-12-23. [Open the full-size PNG](assets/architecture.png) or edit the
+2026-12-23, before the retirement of Replay Inspector. The [current ownership table](#current-ownership) lists the eight remaining production projects. [Open the full-size PNG](assets/architecture.png) or edit the
 [Draw.io source](assets/architecture.drawio).
 
 <details>
@@ -23,8 +23,8 @@ The left panel shows the **.NET 10 runtime** enclosing all nine production proje
 The nested **Avalonia / Skia** boundary contains Desktop, ReplayInspector, UI and Charting.
 Windows and Linux are the native platform targets. The separate **source-adapter**
 and **domain/calculation** boundaries contain plain .NET code without Avalonia.
-The dated diagram shows Avalonia 12.1.5. The same project graph now uses 12.2.2.
-Desktop, Replay Inspector and the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog)
+The dated diagram shows Avalonia 12.1.5. Current projects use 12.2.2.
+Desktop and the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog)
 load the same [Fluent 2 presentation resources](../src/TauTick.UI/README.md#fluent-2-conventions).
 The hosts supply the Avalonia and Dock themes. The gallery owns its preview controls,
 fixtures and live reload. Charting continues to render the chart's own colors.
@@ -48,8 +48,7 @@ For [cache maintenance](local-history.md#cache-maintenance), Desktop retains the
 
 In the left panel, black arrows point from a consumer to a **direct `ProjectReference` dependency**.
 Purple components use Avalonia. Blue and green components build independently of Avalonia.
-Desktop and ReplayInspector share a box because both executables directly reference the
-same four projects. Desktop additionally references TauTick.Runtime for the research workflow. Chart presentation and drawing share the Charting project.
+Desktop now owns the native replay workflow and also references TauTick.Runtime for research. Chart presentation and drawing share the Charting project.
 
 Blue arrows in the right panel follow **recorded MBO replay in Desktop** from the verified
 recording through the adapter, the MarketData session and the replay worker to the chart.
@@ -60,10 +59,9 @@ same viewport as the candles. [Footprint contract](time-bars.md#recorded-day-and
 
 | Project | Responsibility |
 | --- | --- |
-| [TauTick.Desktop](../src/TauTick.Desktop) | Owns workspace windows, the [application menu](../src/TauTick.Desktop/Workspace/WorkspaceMenu.axaml) and its commands, content tabs, chart documents, CSV and MBO loading, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
+| [TauTick.Desktop](../src/TauTick.Desktop) | Owns workspace windows, the [application menu](../src/TauTick.Desktop/Workspace/WorkspaceMenu.axaml) and its commands, content tabs, chart documents, CSV and MBO loading, recipe storage and day selection, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
 | [TauTick.Runtime](../src/TauTick.Runtime) | In-process .NET coordination for research history, interval detail, portable observations and independent replay groups. References MarketData and the Databento adapter. |
-| [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures, generated days and simulated live input. Owns recipe file I/O, day selection, playback controls, worker lifetime and display frames. |
-| [TauTick.UI](../src/TauTick.UI/README.md#where-ui-belongs) | Shared design resources, styles, reusable controls and native window decorations. Desktop supplies the header menu and Replay Inspector uses just the title and captions. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) previews shared states with synthetic data. The library guide maps the feature controls still housed here to their owners. |
+| [TauTick.UI](../src/TauTick.UI/README.md#where-ui-belongs) | Shared design resources, styles, reusable controls and native window decorations. Desktop supplies the header menu. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) previews shared states with synthetic data. The library guide maps the feature controls still housed here to their owners. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles, per-price levels and study results. |
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs, decodes compressed MBO records and owns recorded-day cache I/O and input revision checks. Also owns the separate SQLite history catalog and indexed series files. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and [local history loads](local-history.md). Reports depth and optional candle and trade observations at completed source positions. |
@@ -81,7 +79,7 @@ The first step applies earlier publications to reconstruct the opening state. St
 A request canceled before processing or rejected for an invalid clock leaves the reader usable. Once an MBO advance starts consuming records, failure or cancellation closes the reader and releases its read-ahead reservation. A retry on that instance throws `ObjectDisposedException`. The last accepted frame remains valid. Desktop resumes by rebuilding a reader from its clock, exact cursor and channel notice. This also preserves event order when several publications have the same timestamp. Candle-only replay computes each frame from the supplied minutes and can retry a canceled projection directly.
 
 Desktop verifies the local input and builds the initial candle overview from minute CSV bars or the selected MBO history on a worker. The adapter reuses verified M1 entries after checking metadata for each original. The indexed publication clock supplies record boundaries when selecting a range, starting replay or restoring playback. Overview restores a saved highlight from its UTC endpoints alone. The six in-memory MBO projections include the bar fingerprints for study binding. Only an explicit **Load footprint detail** request prepares historical price levels for a single recording. Desktop retains the minute basis and requested projections for that chart. Range replay warms a fresh MarketData session from the verified recording. A workspace replay owner holds one verified snapshot, reader, book and clock for independent replay or a named group. MarketData applies each event once and updates supported timeframe aggregates. At each eligible event the replay worker updates the requested bar-based VWAP calculations in Studies. The owner publishes candles, footprints and VWAP results with the same generation and completed cursor to member chart documents. Charting draws their prepared data. The [indicator contract](indicators.md) describes how corrections and per-chart anchors work.
-MarketData seeds a pinned price from the opening book, observes both sides at each completed event and sums that event's published trades by price. Desktop holds the current quantities and bounded history in the same frame as the candles. A price added during playback uses an independent read offset in the verified temporary file. Once its reconstructed cursor reaches the foreground's committed record, that worker takes over the price at the next event. Linked charts share the foreground reader and book. [Selected-price contract](workspace.md#inspect-resting-liquidity)
+MarketData seeds a pinned price from the opening book, observes both sides at each completed event and sums that event's published trades by price. Desktop holds the current quantities and bounded history in the same frame as the candles. A price added during playback uses an independent reader over the verified temporary file or generated day. Once its reconstructed cursor reaches the foreground's committed record, that worker takes over the price at the next event. Linked charts share the foreground reader and book. [Selected-price contract](workspace.md#inspect-resting-liquidity)
 
 The chart keeps its historical overview while Desktop prepares the first replay frame.
 Failed replacement keeps the accepted chart. Desktop discards results from closed or
@@ -96,13 +94,10 @@ identity. Downloaded inputs remain outside Git, following the
 
 The offline replay command observes the [headless session](replay-workflow.md#headless-session)
 and reports depth at requested positions and EOF. Cursor inspection adds the session's
-15-second candle and latest trade to those reports. The [Replay Inspector](replay-inspector.md)
-uses the session's cursor-inspection mode for recorded or simulated input. For day
-browsing, the adapter hashes the compressed input and reads or builds a cached day.
-MarketData streams completed-event trades and coverage to build interval aggregates and replay boundaries. Resting orders and depth levels are reconstructed during replay. Selecting a candle stops
-active replay and displays its historical summary from the loaded day. Choosing
-**Replay this interval** starts a worker that reopens the recording, verifies its
-revision and advances a fresh session to the interval's opening position.
+15-second candle and latest trade to those reports.
+
+For [generated days](workspace.md#generate-synthetic-data-offline), Desktop reads version 1 recipes from the local profile outside the recording catalog. It verifies the recipe file and persists its reference, UTC date and day revision. MarketData identifies a day by generator version, instrument, seed and UTC date. The recipe's bounds constrain selection. `RecordedDay.Import` consumes that day's generated events and produces intervals and a timeline for the same six projections. Desktop's replay, footprint and price readers each open the accepted day at a fresh cursor. No DBN import, recording cache or provider identity is involved.
+
 Replay group members share a playback clock and completed-event cursor while each
 chart controls its own timeframe and viewport. See [platform status](platform-status.md)
 for native validation and performance evidence.

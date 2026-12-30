@@ -67,7 +67,7 @@ public sealed class DataLibraryTests
                 folders.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var library = Assert.Single(calendar.OwnedWindows.OfType<DataLibraryWindow>());
                 Assert.True(library.IsDialog);
-                var panel = Assert.IsType<DataLibraryPanel>(library.Content);
+                var panel = library.Panel;
                 await Wait(panel);
                 if (enterPath)
                 {
@@ -101,7 +101,7 @@ public sealed class DataLibraryTests
             Assert.False(library.IsDialog);
             Assert.True(main.IsEnabled);
             Assert.Same(chart, main.Chart);
-            await Wait((DataLibraryPanel)library.Content!);
+            await Wait(library.Panel);
         }
         finally { main.Close(); }
     }
@@ -117,7 +117,7 @@ public sealed class DataLibraryTests
         try
         {
             library.Show();
-            var panel = (DataLibraryPanel)library.Content!;
+            var panel = library.Panel;
             await Wait(panel);
             Assert.False(panel.FindControl<Button>("Rescan")!.IsEnabled);
             panel.FindControl<TextBox>("FolderPath")!.Text = source;
@@ -128,7 +128,7 @@ public sealed class DataLibraryTests
             File.Delete(path);
             library = new DataLibraryWindow(profile.FullName);
             library.Show();
-            panel = (DataLibraryPanel)library.Content!;
+            panel = library.Panel;
             await Wait(panel);
             InventoryItem FileRow() => Assert.IsType<InventoryItem>(Assert.Single(panel.FindControl<ListBox>("Files")!.Items));
             Assert.Equal("New", FileRow().Status);
@@ -156,7 +156,7 @@ public sealed class DataLibraryTests
             var start = new DateTimeOffset(2023, 11, 14, 12, 0, 0, TimeSpan.Zero);
             await history.GetBarsAsync(new("ESZ2023", start, start.AddMinutes(2)), TimeSpan.FromMinutes(1), stop);
             window.Show();
-            var panel = Assert.IsType<DataLibraryPanel>(window.Content);
+            var panel = window.Panel;
             await Wait(panel);
             async Task Click(string name)
             {

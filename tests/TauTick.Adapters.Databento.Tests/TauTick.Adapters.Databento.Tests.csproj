@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <None Include="../Fixtures/*.dbn.zst" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
     <ProjectReference Include="../../src/TauTick.Replay/TauTick.Replay.csproj" />
   </ItemGroup>

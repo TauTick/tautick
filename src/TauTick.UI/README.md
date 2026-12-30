@@ -17,11 +17,11 @@ exercise it in Desktop. The shared header and gallery need no edits.
 
 | What | Owner and next change |
 | --- | --- |
-| Light and Dark resources, typography, spacing, icons, common control styles | TauTick.UI. Change the shared resource or template once. For example, both production hosts use the same keyboard focus treatment on `Button.tau`. |
-| Window decorations | TauTick.UI. Desktop and Replay Inspector both need native hit testing, drag regions and restore geometry around their client content. A row of ordinary buttons alone cannot provide those behaviors. Each host supplies its own menu or title. |
+| Light and Dark resources, typography, spacing, icons, common control styles | TauTick.UI. Change the shared resource or template once. For example, Desktop and the gallery use the same keyboard focus treatment on `Button.tau`. |
+| Window decorations | TauTick.UI. Desktop windows need native hit testing, drag regions and restore geometry around their client content. A row of ordinary buttons alone cannot provide those behaviors. Each host supplies its own menu or title. |
 | `ChartToolbar`, `ContentTabBar`, `ContentTabHeader`, `WidgetChooser` | Desktop owns chart actions, content tabs and widget choices. Keep new actions there. When changing these compositions, separate the workspace choices from reusable styling and window behavior. Preserve tab identity and drag handling. |
-| `DataLibraryPanel`, instrument picker (`HistoryPicker`, `RecordingMonth`) | Desktop owns the inventory, cache and selection flows. Keep changes to those screens with their Desktop windows. Extract a calendar primitive only if production consumers need the same interaction. |
-| `ReplayGroupControl`, `ReplayPriceControl` and toolbar transport | Desktop owns group, seek and price interactions. Replay Inspector owns its separate source and playback controls. Both can use shared icon and button styles. |
+| `DataLibraryPanel`, instrument picker (`HistoryPicker`, `RecordingMonth`) | Desktop owns the inventory, recipe, cache and selection flows. Keep changes to those screens with their Desktop windows. Extract a calendar primitive only if production consumers need the same interaction. |
+| `ReplayGroupControl`, `ReplayPriceControl` and toolbar transport | Desktop owns group, seek and price interactions. Use shared icon and button styles. |
 | `SettingsPanel`, sample drafts and `PresentationCommand` | Preview only. The gallery owns the drafts. Move the panel and command adapter there when revisiting them. Desktop has its own indicator editor. |
 
 The feature controls and sample panel above still live in TauTick.UI.
@@ -76,7 +76,7 @@ after the state transition and decoration insets settle; this preserves normal
 bounds on Windows and avoids retained maximized dimensions or cumulative inset
 loss on Linux at scale 2.
 
-Replay Inspector uses the same header with `TitleOnly="True"`. The title
+The header also supports `TitleOnly="True"`. The title
 acts as a drag handle and the workspace menu and tabs stay hidden. The caption
 targets, decoration roles and maximize/restore state follow the same code path.
 
@@ -126,6 +126,8 @@ the callback on other platforms.
 
 Call `HistoryPicker.BeginRefresh` and `FocusFilter` before awaiting catalog retrieval. The filter and Cancel stay available while the previous selection is unavailable. The host owns native window activation. Completing a refresh applies the current filter and leaves focus where the user moved it.
 
+When only part of the list is available, pass the usable choices and an optional `warning` to `HistoryPicker.ShowContracts`. The warning stays in `PickerSummary` alongside selection feedback during searches and date edits. `BeginRefresh` clears it. For a blocking error, `ShowError` clears the selection, hides the dates and disables Open. Changing the timeframe cannot restore a hidden choice. The user can search or select a source from the list to see its dates again.
+
 `HistoryPicker.ShowContracts` receives symbols, friendly names, presentation labels, timeframe names, optional saved dates and callbacks for descriptions and preview. `RecordingMonth` presents each Monday-first grid. At widths below 640 DIP the months stack. Both palettes use teal availability marks, an amber outline at each endpoint and a muted fill between. Day tooltips and accessible names share the host’s detail. The picker shows one tooltip across both months. Keyboard navigation cancels pending hover detail and a stationary pointer leaves focus detail visible. `PickerDates` reports both inclusive dates, a year only on confirmation, timeframe and explicit choices by date. A choice key is opaque to the control. The filter puts exact case-insensitive symbol matches ahead of substring matches. Closing the list with the same contract preserves the range, its anchor, source choices and timeframe. When competing instrument entries have a `SourceLabel`, the filter waits for an explicit list choice, even for an exact match. A verified saved choice can still be selected on entry. Desktop supplies a disabled preview for a saved selection whose recordings cannot be verified. Desktop supplies the adapter’s valid choices, omission option and final validation. The picker raises `OpenRequested`, `FoldersRequested` and `Canceled`. Use the [calendar scenes](../../samples/TauTick.UI.Gallery/README.md#calendar-scenes) to check keyboard traversal, labels and reset.
 
 Desktop handles **Menu → Data Library…**. `DataLibraryPanel` raises `ImportRequested` for **Import MBO or CSV…** (`ImportFile`), `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
@@ -134,7 +136,7 @@ The inventory supports multiple recording selections. **Manage cache…** (`Mana
 
 ## Resources, fonts and component authoring
 
-Desktop, Replay Inspector and the [gallery](../../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) load `Fluent2Theme`, `DockFluentTheme`, `TauTick.UI.Theme` and `TauTick.UI.FluentDesign` in that order. All three use `.WithInterFont()` in the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`; the `TauFont` resource addresses the same bundled font. No external asset download is needed.
+Desktop and the [gallery](../../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog) load `Fluent2Theme`, `DockFluentTheme`, `TauTick.UI.Theme` and `TauTick.UI.FluentDesign` in that order. Both call `.WithInterFont()` on the native AppBuilder. Consumers supply `Avalonia.Fonts.Inter`. The `TauFont` resource addresses the same bundled font. No external asset download is needed.
 
 `Theme.axaml` defines the base font, body size, gap, panel and control padding, minimum button height, border width, corner radius and chart action brushes. `TauButton` owns the button template and real hover, pressed, disabled and keyboard-focus feedback. `Button.tau` selects it; `UserControl.tau` applies shared typography. Toggle selection and error examples use shared values while native input, editing, focus navigation, selectors, popups and accessibility retain Avalonia's foundations. Unclassified existing product controls retain their framework themes.
 
@@ -144,7 +146,7 @@ The explicit `Theme : Styles` class gives the resource source a stable reload id
 
 ## Fluent 2 conventions
 
-Desktop and Replay Inspector follow the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
+Desktop follows the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
 
 The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 24 DIP action strip stable as the surrounding palette changes.
 
@@ -167,14 +169,13 @@ Paths prefixed with `Lucide` are adapted from [lucide-static 1.96.0](https://www
 
 ## Design decisions and checks
 
-Edit shared values and templates here. Exercise the affected gallery scenes at compact and wide sizes with real input, then check the production hosts. The gallery never writes preview settings back to source.
+Edit shared values and templates here. Exercise the affected gallery scenes at compact and wide sizes with real input, then check Desktop. The gallery never writes preview settings back to source.
 
 From the repository root, after the [initial gallery setup](../../samples/TauTick.UI.Gallery/README.md#setup-and-launch):
 
 ```sh
 dotnet test tests/TauTick.UI.Tests --no-build --no-restore
 dotnet test tests/TauTick.Desktop.Tests --no-build --no-restore
-dotnet test tests/TauTick.ReplayInspector.Tests --no-build --no-restore
 ```
 
 Build affected projects first after C# changes. Tests cover meaningful bindings, availability, commands, settings drafts and deterministic scene setup/reset; desktop tests cover the production import/chart/indicator seam. AXAML/template/resource changes also require the native edit → reload → inspect → exercise → refine loop. Source inspection and headless tests cannot establish native behavior. See the [validation record](../../samples/TauTick.UI.Gallery/VALIDATION.md) for actual checks and platform limits.

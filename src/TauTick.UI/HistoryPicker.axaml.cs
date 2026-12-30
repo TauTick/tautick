@@ -35,6 +35,7 @@ public partial class HistoryPicker : UserControl
     private IReadOnlyList<PickerContract> contracts = [];
     private IReadOnlyList<string> widths = [];
     private string? initialWidth;
+    private string? sourceWarning;
     private readonly Dictionary<DateOnly, string> choices = [];
     private DateOnly cursor, first, last, anchor, visible;
     private IPointer? dragging;
@@ -124,7 +125,7 @@ public partial class HistoryPicker : UserControl
         };
         Months.PointerCaptureLost += (_, _) => dragging = null;
         ArrangePicker();
-        if (initialWidth != null) ShowContracts(contracts, widths, initialWidth);
+        if (initialWidth != null) ShowContracts(contracts, widths, initialWidth, warning: sourceWarning);
     }
 
     private void ArrangePicker()
@@ -143,34 +144,55 @@ public partial class HistoryPicker : UserControl
 
     public void BeginRefresh()
     {
+        sourceWarning = null;
         Folders.IsEnabled = Contract.IsEnabled = WidthChoice.IsEnabled = false;
         Contract.ItemsSource = null;
         ShowError("Reading the saved catalog…");
     }
 
-    public void ShowContracts(IReadOnlyList<PickerContract> items, IReadOnlyList<string> timeframes, string timeframe)
+    public void ShowContracts(IReadOnlyList<PickerContract> items, IReadOnlyList<string> timeframes, string timeframe,
+        PickerContract? preferred = null, string? warning = null)
     {
         contracts = items;
+        sourceWarning = warning;
         widths = timeframes;
         initialWidth = timeframe;
         Folders.IsEnabled = Contract.IsEnabled = WidthChoice.IsEnabled = true;
         WidthChoice.ItemsSource = timeframes;
         WidthChoice.SelectedItem = timeframe;
-        FilterContracts(items.FirstOrDefault(c => c.Saved != null));
+        if (preferred != null)
+        {
+            writing = true;
+            Filter.Text = "";
+            writing = false;
+        }
+        FilterContracts(preferred ?? items.FirstOrDefault(c => c.Saved != null));
     }
 
     public void ShowError(string message)
     {
         ShowDetail(null);
+        // A later preview (for example a timeframe change) must have no hidden choice to reopen.
+        writing = true;
+        Contract.SelectedItem = null;
+        writing = false;
         Empty.Text = message;
         Empty.IsVisible = true;
         DatesRow.IsVisible = Calendar.IsVisible = Open.IsEnabled = false;
-        Expiry.Text = Summary.Text = "";
+        Expiry.Text = "";
+        ShowSummary(null);
         SelectionLabel.IsVisible = false;
         Filter.PlaceholderText = "Symbol or name";
     }
 
     public void FocusFilter() => Filter.Focus();
+
+    private void ShowSummary(string? message)
+    {
+        Summary.Text = sourceWarning == null ? message : string.IsNullOrEmpty(message) ? sourceWarning
+            : $"{message}\n{sourceWarning}";
+        Summary.IsVisible = !string.IsNullOrEmpty(Summary.Text);
+    }
 
     private void FinishSearch()
     {
@@ -196,7 +218,7 @@ public partial class HistoryPicker : UserControl
             : firstMatch?.SourceLabel == null ? firstMatch : null;
         writing = false;
         // Rebuilding the list when search finishes need not change the instrument.
-        if (previous != null && ReferenceEquals(previous, Selected))
+        if (Calendar.IsVisible && previous != null && ReferenceEquals(previous, Selected))
         {
             SelectionLabel.IsVisible = string.IsNullOrEmpty(Filter.Text);
             UpdatePreview();
@@ -209,9 +231,10 @@ public partial class HistoryPicker : UserControl
         choices.Clear();
         if (Selected is not { } item)
         {
-            ShowError(contracts.Count == 0 ? "No recordings yet. Add a folder or import a file in Data Library."
+            ShowError(contracts.Count == 0 && sourceWarning == null
+                ? "No data yet. Use Data Library to add a folder, import a file or generate synthetic data."
                 : Contract.Items.FirstOrDefault() is PickerContract match
-                    ? $"Multiple recordings match {match.Symbol}. Choose a source from the instrument list."
+                    ? $"Multiple sources match {match.Symbol}. Choose a source from the instrument list."
                     : "No matching instruments.");
             return;
         }
@@ -367,7 +390,7 @@ public partial class HistoryPicker : UserControl
             button.Classes.Set("selected", selected);
             button.Classes.Set("endpoint", day == first || day == last);
             button.IsTabStop = day == cursor;
-            AutomationProperties.SetName(button, (selected ? "Selected " : "") + "UTC recording day · " +
+            AutomationProperties.SetName(button, (selected ? "Selected " : "") + "UTC day · " +
                 ((TextBlock)ToolTip.GetTip(button)!).Text);
         }
     }
@@ -377,9 +400,8 @@ public partial class HistoryPicker : UserControl
         if (Selected == null || WidthChoice.SelectedItem == null) return;
         var preview = Selected.Preview(Dates);
         Expiry.Text = (SelectionLabel.IsVisible ? "" : Selected.Symbol + " · ") + preview.Expiry;
-        Summary.Text = invalid ? "Enter ordered UTC dates as DD MMM YYYY or YYYY-MM-DD."
-            : string.IsNullOrEmpty(preview.Message) ? Selected.SourceLabel : preview.Message;
-        Summary.IsVisible = !string.IsNullOrEmpty(Summary.Text);
+        ShowSummary(invalid ? "Enter ordered UTC dates as DD MMM YYYY or YYYY-MM-DD."
+            : string.IsNullOrEmpty(preview.Message) ? Selected.SourceLabel : preview.Message);
         Open.IsEnabled = !invalid && preview.CanOpen;
         YearRow.IsVisible = preview.ConfirmYear;
         if (!rebuild) return;

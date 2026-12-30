@@ -56,8 +56,8 @@ public sealed partial class RecordingSelectionTests
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var choice = Assert.IsType<HistoryChoice>(await result);
             Assert.Equal(ChartTimeframe.M30, choice.Timeframe);
-            Assert.Equal(selected.Dates, choice.Selection.Dates);
-            Assert.Equal([alternate, last], choice.Selection.Files.Select(f => f.Header.Path));
+            Assert.Equal(selected.Dates, choice.Selection!.Dates);
+            Assert.Equal([alternate, last], choice.Selection!.Files.Select(f => f.Header.Path));
         }
         finally { host.Close(); chart.Close(); restored.Close(); }
     }

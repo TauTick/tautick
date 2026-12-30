@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using Microsoft.Win32.SafeHandles;
-using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 
 namespace TauTick.Desktop.Workspace;
@@ -12,7 +11,7 @@ internal sealed record ReplayWork((long Records, long Applications) Published, (
 internal sealed partial class ChartReplay
 {
     private ImmutableHashSet<long> requestedPrices;
-    private FileStream? priceSource;
+    private ReplayInput? priceSource;
     private CancellationTokenSource? pricePreparation;
     internal Task PriceConfiguration { get; private set; } = Task.CompletedTask;
     private (long Records, long Applications) publishedWork, decodedWork;
@@ -52,9 +51,7 @@ internal sealed partial class ChartReplay
         try
         {
             token.ThrowIfCancellationRequested();
-            using var snapshot = new ReplaySnapshotReader(priceSource!.SafeFileHandle);
-            using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(snapshot,
-                source.Instrument.Symbol, cancellation: token, instrumentId: range.InstrumentId));
+            using var session = MarketDataSession.ForCursorInspection(priceSource!.Reader(token));
             var replay = new IntervalReplay(session, range, token);
             var seeds = SeedPrices(prices, session);
             var histories = seeds;

@@ -1,3 +1,118 @@
+# Synthetic days in Desktop
+
+2026-12-30, TAU-69 working tree on `3b7ac4103f87bbe5f90ba3a2abcf86c0916b2fee`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2 X11 at 100%,
+isolated 1450 × 1050 Xvfb, Openbox, D-Bus and temporary profile. The
+first Desktop assembly SHA-256 was
+`2319de4749eddc666a0d5add66e5dacf4a6deb192b1f69d2c0b54a13ed624527`.
+Native input, AT-SPI readouts and inspected captures covered these steps.
+
+1. In [Data Library](workspace.md#generate-synthetic-data-offline) create a
+   **Custom range** from 2028-01-01 through 2028-03-30 at seed 314. Choose
+   March 30 directly in the selector. Check M1 at 11:00 UTC for OHLC
+   91.50 / 91.75 / 91 / 91.75 and volume 22. Add VWAP, load footprint
+   detail, zoom in and stretch the price axis. The row at 91.25 shows 0 × 8.
+2. Select that candle and pin 91. Exercise Play and Pause. From the opening
+   position at record 15843, three **Step event** commands reach record 15852
+   (11:00:17 UTC). Expect 23 bid at 91 and 21 offered at 91.25. Close and
+   reopen Desktop. The restored frame must retain the exact record and book.
+   Step again for 15855 with 16 bid at 91.
+3. Generate only March 30 with the same seed. Compare the same candle and
+   stepped book. Verify a February 2028 recipe contains 29 dates and remove it.
+   Open an unsupported version 2 recipe, then a valid version 1 file with a
+   different seed. Cancel the selector. The paused chart remains at 15852.
+4. Open the [ESZ2023 fixture](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+   through **Import MBO or CSV…**. Select the 12:00 UTC candle on November 14,
+   2023 and pin 99. Step from record 5 to 6. The bid there goes from 12 to 0
+   while the best bid stays at 100.
+
+Linux passed. After the recorded-input verification fix, Desktop assembly
+`5140e9ef53d6618493b8ebc8b450fd6723b7455e11bdbdcac0e7e59df6be9f34`
+restored the single day at 15852 and passed the recording check on M5.
+Headless Skia showed readable seeds and wrapped dates at 440 × 480 and
+760 × 680. [GeneratedDayTests](../tests/TauTick.Desktop.Tests/GeneratedDayTests.cs)
+compare all generated records, the six candle projections and exact restored
+state including the forming candle, selected price, group cursor and footprints.
+The [Windows run](#windows-verification-of-synthetic-days) repeated this
+walkthrough and both selector checks below.
+
+## Instrument selector source availability
+
+The TAU-69 follow-up on the same base and isolated Linux setup used Desktop
+assembly SHA-256 `82eeb26c4e85040cda5f80c5e95dfc5cd6b7af3d9772e0288c9c0b00c802e727`.
+Native input and inspected captures verified both failures in a disposable profile.
+
+1. Register the ESZ2023 fixture above and open March 30 from a March 29–30,
+   2028 recipe at seed 314. Deny access to the profile’s `SyntheticRecipes`
+   folder. The selector warned about synthetic recipes through an unmatched
+   search and an **ESZ2023** search. Escape kept the synthetic chart. Reopening
+   and choosing November 14, 2023 loaded the recorded chart at M1.
+2. Restore recipe access and deny access to the profile’s `history` folder
+   (SQLite error 14). **Data Library… → Synthetic data… → Choose date…**
+   displayed the recipe and a recording catalog warning. Searching **SYN-GEN**
+   and choosing March 30 opened the M1 chart.
+3. Restore access and reopen the selector. Both sources were available without
+   a rescan, the warning cleared and ESZ2023 opened again.
+
+Headless Skia showed the warning, recipe dates and Open button at 390 × 430
+and 744 × 554 DIP.
+
+## Recipe changes before date selection
+
+2026-12-30, TAU-69 on the same base and isolated Linux setup. Desktop used
+the assembly above with updated TauTick.UI SHA-256
+`c11fd2a6372c43da4d3439cda05bdb33a28a338eddea64d8c3ef2abaed3bfc53`.
+Native input and inspected captures verified both cases below. In each,
+select the January 1–March 30, 2028 recipe at seed 314 in Data Library,
+then change its file in the disposable profile before clicking **Choose date…**.
+
+1. With March 30 open from the single-day recipe at the same seed, pause M1
+   replay at record 15852. Replace the range recipe with invalid JSON.
+   Change M1 to M5. The error stayed visible with dates hidden and **Open
+   chart** disabled. Clicking it had no effect. After Escape the chart and
+   clock capture matched the original byte for byte, including 23 bid at 91
+   and 21 offered at 91.25. Stepping reached 15855 with 16 bid at 91.
+2. With the ESZ2023 fixture registered and the chart empty, delete the
+   range recipe. Changing M5 to M1 and clicking **Open chart** left the
+   picker open and the chart empty. Selecting ESZ2023 in the list showed
+   November 14, 2023 and enabled opening that recording at M1.
+
+With the recording catalog also inaccessible, the warning remained while
+searching **SYN-GEN** restored the single-day calendar. Cancel kept the
+paused replay. In the [gallery](../samples/TauTick.UI.Gallery/README.md#calendar-scenes),
+a failed search kept Open disabled through a timeframe change. Searching
+**ESH7** restored the dates. Reset, wide layout and keyboard selection
+worked after recovery from an intentional markup error.
+
+## Windows verification of synthetic days
+
+On 2026-12-30 the TAU-69 working tree on `3b7ac4103f87bbe5f90ba3a2abcf86c0916b2fee`
+passed on Windows 11 Pro x64 build 26300, .NET SDK 10.0.302, Debug,
+Avalonia 12.2.2 at 100% scaling. The tested source archive had SHA-256
+`1b596242aa6dc96d930ff76b2fab8c6932e024f6719f095cf7cdfcc957509629`.
+All 422 files matched its manifest before and after the run. The checks
+used a disposable Desktop profile, UI Automation, native mouse and keyboard
+input and inspected window captures. Higher display scales and GPU performance
+were outside this run.
+
+- **Generate and replay.** March 30, 2028 at seed 314 produced the same
+  11:00 UTC M1 candle and stepped book alone and in the January 1–March 30
+  recipe. VWAP and footprint detail loaded, with 0 × 8 at 91.25. The capture
+  after restart matched the paused frame at record 15852 byte for byte.
+  One more step reached 15855 with 16 bid at 91. February had 29 days.
+  Removal, version 1 import at seed 315 and version 2 rejection passed.
+  With the ESZ2023 fixture, the bid at 99 fell from 12 to 0 at record 6.
+- **Select a source.** Denying access to each folder separately produced
+  a warning and left the other source usable. Restoring access brought
+  both sources back without a rescan. After recipe damage or removal,
+  changing timeframe kept **Open chart** disabled. Escape preserved the
+  paused frame. On an empty chart, explicitly selecting ESZ2023 enabled
+  opening November 14, 2023.
+- **Gallery.** Compact and wide previews passed in both palettes. The
+  calendar recovered from an unmatched search and an intentional AXAML
+  error in the same process. After reset, keyboard selection extended the
+  range from October 30 through November 2.
+
 # Desktop menu and shared window decorations
 
 2026-12-30, TAU-67 working tree on `87ed161392e6cb01391143b4fcb99aca6ac63bba`.
@@ -1596,7 +1711,7 @@ Records 5 and 6 close separately at 12:00:01.000000037 UTC. Record 22 closes two
 
 On Windows 11 x64 at 100%, a chart click picked 99 on candles. On Ubuntu 22.04.5 x64 under WSL2, native X11/Skia ran on private Xvfb displays at 100% and 200%, with a private D-Bus session and profile. A chart click picked 99 on a footprint. The drivers used Windows UI Automation or AT-SPI to locate controls and native pointer/keyboard input on the plot. Opening history at 30 showed both tied rows and the six-contract execution. Selecting 5 showed 12 bid and zero offered. Step to 6 showed zero on both sides. Closing and reopening the saved layout at 5 rebuilt the 12 bid readout. The chart retained its original M1 time and manual price ranges. The shared gallery exercised the same selector, clear and reset controls with its separate synthetic scene.
 
-The CLI agreed at 5 and 6 on this fixture. On the [bundled SYN depth recording](../src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst), both records close at 12:00:14.999999999 UTC. The bid at 99 goes from 12 to 7, with the best prices still 100 and 101. The [workspace regression cases](../tests/TauTick.Desktop.Tests/WorkspaceReplayPriceTests.cs) also check 101 qualifying events, an unfinished event, a pin joining an advancing replay, superseded requests, linked and independent cursors, and restore with replaced or missing input.
+The CLI agreed at 5 and 6 on this fixture. On the [bundled SYN depth recording](../tests/Fixtures/depth.dbn.zst), both records close at 12:00:14.999999999 UTC. The bid at 99 goes from 12 to 7, with the best prices still 100 and 101. The [workspace regression cases](../tests/TauTick.Desktop.Tests/WorkspaceReplayPriceTests.cs) also check 101 qualifying events, an unfinished event, a pin joining an advancing replay, superseded requests, linked and independent cursors, and restore with replaced or missing input.
 
 ```sh
 dotnet run --project src/TauTick.Replay -- tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst --symbol ESZ2023 --inspect-cursor --price 99 --at 5 --at 6 --at 22 --at 27 --at 30 --at 31

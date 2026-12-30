@@ -29,6 +29,7 @@ Resolve the team by its key and the project by its linked URL when using Linear 
 
 ## Market data and validation
 
+- Desktop’s [Data Library](docs/workspace.md#generate-synthetic-data-offline) owns generated-day workflows. The [headless replay and verification fixtures](docs/replay-workflow.md#portable-checks) live in [tests/Fixtures](tests/Fixtures).
 - Follow the [sample-data guide](docs/sample-data/README.md). Keep downloaded market data, private recordings, archives and credentials outside Git. Commit instructions, source links and clearly identified synthetic fixtures.
 - Preserve instrument identity, timestamp meaning and precision, source ordering, and coverage. Distinguish unavailable data from zero values; do not infer footprint detail from OHLCV bars.
 - Use the [PR verification guide](docs/pr-verification.md) to choose checks before implementation and revisit them at review. Include results, outstanding checks and `Windows interaction pending` (yes/no with reason) in handoffs and PRs, even when supplying the PR body directly. Never use the owner's active Windows desktop for input, focus changes or capture without explicit permission for that session.

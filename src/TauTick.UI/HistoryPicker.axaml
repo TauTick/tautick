@@ -17,7 +17,7 @@
     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
       <TextBlock Text="Select instrument" Classes="tauHeading" VerticalAlignment="Center" />
       <Button x:Name="Folders" Grid.Column="1" Content="Data Library…" Classes="tau quiet"
-              AutomationProperties.AutomationId="ManageFolders" ToolTip.Tip="Import files or manage folders and cache" />
+              AutomationProperties.AutomationId="ManageFolders" ToolTip.Tip="Generate synthetic data, import files or manage folders and cache" />
       <Button x:Name="Dismiss" Grid.Column="2" Classes="tau quiet" Width="32" Padding="0" ToolTip.Tip="Close"
               AutomationProperties.Name="Close" AutomationProperties.AutomationId="ClosePicker">
         <ui:VectorIcon Classes="caption" Data="{DynamicResource CaptionClose}" />
@@ -79,7 +79,7 @@
                   <Path Data="M0 0 L18 0" StrokeThickness="3" Stroke="{DynamicResource TauMuted}" StrokeDashArray="1,1" VerticalAlignment="Center" />
                   <TextBlock Text="Unchecked" Classes="tauCaption" />
                 </StackPanel>
-                <TextBlock Margin="7,2" Text="No bar = no file" Classes="tauCaption" />
+                <TextBlock Margin="7,2" Text="No mark = unavailable" Classes="tauCaption" />
               </WrapPanel>
             </StackPanel>
           </Border>

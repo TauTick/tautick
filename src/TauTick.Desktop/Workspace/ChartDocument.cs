@@ -35,7 +35,7 @@ public sealed partial class ChartDocument : IChartDocument
         LocalMarketData? historyCache = null)
     {
         Id = id;
-        this.prepareFootprints = prepareFootprints ?? ReadFootprintsAsync;
+        this.prepareFootprints = prepareFootprints;
         var files = picker ?? new CurrentWindowPicker(this);
         Session = reader is null
             ? new CsvViewerSession(files, () => _restoreYear, ChooseContract, historyCache)

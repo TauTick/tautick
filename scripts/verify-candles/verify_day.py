@@ -1,4 +1,4 @@
-"""Compare fresh and cached Inspector days to the independent DBN decoder, in separate processes."""
+"""Compare fresh and cached recorded days to the independent DBN decoder, in separate processes."""
 import hashlib
 import sys
 import tempfile

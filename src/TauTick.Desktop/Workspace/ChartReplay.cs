@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using TauTick.Adapters.Databento;
 using TauTick.MarketData;
 using TauTick.Studies;
 
@@ -87,12 +86,8 @@ internal sealed partial class ChartReplay : IDisposable
             }
             using var wake = time.CreateTimer(_ => { lock (gate) Monitor.PulseAll(gate); }, null,
                 Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            var snapshot = priceSource = CsvInputSnapshot.CreateTemporaryFile();
-            await CsvInputSnapshot.CopyVerifiedRecordingAsync(paths, range.Revision, snapshot, token).ConfigureAwait(false);
-            await snapshot.FlushAsync(token).ConfigureAwait(false);
-            using var input = new ReplaySnapshotReader(snapshot.SafeFileHandle);
-            using var session = MarketDataSession.ForReplayGroup(new DatabentoMboReader(input, source.Instrument.Symbol,
-                cancellation: token, instrumentId: range.InstrumentId), source.Day!.StartUtc);
+            priceSource = await ReplayInput.OpenAsync(source, paths, range.Revision, token).ConfigureAwait(false);
+            using var session = MarketDataSession.ForReplayGroup(priceSource.Reader(token), source.Day!.StartUtc);
             var replay = new IntervalReplay(session, range, token);
             var executions = new EventExecutions();
             session.TradePublished += executions.Add;
@@ -181,7 +176,7 @@ internal sealed partial class ChartReplay : IDisposable
 
     // Matching member copies use the group's verification. A differing recovery copy must be valid
     // in its own right before restore can replace it with a newer shared boundary.
-    internal static string? VerifyMemberCopy(ReplaySetup setup, WorkspaceSource source, Stream snapshot, CancellationToken stop)
+    internal static string? VerifyMemberCopy(ReplaySetup setup, WorkspaceSource source, ReplayInput snapshot, CancellationToken stop)
     {
         if (source.Day is not { } day) return null;
         try
@@ -189,9 +184,7 @@ internal sealed partial class ChartReplay : IDisposable
             if (setup.Selection is not null) day.PrepareBoundaries(stop);
             var range = setup.VerifySelection(day);
             if (range is null || setup.Cursor is not { } cursor) return null;
-            snapshot.Position = 0;
-            using var session = MarketDataSession.ForCursorInspection(new DatabentoMboReader(snapshot,
-                source.Instrument.Symbol, cancellation: stop, instrumentId: day.InstrumentId));
+            using var session = MarketDataSession.ForCursorInspection(snapshot.Reader(stop));
             while ((session.LastComplete?.Record ?? 0) < cursor.Record && session.Step())
                 stop.ThrowIfCancellationRequested();
             if (session.LastComplete != cursor || EligibleAt(session, range) > setup.Clock)
