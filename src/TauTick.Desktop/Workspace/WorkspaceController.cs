@@ -25,6 +25,7 @@ internal sealed partial class WorkspaceController : IChartHost
     internal WorkspaceWindow ActiveWindow { get; private set; }
     internal ContentTab? SelectedTab => ActiveWindow.SelectedTab;
     internal ChartDocument InitialChart { get; }
+    internal DisplayTimePreference DisplayTime { get; }
     internal string Name { get; set; } = "Workspace";
     internal string? Notice { get; private set; }
     internal bool PersistenceBusy { get; private set; }
@@ -70,8 +71,10 @@ internal sealed partial class WorkspaceController : IChartHost
         finally { _savingForExit = false; }
     }
 
-    internal WorkspaceController(IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null)
+    internal WorkspaceController(IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null,
+        DisplayTimePreference? displayTime = null)
     {
+        DisplayTime = displayTime ?? new();
         ActiveWindow = new(Guid.NewGuid());
         _windows.Add(ActiveWindow);
         var initial = AddTab(ActiveWindow);

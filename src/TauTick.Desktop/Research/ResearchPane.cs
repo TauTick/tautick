@@ -77,8 +77,14 @@ internal sealed class ResearchPane
         Activity.IsVisible = false;
         Activity.Show(new([], []));
         Chart.IsVisible = true;
-        if (View is { } view)
-            title.Text = $"{Name}    {view.Input.Instrument.Symbol}   ·   {view.Width:g}   ·   {view.Start:u} – {view.End:u}" +
+        Relabel(Chart.DisplayZone);
+    }
+
+    public void Relabel(DisplayTimeZone zone)
+    {
+        Chart.DisplayZone = zone;
+        if (Chart.IsVisible && View is { } view)
+            title.Text = $"{Name}    {view.Input.Instrument.Symbol}   ·   {view.Width:g}   ·   {zone.Format(view.Start)} – {zone.Format(view.End)}" +
                 (view.Provisional ? "   ·   provisional prefix" : "");
     }
 

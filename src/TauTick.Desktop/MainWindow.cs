@@ -42,7 +42,8 @@ public sealed class MainWindow : Window
     public CsvViewerSession Session => Controller.InitialChart.Session;
 
     public MainWindow(IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null, string? notice = null, WorkspaceStore? store = null)
-        : this(new WorkspaceController(reader, picker), null, store, true)
+        : this(new WorkspaceController(reader, picker, new DisplayTimePreference(
+            store == null ? DesktopStorage.Root : Path.GetDirectoryName(store.Path))), null, store, true)
     { if (notice is not null) SetStatus(notice); }
 
     internal MainWindow(WorkspaceController controller, WorkspaceWindow model, WorkspaceStore? store)
@@ -57,7 +58,8 @@ public sealed class MainWindow : Window
         Store = store; _startup = startup;
         var menu = new WorkspaceMenu();
         _header.ApplicationMenu = menu;
-        menu.Research.Click += (_, _) => new Research.ResearchWindow().Show(this);
+        menu.TimeZone.Click += async (_, _) => await new TimeZoneDialog(Controller.DisplayTime).ShowDialog(this);
+        menu.Research.Click += (_, _) => new Research.ResearchWindow(DesktopStorage.Root, Controller.DisplayTime).Show(this);
         menu.Library.Click += (_, _) =>
         {
             if (OwnedWindows.OfType<DataLibraryWindow>().FirstOrDefault() is { } library) library.Activate();

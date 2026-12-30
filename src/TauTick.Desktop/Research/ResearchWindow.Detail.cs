@@ -1,4 +1,5 @@
 using System.Globalization;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.Runtime;
 
@@ -6,13 +7,28 @@ namespace TauTick.Desktop.Research;
 
 internal partial class ResearchWindow
 {
+    private ActivityBar? inspected;
+
     private void DescribeActivity()
     {
+        inspected = null;
         DescribeFootprint();
         Pick.IsEnabled = active.View != null && !active.Activity.IsVisible;
         ActivityInfo.Text = active.Activity.IsVisible ? "Hover to inspect observed prints. Purple marks uncertain boundaries." : "";
         SessionCoverage.Text = string.Join("\n", active.Activity.View.Series.Sessions.Select(s =>
             $"{s.Start:yyyy-MM-dd HH:mm} UTC · warmup {s.Warmup?.ToString() ?? "not needed"} · selection {s.Selection}"));
+    }
+
+    private void InspectActivity(ActivityBar bar)
+    {
+        inspected = bar;
+        ActivityInfo.Text = $"Session {Zone.Format(bar.Session)} · prints {bar.Prints} · volume {bar.Volume} · {(bar.Partial ? "partial" : "threshold met")}\n" +
+            $"Coverage from session open · {bar.Coverage}{(bar.Coverage == TradeCoverageStatus.Complete ? "" : " · uncertain boundaries")}\n" +
+            $"Open {bar.Open}   High {bar.High}   Low {bar.Low}   Close {bar.Close}\n" +
+            $"First {Zone.FormatNanoseconds(bar.First.Print.Position.EventNanoseconds)} · record {bar.First.Print.Position.Record}\n" +
+            $"Last {Zone.FormatNanoseconds(bar.Last.Print.Position.EventNanoseconds)} · record {bar.Last.Print.Position.Record}\n" +
+            string.Join("\n", bar.Levels.Rows.Reverse().Select(l =>
+                $"{l.PriceNanos / 1e9m}    {l.SellVolume} × {l.BuyVolume}   ?{l.UnknownVolume}"));
     }
 
     private ResearchInput SelectedInput() => Current.Input.Source == null
@@ -92,7 +108,7 @@ internal partial class ResearchWindow
         var loaded = new List<string>();
         foreach (var slice in active.Detail.OrderBy(d => d.Start))
         {
-            loaded.Add($"{slice.Kind} · {Format(slice.Start)} – {Format(slice.End)} UTC");
+            loaded.Add($"{slice.Kind} · {Zone.Format(slice.Start)} – {Zone.Format(slice.End)}");
             if (slice.Coverage is { } coverage && !coverage.Any(r => r.StartNanoseconds <= HistoryProjection.Nanos(slice.Start)
                 && r.EndNanoseconds >= HistoryProjection.Nanos(slice.End))) loaded.Add("Incomplete coverage · observed prints only");
             if (slice.Trades is { } trades)
@@ -101,16 +117,17 @@ internal partial class ResearchWindow
                 loaded.Add($"{depth.Count:N0} samples · {depth.Count(d => d.HasGap)} with gaps");
         }
         LoadedDetail.Text = "Loaded detail\n" + (loaded.Count == 0 ? "None" : string.Join("\n", loaded));
+        active.Tape.Zone = Zone;
         Tape.ItemsSource = active.Tape;
         Tape.IsVisible = active.Tape.Count != 0;
     }
 
-    internal static string DepthLine(LiquidityColumn column)
+    internal static string DepthLine(LiquidityColumn column, DisplayTimeZone? zone = null)
     {
         string Side(IReadOnlyList<BookLevel> levels) => levels.Count == 0 ? "empty" :
             string.Join("  ", levels.Select(l => $"{l.PriceNanos / 1e9m} × {l.Quantity}"));
         var depth = column.Depth;
-        var at = $"{Format(column.End)} UTC";
+        var at = (zone ?? DisplayTimeZone.Utc).Format(column.End);
         if (depth.Status != DepthStatus.Available) return $"{at}   Depth unavailable · {depth.Status}";
         return $"{at}   {(column.HasGap ? "Gap within interval   " : "")}Bid {Side(depth.Bids)}   Ask {Side(depth.Asks)}";
     }

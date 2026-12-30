@@ -1,3 +1,20 @@
+# Fractional-hour replay clock
+
+2026-12-30, TAU-70 on the [Desktop validation setup](../../docs/workspace-validation.md#chart-and-replay-display-time-zone).
+Debug gallery assembly SHA-256
+`c0d9e91672ab6f97b07a31cebc5f6e63b3db096794602c145f812845b5e1c728`.
+At 100% in Light, the synthetic toolbar showed **05:45:01 UTC+05:45** beside
+the pin at both 1040 and 560 DIP. Inspected captures showed the matching
+offset on the time axis. Play, Pause, Step, Seek UTC and Ctrl+R worked.
+The seek result retained the entered UTC value.
+
+In the same process, changing **Fit** to **All** in the shared toolbar
+updated the visible button. An intentional invalid property on the position
+label produced a reload error at line 89. Correcting it with **OK** and
+restoring **Fit** updated the button again. Reset, Play, Pause and Fit
+worked after recovery. The process exited normally. Native Windows
+verification is pending.
+
 # Desktop and gallery palettes
 
 2026-12-30, TAU-66, [Desktop snapshot and isolated Linux setup](../../docs/workspace-validation.md#desktop-appearance).

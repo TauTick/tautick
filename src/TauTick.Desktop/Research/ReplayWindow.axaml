@@ -3,7 +3,16 @@
         Title="TauTick — Replay group" Width="1140" Height="820" MinWidth="940" MinHeight="600"
         FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*,Auto,Auto,Auto" Margin="{DynamicResource TauPanelPadding}" RowSpacing="8">
-    <TextBlock x:Name="TitleText" AutomationProperties.AutomationId="TitleText" Classes="tauHeading" TextWrapping="Wrap" MaxHeight="54"/>
+    <StackPanel Spacing="4">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="SeriesTitle" AutomationProperties.AutomationId="SeriesTitle" Classes="tauHeading" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="TitleText" AutomationProperties.AutomationId="TitleText" Grid.Column="1" Classes="tauLabel" VerticalAlignment="Center"/>
+      </Grid>
+      <!-- Keep two lines for bookmark details. Longer notes scroll within the header. -->
+      <ScrollViewer x:Name="BookmarkDetails" Height="36">
+        <TextBlock x:Name="BookmarkText" AutomationProperties.AutomationId="BookmarkText" LineHeight="18" TextWrapping="Wrap"/>
+      </ScrollViewer>
+    </StackPanel>
     <WrapPanel Grid.Row="1" ItemSpacing="6" LineSpacing="6">
       <Button x:Name="Play" AutomationProperties.AutomationId="Play" Classes="tau tauPlay" Content="Play"/>
       <Button x:Name="Pause" AutomationProperties.AutomationId="Pause" Classes="tau tauPause" Content="Pause"/>
@@ -15,7 +24,11 @@
       <Button x:Name="Seek" AutomationProperties.AutomationId="Seek" Classes="tau primary" Content="Seek UTC"/>
       <Button x:Name="CancelSeek" AutomationProperties.AutomationId="CancelSeek" Classes="tau" Content="Cancel"/>
     </WrapPanel>
-    <TextBlock x:Name="Clock" AutomationProperties.AutomationId="Clock" Grid.Row="2" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <!-- A longer offset or loss notice can wrap without moving either chart. -->
+    <Grid Grid.Row="2" Height="36">
+      <TextBlock x:Name="Clock" AutomationProperties.AutomationId="Clock" VerticalAlignment="Center"
+                 FontWeight="SemiBold" LineHeight="18" TextWrapping="Wrap"/>
+    </Grid>
     <c:BarChart x:Name="Fast" Grid.Row="3" AutomationProperties.AutomationId="ReplayFastChart"/>
     <TextBlock x:Name="Book" AutomationProperties.AutomationId="Book" Grid.Row="4" TextWrapping="Wrap"/>
     <c:BarChart x:Name="Slow" Grid.Row="5" AutomationProperties.AutomationId="ReplaySlowChart"/>

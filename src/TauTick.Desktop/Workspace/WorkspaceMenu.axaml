@@ -22,6 +22,9 @@
                 AutomationProperties.AutomationId="DarkMode" />
     </MenuItem>
     <Separator />
+    <MenuItem x:Name="Settings" Header="Se_ttings" AutomationProperties.AutomationId="Settings">
+      <MenuItem x:Name="TimeZone" Header="_Time zone…" AutomationProperties.AutomationId="TimeZone" />
+    </MenuItem>
     <MenuItem x:Name="ExitApplication" Header="E_xit application" AutomationProperties.AutomationId="ExitApplication" />
   </MenuItem>
 </Menu>

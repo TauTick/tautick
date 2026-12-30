@@ -296,14 +296,17 @@ public partial class ChartToolbar : UserControl
         double symbol = loaded ? Grow(symbolWidth) : 0;
         Slot("OpenCsv", loaded ? 0 : Grow(162));
         if (select && Fits(66)) primary += Reserve(66);
-        if (picking && position) clock += Grow(142);
+        // Reserve the entire range or clock, including any fractional-hour offset.
+        // A partial zone can change the meaning of the time.
+        var clockWidth = Math.Max(104, 4 + (state?.Position?.Length ?? 0) * 8);
+        if (picking && position) clock += Grow(Math.Max(142, clockWidth - icon));
         // Keep financial values whole. Allow a full digit per character, and
         // fall back to the named pin when only part of the price would fit.
         var pinText = pickingPrice ? " Pick" : price is null ? "" : $" {price}";
         var labelWidth = Math.Max(0, 18 + pinText.Length * 8 - icon);
         if (Fits(labelWidth)) pin += Reserve(labelWidth);
         else pinText = "";
-        if (clock > 0 && !picking && Fits(76)) clock += Reserve(76);
+        if (clock > 0 && !picking && Fits(clockWidth - icon)) clock += Reserve(clockWidth - icon);
         Slot("Step", range && Fits(28) ? Reserve(28) : 0);
         Slot("Stop", range && state?.Clock != null && Fits(28) ? Reserve(28) : 0);
         Slot("Overview", state?.CanOverview == true && Fits(28) ? Reserve(28) : 0);
@@ -335,7 +338,7 @@ public partial class ChartToolbar : UserControl
             target > 60 ? "Independent" : target >= 35 ? "Solo" : "S";
         this.FindControl<VectorIcon>("ClockIcon")!.IsVisible = clock < 52 && !picking;
         this.FindControl<VectorIcon>("PickingIcon")!.IsVisible = picking && clock < 36;
-        Label("PositionLabel").Text = picking && clock < 110
+        Label("PositionLabel").Text = picking && clock < clockWidth
             ? clock < 36 ? "" : state?.ShortPrompt
             : clock < 52 ? "" : state?.Position;
         Label("PinLabel").Text = pinText;

@@ -24,7 +24,7 @@ the same completed event. A trade at the current price can change VWAP through v
 alone. A book-only event keeps the published series. Pause holds the line and Stop
 returns it to the opening cursor. A verified anchor later in the recording waits for
 its first published trade. Check its status in **Indicators…**. [Layout checks](indicators-validation.md#compact-toolbar-and-study-status)
-Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
+The anchor list shows bar starts in the [display time zone](workspace.md#display-time-zone). Changing it preserves the chosen UTC instant, other unapplied settings and the computed series. Panning and zooming preserve the calculation inputs and anchor. New replay bars update the available anchor choices while the manager keeps unapplied edits.
 
 Arithmetic uses checked .NET decimal operations, including the HLC3 sum, product
 and accumulated totals; division follows decimal's representable precision. Any
