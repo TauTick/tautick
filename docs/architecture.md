@@ -26,7 +26,9 @@ and **domain/calculation** boundaries contain plain .NET code without Avalonia.
 The dated diagram shows Avalonia 12.1.5. Current projects use 12.2.2.
 Desktop and the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog)
 load the same [Fluent 2 presentation resources](../src/TauTick.UI/README.md#fluent-2-conventions).
-The hosts supply the Avalonia and Dock themes. The gallery owns its preview controls,
+The hosts supply the Avalonia and Dock themes. Desktop applies the
+[appearance preference](workspace.md#change-appearance) to the application
+and stores it separately from workspace layouts. The gallery owns its preview controls,
 fixtures and live reload. Charting continues to render the chart's own colors.
 Current versions come from [Directory.Build.props](../Directory.Build.props) and
 [Directory.Packages.props](../Directory.Packages.props).
