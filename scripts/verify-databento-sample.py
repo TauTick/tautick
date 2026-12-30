@@ -14,6 +14,23 @@ import json
 from pathlib import Path
 import subprocess
 
+
+def check_equal(field, actual, expected):
+    if actual != expected:
+        raise SystemExit(f"Verification failed for {field}: expected {expected!r}, got {actual!r}")
+
+
+def utc_minute(value, field):
+    # Check all fractional digits before datetime can truncate them to microseconds.
+    main, _, offset = value.replace("Z", "+00:00").partition("+")
+    seconds, _, fraction = main.partition(".")
+    check_equal(f"{field} UTC offset", offset, "00:00")
+    instant = datetime.fromisoformat(seconds + "+00:00")
+    if instant.second or fraction.strip("0"):
+        raise SystemExit(f"Verification failed for {field}: {value!r} is not on a UTC minute boundary")
+    return instant
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("csv", type=Path)
 parser.add_argument("contract_year", type=int)
@@ -29,47 +46,56 @@ run = subprocess.run(
     check=True, capture_output=True, text=True,
 )
 data = json.loads(run.stdout, parse_float=Decimal)
-assert data["Sha256"] == actual_hash
+check_equal("SHA-256", data["Sha256"], actual_hash)
 with path.open(encoding="utf-8-sig", newline="") as stream:
     rows = list(csv.DictReader(stream))
-assert len(rows) == data["Count"] == len(data["Bars"])
-for source, bar in zip(rows, data["Bars"], strict=True):
-    # This minute-only check demands a zero fractional part, avoiding datetime's microsecond truncation.
-    timestamp = source["ts_event"].replace("Z", "+00:00")
-    main, _, offset = timestamp.partition("+")
-    seconds, dot, fraction = main.partition(".")
-    assert not dot or set(fraction) <= {"0"}
-    assert offset == "00:00"
-    start = datetime.fromisoformat(seconds + "+00:00")
-    assert start == datetime.fromisoformat(bar["StartUtc"])
-    assert start + timedelta(minutes=1) == datetime.fromisoformat(bar["EndUtc"])
-    assert bar["Interval"] == "00:01:00"
+bars = data["Bars"]
+instrument = data["Instrument"]
+source = data["Source"]
+coverage = data["Coverage"]
+check_equal("Count", data["Count"], len(rows))
+check_equal("number of bars", len(bars), len(rows))
+if not rows:
+    raise SystemExit("Verification failed: no CSV data rows")
+
+for row, bar in zip(rows, bars, strict=True):
+    timestamp = row["ts_event"]
+    start = utc_minute(timestamp, "ts_event")
+    check_equal(f"{timestamp} StartUtc", utc_minute(bar["StartUtc"], "StartUtc"), start)
+    check_equal(f"{timestamp} EndUtc", utc_minute(bar["EndUtc"], "EndUtc"), start + timedelta(minutes=1))
+    check_equal(f"{timestamp} Interval", bar["Interval"], "00:01:00")
     for field in ("open", "high", "low", "close"):
-        assert Decimal(source[field]) == bar[field.capitalize()], (source["ts_event"], field)
-    assert int(source["volume"]) == bar["Volume"]
-    assert source["symbol"] == data["Instrument"]["Symbol"]
-    assert source["instrument_id"] == data["Source"]["InstrumentId"]
-    assert source["rtype"] == "33" and source["publisher_id"] == "1"
-assert data["Source"]["Provider"] == "Databento"
-assert data["Source"]["Dataset"] == "GLBX.MDP3"
-assert data["Source"]["Schema"] == "ohlcv-1m"
-assert data["Instrument"]["Venue"] == "GLBX"
-assert data["Coverage"]["StartUtc"] == data["Bars"][0]["StartUtc"]
-assert data["Coverage"]["EndUtc"] == data["Bars"][-1]["EndUtc"]
-assert data["Coverage"]["HasGaps"] == any(
+        check_equal(f"{timestamp} {field}", bar[field.capitalize()], Decimal(row[field]))
+    check_equal(f"{timestamp} volume", bar["Volume"], int(row["volume"]))
+    check_equal(f"{timestamp} symbol", instrument["Symbol"], row["symbol"])
+    check_equal(f"{timestamp} instrument_id", source["InstrumentId"], row["instrument_id"])
+    check_equal(f"{timestamp} rtype", row["rtype"], "33")
+    check_equal(f"{timestamp} publisher_id", row["publisher_id"], "1")
+
+check_equal("Source.Provider", source["Provider"], "Databento")
+check_equal("Source.Dataset", source["Dataset"], "GLBX.MDP3")
+check_equal("Source.Schema", source["Schema"], "ohlcv-1m")
+check_equal("Instrument.Venue", instrument["Venue"], "GLBX")
+check_equal("Coverage.StartUtc", coverage["StartUtc"], bars[0]["StartUtc"])
+check_equal("Coverage.EndUtc", coverage["EndUtc"], bars[-1]["EndUtc"])
+has_gaps = any(
     current["StartUtc"] != previous["EndUtc"]
-    for previous, current in zip(data["Bars"], data["Bars"][1:])
+    for previous, current in zip(bars, bars[1:])
 )
+check_equal("Coverage.HasGaps", coverage["HasGaps"], has_gaps)
+
 is_reference = actual_hash == reference_hash
 if is_reference:
-    assert data["Count"] == 960 and data["Instrument"]["Symbol"] == "ESZ5"
-    assert data["Instrument"]["ContractMonth"] == "2025-12-01"
-    assert data["Coverage"]["StartUtc"] == "2025-09-22T00:00:00+00:00"
-    assert data["Bars"][-1]["StartUtc"] == "2025-09-22T15:59:00+00:00"
-    assert data["Coverage"]["EndUtc"] == "2025-09-22T16:00:00+00:00"
+    check_equal("reference Count", data["Count"], 960)
+    check_equal("reference Symbol", instrument["Symbol"], "ESZ5")
+    check_equal("reference ContractMonth", instrument["ContractMonth"], "2025-12-01")
+    check_equal("reference Coverage.StartUtc", coverage["StartUtc"], "2025-09-22T00:00:00+00:00")
+    check_equal("reference last StartUtc", bars[-1]["StartUtc"], "2025-09-22T15:59:00+00:00")
+    check_equal("reference Coverage.EndUtc", coverage["EndUtc"], "2025-09-22T16:00:00+00:00")
+
 print(f"SHA-256: {actual_hash}")
 print("Recorded reference sample" if is_reference else "Different sample revision; reference acceptance not established")
-print(f"Verified all {data['Count']} bars exactly against source; {data['Instrument']['Symbol']}, "
-      f"contract month {data['Instrument']['ContractMonth']}, source instrument {data['Source']['InstrumentId']}")
-print(f"Coverage: [{data['Coverage']['StartUtc']}, {data['Coverage']['EndUtc']}), "
-      f"gaps={data['Coverage']['HasGaps']}; no session-completeness claim")
+print(f"Verified all {data['Count']} bars exactly against source; {instrument['Symbol']}, "
+      f"contract month {instrument['ContractMonth']}, source instrument {source['InstrumentId']}")
+print(f"Coverage: [{coverage['StartUtc']}, {coverage['EndUtc']}), "
+      f"gaps={coverage['HasGaps']}; no session-completeness claim")
