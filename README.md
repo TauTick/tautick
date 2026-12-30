@@ -21,6 +21,9 @@ On Linux, run `bash ./run.sh` from the repository root. [Linux requirements](doc
 
 ## Quick start
 
+Choose **Menu → Appearance → Light** or **Dark** in any workspace window.
+Desktop remembers your choice across workspaces. [Appearance and chart colors](docs/workspace.md#change-appearance)
+
 In the desktop workspace, follow **Choose instrument… → Data Library… → Import MBO or CSV…**. Under `tests/TauTick.Desktop.Tests/Fixtures` in your checkout, open the synthetic market-by-order (MBO) recording. [replay-price-history.mbo.dbn.zst](tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
 
 1. **Replay a candle.** Select contract **ESZ2023** and timeframe **M1**. Choose **Select range**, click the **12:00 UTC** candle, then press **Play**. [Workspace guide](docs/workspace.md#replay-a-recorded-range)

@@ -4,6 +4,8 @@ Use this page to find where a workflow runs, what it can show and which checks c
 
 ## Main desktop workspace
 
+**[Menu → Appearance](workspace.md#change-appearance)** switches every Desktop window between Light and Dark. Desktop remembers the choice across workspaces. [Linux checks and pending Windows verification](workspace-validation.md#desktop-appearance) cover the menu, dialogs, paused replay and restart.
+
 Open **Menu → Research & replay…** for the [historical research workspace](research-workspace.md). It uses the shared MBO library for progressive multi-day charts, explicit detail, grouped footprints, ordinal tick and range bars, depth heatmaps and portable bookmarks. Paired replay charts share a completed-event cursor. Minute CSV offers candle-only playback. [Validation and limitations](workspace-validation.md#historical-research-workspace)
 
 **Menu → Data Library…** opens the [manual folder inventory](workspace.md#manage-recording-folders) alongside those panes. Add and rescan several daily GLBX.MDP3 MBO folders. The catalog shares registrations with Research and direct opens. A scan reads file metadata and new or changed headers. [Windows and Linux checks](workspace-validation.md#data-library)

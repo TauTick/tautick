@@ -1,8 +1,11 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using Dock.Model.Controls;
 using TauTick.Desktop.Workspace;
@@ -14,6 +17,192 @@ namespace TauTick.Desktop.Tests;
 
 public sealed partial class WorkspaceReplayTests
 {
+    private static WorkspaceMenu Menu(MainWindow window) =>
+        Assert.Single(window.GetVisualDescendants().OfType<WorkspaceMenu>());
+
+    private static T HeaderControl<T>(MainWindow window, string id) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().Single(c => AutomationProperties.GetAutomationId(c) == id);
+
+    [Fact]
+    public void AppearanceUsesLaunchOverrideThenSavedChoiceThenSystem()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var preference = new AppearancePreference(directory.FullName);
+            Assert.Equal(ThemeVariant.Default, preference.Load(null));
+            Assert.Equal(ThemeVariant.Dark, preference.Load(" DARK "));
+            Assert.Empty(directory.GetFiles());
+            preference.Save(ThemeVariant.Light);
+            Assert.Equal(ThemeVariant.Dark, preference.Load("dark"));
+            Assert.Equal(ThemeVariant.Light, preference.Load("unknown"));
+            preference.Save(ThemeVariant.Dark);
+            Assert.Equal(ThemeVariant.Dark, new AppearancePreference(directory.FullName).Load(null));
+            File.WriteAllText(Assert.Single(directory.GetFiles()).FullName, "invalid");
+            Assert.Equal(ThemeVariant.Default, preference.Load(null));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task AppearanceFollowsEveryWindowWithoutReplacingThePausedChart()
+    {
+        var app = Application.Current!;
+        var previous = app.RequestedThemeVariant;
+        var host = new MainWindow();
+        var workspace = host.Controller;
+        static void Check(MainWindow window, ThemeVariant theme)
+        {
+            window.UpdateLayout();
+            Assert.Equal(theme, window.ActualThemeVariant);
+            Assert.Equal(theme == ThemeVariant.Light, Menu(window).LightMode.IsChecked);
+            Assert.Equal(theme == ThemeVariant.Dark, Menu(window).DarkMode.IsChecked);
+        }
+        try
+        {
+            app.RequestedThemeVariant = ThemeVariant.Default;
+            host.Show();
+            await WorkspaceTestUi.Ready(host);
+            Check(host, app.ActualThemeVariant);
+            Menu(host).LightMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(ThemeVariant.Light, app.RequestedThemeVariant);
+            Assert.Equal(ThemeVariant.Light, DesktopStorage.Appearance.Load(null));
+            var chart = workspace.InitialChart;
+            await OpenPriceFixture(chart, PriceFixture);
+            chart.SetTimeframe(ChartTimeframe.M1);
+            var study = chart.Studies.Add(VwapDefinition.Id);
+            await chart.Studies.Pending;
+            chart.CreateReplayGroup();
+            var replay = Assert.Single(workspace.ReplayGroups);
+            replay.SetSelection(chart.Source!.Day!.SelectRange(Start, Start.AddMinutes(1)));
+            Assert.True(await replay.Prepare(false, Start.AddSeconds(2), 9));
+            chart.SetViewport(new(Start.Ticks, Start.AddMinutes(1).Ticks), new(96, 103));
+            var detached = workspace.DetachTab(workspace.AddTab(host.Model, "Second")).Host!;
+            await WorkspaceTestUi.Ready(host);
+            Check(detached, ThemeVariant.Light);
+            var surface = chart.LatestChart;
+            var bounds = surface.Bounds;
+            var frame = chart.Frame;
+            Assert.Equal(PlaybackState.Paused, frame!.State);
+            var light = host.Background;
+            Menu(detached).DarkMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(host, ThemeVariant.Dark);
+            Check(detached, ThemeVariant.Dark);
+            Assert.NotEqual(light, host.Background);
+            Assert.Equal(ThemeVariant.Dark, DesktopStorage.Appearance.Load(null));
+            var third = workspace.DetachTab(workspace.AddTab(detached.Model, "Third")).Host!;
+            Check(third, ThemeVariant.Dark);
+            Menu(host).LightMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(host, ThemeVariant.Light);
+            Check(detached, ThemeVariant.Light);
+            Check(third, ThemeVariant.Light);
+            Assert.Equal(light, host.Background);
+            Assert.Same(surface, chart.LatestChart);
+            Assert.Equal(bounds, surface.Bounds);
+            Assert.Same(frame, chart.Frame);
+            Assert.Same(study, Assert.Single(chart.Studies.Instances));
+            Assert.Equal(new Charting.ChartTimeRange(Start.Ticks, Start.AddMinutes(1).Ticks), chart.VisibleTimeRange);
+            Assert.Equal(new Charting.ChartPriceRange(96, 103), chart.ManualPriceRange);
+        }
+        finally
+        {
+            workspace.Close();
+            app.RequestedThemeVariant = previous;
+            File.Delete(Path.Combine(DesktopStorage.Root, "appearance.txt"));
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AppearanceWarningKeepsFailedCloseExplanationAndActions(bool retry)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var store = new WorkspaceStore(Path.Combine(directory.FullName, "active.json"));
+        var preference = Path.Combine(DesktopStorage.Root, "appearance.txt");
+        var previous = Application.Current!.RequestedThemeVariant;
+        var host = new MainWindow(store: store) { Width = 560 };
+        try
+        {
+            host.Show();
+            await WorkspaceTestUi.Ready(host);
+            await Until(() => !host.Controller.PersistenceBusy);
+            // Block both files deterministically, including when running with elevated privileges.
+            Directory.CreateDirectory(store.Path);
+            Directory.CreateDirectory(preference);
+            host.Close();
+            var save = HeaderControl<Button>(host, "RetryWorkspaceSave");
+            var discard = HeaderControl<Button>(host, "CloseWithoutSaving");
+            await Until(() => save.IsVisible && !host.Controller.PersistenceBusy);
+            var status = HeaderControl<TextBlock>(host, "WorkspaceStatus");
+            var explanation = status.Text;
+            Assert.Contains("The arrangement could not be saved", explanation);
+            void CheckRecovery()
+            {
+                host.UpdateLayout();
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.Equal(explanation, status.Text);
+                Assert.True(save.IsEffectivelyVisible && save.IsEffectivelyEnabled);
+                Assert.True(discard.IsEffectivelyVisible && discard.IsEffectivelyEnabled);
+            }
+
+            Menu(host).DarkMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            CheckRecovery();
+            var warning = HeaderControl<TextBlock>(host, "AppearanceWarning");
+            Assert.True(warning.IsEffectivelyVisible);
+            Directory.Delete(preference);
+            Directory.Delete(store.Path);
+            Menu(host).DarkMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            CheckRecovery();
+            Assert.False(warning.IsVisible);
+            Assert.Equal(ThemeVariant.Dark, DesktopStorage.Appearance.Load(null));
+            (retry ? save : discard).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(() => host.Controller.IsClosed);
+            Assert.Equal(retry, File.Exists(store.Path));
+        }
+        finally
+        {
+            host.Controller.Close();
+            Application.Current!.RequestedThemeVariant = previous;
+            if (Directory.Exists(preference)) Directory.Delete(preference);
+            else File.Delete(preference);
+            directory.Delete(true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AppearanceWarningClearsAfterDetachedRetryAndLeavesWorkspaceNotice()
+    {
+        var preference = Path.Combine(DesktopStorage.Root, "appearance.txt");
+        var previous = Application.Current!.RequestedThemeVariant;
+        var host = new MainWindow(notice: "Existing workspace notice");
+        try
+        {
+            host.Show();
+            var detached = host.Controller.DetachTab(host.Controller.AddTab(host.Model)).Host!;
+            await WorkspaceTestUi.Ready(detached, "ChooseWidget");
+            Directory.CreateDirectory(preference);
+            Menu(host).DarkMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var warning = HeaderControl<TextBlock>(host, "AppearanceWarning");
+            Assert.True(warning.IsEffectivelyVisible);
+            Assert.Contains("session only", warning.Text);
+            Directory.Delete(preference);
+            Menu(detached).DarkMode.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(ThemeVariant.Dark, DesktopStorage.Appearance.Load(null));
+            Assert.False(warning.IsVisible);
+            var status = HeaderControl<TextBlock>(host, "WorkspaceStatus");
+            Assert.True(status.IsEffectivelyVisible);
+            Assert.Equal("Existing workspace notice", status.Text);
+        }
+        finally
+        {
+            host.Controller.Close();
+            Application.Current!.RequestedThemeVariant = previous;
+            if (Directory.Exists(preference)) Directory.Delete(preference);
+            else File.Delete(preference);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("Interval")]
     [InlineData("Target")]
