@@ -66,6 +66,18 @@ public sealed partial class WorkspaceTests
         Assert.InRange(scaled.Y + scaled.Height * 2, 0, 1440);
     }
 
+    [Theory]
+    [InlineData(1.5, -2924, 90, 642)]
+    [InlineData(1.25, -2870, 45, 641.6)]
+    public void ReachableDetachedWindowKeepsPixelPositionAndLogicalSize(double scale, int x, int y, double height)
+    {
+        var saved = new WindowGeometry(x, y, 560, height, false);
+        var primary = new ScreenArea(0, 0, 1920, 1080, 1);
+        var secondary = new ScreenArea(-3840, 0, 1920, 1128, scale);
+        Assert.Equal(saved, saved.Reachable([primary, secondary]));
+        Assert.Equal(saved with { X = 0 }, saved.Reachable([primary]));
+    }
+
     [AvaloniaFact]
     public async Task UnappliedFeatureSettingsAndNotYetLoadedInputsRemainSaveable()
     {

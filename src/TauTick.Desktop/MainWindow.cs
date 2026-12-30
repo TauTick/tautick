@@ -298,7 +298,20 @@ public sealed class MainWindow : Window
     internal void SetRestoredNormalGeometry(WindowGeometry geometry)
     {
         _normalBounds = geometry with { Maximized = false };
-        _header.SetRestoreBounds(new(geometry.Width, geometry.Height), new((int)geometry.X, (int)geometry.Y));
+        // A detached window is positioned before Show. Its first native DPI
+        // and layout updates can still replace the requested client size.
+        // Supply the header's one-shot restore after that initial layout.
+        if (!IsLoaded && !geometry.Maximized) Loaded += RestoreAfterLoad;
+        else SetHeaderBounds();
+
+        void RestoreAfterLoad(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            Loaded -= RestoreAfterLoad;
+            SetHeaderBounds();
+        }
+
+        void SetHeaderBounds() =>
+            _header.SetRestoreBounds(new(geometry.Width, geometry.Height), new((int)geometry.X, (int)geometry.Y));
     }
     private void TrackBounds()
     {

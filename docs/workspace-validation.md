@@ -56,6 +56,49 @@ normal and maximized states, including caption alignment, hit targets, focus,
 tab transfer and restoration. Record the revision, display settings and evidence.
 Xvfb scaling does not establish physical display transitions or Wayland behavior.
 
+# Detached window size on load and restart
+
+2026-12-29, Debug on `978ed74b63098dd4f4f3b23893be5a4644d7f587` with
+the Desktop restore fix. The [workspace walkthrough](workspace.md#save-and-load-workspaces)
+used a named layout with **Tab 2** in the first window and **Tab 3** followed
+by the selected **Split** tab in the second. The split held a group with
+the [synthetic ESZ2023 recording](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+and VWAP beside another chart.
+
+On the unchanged base at 150% on Windows 11, the right client at (−2924, 90)
+shrank from 642 to 426 and then 382.67 DIP over two launches. At 125% it
+kept its 641.6 DIP height. A detached window receives its initial bounds
+before it opens. The native DPI change during opening can resize its client.
+Desktop now supplies the saved normal bounds to the header after initial layout.
+
+The Windows 11 retest used SDK 10.0.302, UI Automation and native pointer
+input with isolated stores. DISPLAY2 was now one 1920-pixel screen farther
+right. Both saved X positions moved by that offset in the test copies.
+At each scale, we loaded the named workspace from a single window, then
+started twice from a separate copy of the layout, using **Menu → Exit
+application** each time. Inspected client captures and the saved JSON agreed
+on all three runs at each scale.
+
+| Scale | First window, position and client pixels | Detached window, position and client pixels | Detached size in DIP |
+| --- | --- | --- | --- |
+| 150% | (−1890, 40), 840 × 957 | (−1004, 90), 840 × 963 | 560 × 642 |
+| 125% | (−1890, 40), 700 × 798 | (−950, 45), 700 × 802 | 560 × 641.6 |
+
+At 150%, caption Restore after maximized startup recovered the same bounds.
+In a separate run, dragging the bottom edge up 90 pixels saved 582 DIP.
+The [geometry tests](../tests/TauTick.Desktop.Tests/WorkspaceTests.cs) cover
+the original negative coordinates and missing-monitor fallback. The
+[headless restore test](../tests/TauTick.Desktop.Tests/CompactHeaderTests.cs)
+injects a late size change and checks that a subsequent resize survives reload.
+
+WSL Ubuntu 22.04 (SDK 10.0.114) used private Xvfb displays, D-Bus sessions,
+Openbox, temporary profiles, AT-SPI and XTEST. Named load and two restarts
+kept the 560 × 638 and 560 × 642 DIP clients at scale 1 and two 560 × 632
+DIP clients at scale 2. At each scale the three native captures were identical.
+Both platforms retained tab and chart identities, order, selection and split
+proportions. Physical monitor removal, drags across monitors and Wayland
+were outside these checks.
+
 # Historical candle navigation
 
 TAU-56, 2026-12-27. Compared unchanged `7070627` with the working changes in Release. The [synthetic DBN writer](../tests/TauTick.Adapters.Databento.Tests/SyntheticMboFile.cs) supplied November 2023 ESZ2023, ID 7, with four trades per minute at 15-second intervals. The first day had 1,440 M1 candles. The month had 37,440 across 26 files with 9–12 November absent. The native hosts, inputs, profiles and captures stayed outside Git.

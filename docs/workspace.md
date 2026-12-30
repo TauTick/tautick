@@ -434,8 +434,12 @@ Version 3 records the workspace name, stable window/tab/chart identities, each
 window's ordered tabs and selection, the active window/chart, normal geometry and
 maximized state, empty tabs, each tab's root/tab/split tree, proportions, focused
 chart and chart input/settings state. Dock runtime objects and market data are
-never serialized. Positions use desktop pixels and sizes use logical units;
-restored geometry is clamped to available screen work areas.
+never serialized. Positions use desktop pixels and sizes describe the normal
+client area in device-independent pixels (DIP). Named loads and restarts keep
+that size within pixel rounding, including for detached windows. If the saved
+monitor is missing or the window no longer fits, Desktop clamps the bounds to
+an available work area. A maximized window keeps its normal bounds for Restore.
+[Detached window checks](workspace-validation.md#detached-window-size-on-load-and-restart)
 
 An empty chart group in the layout tree reopens with its own chooser. The
 optional `AutomaticTitle` flag distinguishes automatic titles from renames.
