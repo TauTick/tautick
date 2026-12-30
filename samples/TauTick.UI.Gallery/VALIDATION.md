@@ -1,3 +1,22 @@
+# Gallery menu and header reload
+
+2026-12-30, TAU-67. The [Desktop record](../../docs/workspace-validation.md#desktop-menu-and-shared-window-decorations)
+identifies the working snapshot, Debug build, isolated Linux X11 setup and
+pending Windows checks. Earlier examples of Desktop commands in the gallery
+describe the former shared menu.
+
+- Opened the synthetic toolbar at 1040 DIP and switched to 560 DIP.
+  In Light at scale 1, **+ → New Tab** showed a chooser. Alt+G then R
+  restored the original tabs and chart. Ctrl+4 opened the sample inventory.
+  In Dark at scale 2, checked Play, Pause, Ctrl+R and **Gallery → Reset scene**.
+- In the scale 1 process, temporarily widened the reserved drag region in
+  `WindowHeader.axaml` from 32 to 76 DIP. The tab strip narrowed and showed
+  overflow arrows. The intentional `Broken` property produced a reload
+  diagnostic for line 5. Corrected the width to 54 and restored 32. AT-SPI
+  measurements and inspected captures confirmed each change in the same
+  process. After recovery the caption buttons, new tab and pointer-driven
+  menu reset worked. Both gallery runs exited normally.
+
 # Single-pane tabs and dividers
 
 2026-12-30, TAU-64, Debug on Ubuntu 24.04.5. See the [Desktop record](../../docs/workspace-validation.md#single-pane-tabs-and-chart-close)

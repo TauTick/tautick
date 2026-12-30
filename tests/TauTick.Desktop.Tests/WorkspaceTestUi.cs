@@ -1,12 +1,23 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace TauTick.Desktop.Tests;
 
 internal static class WorkspaceTestUi
 {
+    internal static void ChooseMenu(MainWindow window, string id)
+    {
+        var menu = window.GetVisualDescendants().OfType<MenuItem>()
+            .Single(item => AutomationProperties.GetAutomationId(item) == "ApplicationMenu");
+        Assert.True(menu.IsEffectivelyVisible && menu.Bounds.Width > 0);
+        menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == id)
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
     // Flyout content shares the toolbar namescope but is outside the window visual tree.
     internal static UI.ChartToolbar Toolbar(Control pane) =>
         pane.GetVisualDescendants().OfType<UI.ChartToolbar>().Single();

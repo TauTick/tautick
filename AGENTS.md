@@ -19,7 +19,8 @@ Resolve the team by its key and the project by its linked URL when using Linear 
 
 ## Documentation
 
-- For UI design/development, use shared controls and the native gallery. Before UI work, read the relevant [library instructions](src/TauTick.UI/AGENTS.md) and [guide](src/TauTick.UI/README.md), and [gallery instructions](samples/TauTick.UI.Gallery/AGENTS.md) and [runbook](samples/TauTick.UI.Gallery/README.md).
+- Test application workflows in their owning app. Use the native gallery for shared visual states. [Where UI belongs](src/TauTick.UI/README.md#where-ui-belongs)
+- Before UI work, read the relevant [library instructions](src/TauTick.UI/AGENTS.md) and [guide](src/TauTick.UI/README.md), and [gallery instructions](samples/TauTick.UI.Gallery/AGENTS.md) and [runbook](samples/TauTick.UI.Gallery/README.md).
 
 - Before implementation, read [platform status](docs/platform-status.md), the affected contract and proposal (if any), and use the [glossary](GLOSSARY.md) for shared terms. Follow the [documentation ownership and delivery policy](docs/development.md#documentation-ownership-and-delivery) on every change. Maintain affected references with the work, review the combined outcome and report the docs changed or why none were needed. Propose operating-policy changes to the owner.
 - Use the [architecture reference](docs/architecture.md) for current component boundaries and the [chart viewer design](docs/charting-mvp.md) for proposed interactions and performance checks.

@@ -42,7 +42,7 @@ public sealed partial class WorkspaceTests
     private static async Task<(ChartDocument Left, ChartDocument Right)> GroupAndSplit(MainWindow host)
     {
         await WorkspaceTestUi.Ready(host);
-        InvokeItem(host.GetVisualDescendants().OfType<WindowHeader>().Single(), "AddChart");
+        WorkspaceTestUi.ChooseMenu(host, "AddChart");
         var left = (ChartDocument)host.ChartHost.ActiveChart!;
         await Panes<DocumentTabStrip>(host, 1);
         InvokeItem(host.GetVisualDescendants().OfType<ContentTabBar>().Single(), "NewChart");
@@ -202,7 +202,7 @@ public sealed partial class WorkspaceTests
             var tabs = host.GetVisualDescendants().OfType<ContentTabBar>().Single();
             if (vertical)
             {
-                InvokeItem(host.GetVisualDescendants().OfType<WindowHeader>().Single(), "AddChart");
+                WorkspaceTestUi.ChooseMenu(host, "AddChart");
                 await Panes<DocumentTabStrip>(host, 1);
                 ChartCommand(Assert.Single(await Panes<BarChart>(host, 1)), "SplitBelow");
             }

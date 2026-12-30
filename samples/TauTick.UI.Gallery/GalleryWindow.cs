@@ -146,12 +146,17 @@ public sealed partial class GalleryWindow : Window
         foreach (var button in Navigation.Children.OfType<Button>())
             button.Classes.Set("selected", Equals(button.Tag, Scene));
         SceneState = new GalleryState();
-        var chrome = new WindowHeader();
+        var reset = new MenuItem { Header = "_Reset scene" };
+        AutomationProperties.SetAutomationId(reset, "ResetSceneMenu");
+        reset.Click += (_, _) => ResetScene();
+        var gallery = new MenuItem { Header = "_Gallery", Items = { reset } };
+        AutomationProperties.SetAutomationId(gallery, "GalleryMenu");
+        AutomationProperties.SetName(gallery, "Gallery");
+        var chrome = new WindowHeader { ApplicationMenu = new Menu { Items = { gallery } } };
         ChromeHost.Content = chrome;
-        chrome.LibraryRequested += () => Select("library");
         Control scene = Scene switch
         {
-            "toolbar" => new ToolbarScene(chrome),
+            "toolbar" => new ToolbarScene(chrome.Tabs),
             "settings" => new SettingsScene(),
             "library" => LibraryScene.Create(),
             "empty" or "calendar" or "conflict" => CalendarScene.Create(Scene, () => Select("library")),
@@ -167,8 +172,6 @@ public sealed partial class GalleryWindow : Window
             chrome.Tabs.SetTabs([new("gallery", "Gallery / " + Scene)], "gallery");
             chrome.Tabs.AddRequested += () => Select("navigation");
             chrome.Tabs.NewChartRequested += () => Select("toolbar");
-            chrome.AddChartRequested += () => Select("toolbar");
-            chrome.ExitRequested += Close;
         }
         scene.DataContext = SceneState;
         AutomationProperties.SetAutomationId(scene, "CurrentScene");

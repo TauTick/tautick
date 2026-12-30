@@ -1,0 +1,21 @@
+<Menu xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="using:TauTick.UI" x:Class="TauTick.Desktop.Workspace.WorkspaceMenu">
+  <MenuItem Header="_Menu" AutomationProperties.AutomationId="ApplicationMenu" AutomationProperties.Name="Menu">
+    <MenuItem x:Name="SaveWorkspace" Header="_Save workspace…" AutomationProperties.AutomationId="SaveWorkspace" />
+    <MenuItem x:Name="LoadWorkspace" Header="_Load workspace…" AutomationProperties.AutomationId="LoadWorkspace">
+      <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideFolderOpen}" /></MenuItem.Icon>
+    </MenuItem>
+    <Separator />
+    <MenuItem x:Name="Library" Header="_Data Library…" AutomationProperties.AutomationId="DataLibrary">
+      <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideFolderClosed}" /></MenuItem.Icon>
+    </MenuItem>
+    <MenuItem x:Name="Research" Header="_Research &amp; replay…" AutomationProperties.AutomationId="ResearchWorkspace">
+      <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucideChartCandlestick}" /></MenuItem.Icon>
+    </MenuItem>
+    <MenuItem x:Name="AddChart" Header="_Add chart" AutomationProperties.AutomationId="AddChart">
+      <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucidePlus}" /></MenuItem.Icon>
+    </MenuItem>
+    <Separator />
+    <MenuItem x:Name="ExitApplication" Header="E_xit application" AutomationProperties.AutomationId="ExitApplication" />
+  </MenuItem>
+</Menu>

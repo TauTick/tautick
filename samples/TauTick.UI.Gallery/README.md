@@ -41,13 +41,13 @@ Ctrl+1 through Ctrl+7 still select controls, toolbar, settings, library, empty, 
 
 The [Layouts scene](Scenes/LayoutsScene.axaml.cs) uses a real Dock root, proportional split and document tabs. Its synthetic documents stay inside the preview. The [toolbar scene](Scenes/ToolbarScene.axaml) demonstrates the shared content tab strip and the 24 DIP toolbar with the custom chart. The two examples keep their state separate. Both use prepared, invented minute bars. [Native results and limitations](VALIDATION.md#single-pane-tabs-and-dividers)
 
-In the toolbar scene choose **Menu → Research & replay…** to exercise `ResearchRequested`. The scene reports the request and owns no market data.
+The header previews a host-supplied menu. In the toolbar scene, choose **+ → New Tab**, then **Gallery → Reset scene** (`GalleryMenu` → `ResetSceneMenu`). Check that the two original tabs and synthetic chart return. Repeat with Alt+G then R. Exercise [workspace commands](../../docs/workspace.md#controls-and-acceptance-walkthrough) in Desktop.
 
 An ordinary interactive launch uses the user's desktop and identifies its PID/display/scale in the gallery footer. An isolated agent launch uses a private virtual display/bus/profile as described below; it does not appear on the user's physical desktop. The gallery never reads/writes the production workspace store.
 
 ## Data Library scene
 
-Use `--scene library`, Ctrl+4 or **Menu → Data Library…**. Choose **Import MBO or CSV…** (`ImportFile`) to see a synthetic request. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
+Use `--scene library`, Ctrl+4 or the scene selector. Choose **Import MBO or CSV…** (`ImportFile`) to see a synthetic request. Check **Add folder** (`AddFolder`) or Enter in `LibraryPath` selects the synthetic unavailable folder. Use the arrow keys in `LibraryFolders` to return to November and inspect `LibraryFiles`. **Rescan** (`RescanFolders`) holds the simulated scan open. Check `LibraryStatus`, the retained list and enabled **Cancel** (`CancelScan`). Cancel and reset. The scene uses the real shared panel and never visits a filesystem path. Check compact and wide widths. [Native results](VALIDATION.md#data-library)
 
 Reset, select November and choose **Manage cache…** (`ManageCache`). The **Selected folder** preview lists 32 KiB eligible and 84 KiB pinned. Choose **Rebuild** (`RebuildCache`) then **Cancel** (`CancelCache`) and check the previous data is retained. **Preview again** (`RefreshCache`) returns to preview. **Clear cache** (`ClearCache`) reduces the next estimate to zero. Ctrl+R restores the sample. Select one or more files before opening the panel to make **Selected recordings** available in `CacheScope`. Review the rows in `CacheDetails` at both widths. These commands only simulate results. [Native checks](VALIDATION.md#cache-maintenance)
 
@@ -124,9 +124,9 @@ Use Rename/Close/Detach through the context menu (also Shift+F10), reorder with
 a real drag and cancel with Escape. Long labels
 truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
-cross-window ownership is exercised in Desktop. Menu → Add chart selects the
-synthetic chart. **Save workspace…** and **Load workspace…** report sample
-requests in `SceneResult`. **Exit application** closes the gallery. Click the symbol or use **… → Choose instrument…** to exercise the selection request. Other scenes retain the same window chrome.
+cross-window ownership is exercised in Desktop. Click the symbol or use
+**… → Choose instrument…** to exercise the selection request. Other scenes
+retain the same window chrome and gallery menu.
 
 Exercise normal/maximized states, blank-header dragging and double-click restore,
 and native resizing. Use distinct pointer presses/releases for native double-click
@@ -143,7 +143,7 @@ Close with the window close button or Alt+F4, require process exit code 0, then 
 
 Add an AXAML UserControl under `Scenes`, using real shared controls and a typed `GalleryState` or a separate gallery-owned sample model. Add its stable key, title, section and icon to `GalleryOptions.Pages` and the `GalleryWindow.ResetScene` factory; keep startup and reset deterministic, then add a focused setup/state test. Restart after adding a file/class. Use existing `SyntheticBars.Create` and `BarChart.SetDataset` for chart context; fixtures are explicitly invented, immutable and prepared before rendering.
 
-Extend the library through presentation APIs, demonstrate the exact implementation here, then integrate at a narrow desktop seam. Keep the preview selectors, synthetic charts and reload tooling in the gallery. Record shared conventions in the [library guide](../../src/TauTick.UI/README.md) and checks in [VALIDATION.md](VALIDATION.md).
+Follow [Where UI belongs](../../src/TauTick.UI/README.md#where-ui-belongs). Update a scene when a shared visual state needs coverage. A new application command can use an existing visual state without a matching gallery action. Keep the preview selectors, synthetic charts and reload tooling in the gallery. Record shared conventions in the [library guide](../../src/TauTick.UI/README.md) and checks in [VALIDATION.md](VALIDATION.md).
 
 In the toolbar scene, toggle Play and Pause. Open the replay target to create,
 join or leave the synthetic group. Step an event, then open the clock and enter

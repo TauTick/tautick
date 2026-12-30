@@ -60,10 +60,10 @@ same viewport as the candles. [Footprint contract](time-bars.md#recorded-day-and
 
 | Project | Responsibility |
 | --- | --- |
-| [TauTick.Desktop](../src/TauTick.Desktop) | Composes the application; owns workspace windows, content tabs, chart documents, CSV and MBO loading, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
+| [TauTick.Desktop](../src/TauTick.Desktop) | Owns workspace windows, the [application menu](../src/TauTick.Desktop/Workspace/WorkspaceMenu.axaml) and its commands, content tabs, chart documents, CSV and MBO loading, paced range replay, study lifecycle, cancellation, UI publication and local layout persistence. |
 | [TauTick.Runtime](../src/TauTick.Runtime) | In-process .NET coordination for research history, interval detail, portable observations and independent replay groups. References MarketData and the Databento adapter. |
 | [TauTick.ReplayInspector](replay-inspector.md) | Standalone native host for local MBO replay, synthetic fixtures, generated days and simulated live input. Owns recipe file I/O, day selection, playback controls, worker lifetime and display frames. |
-| [TauTick.UI](../src/TauTick.UI/README.md) | Shared native controls and theme. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) exercises them during development. |
+| [TauTick.UI](../src/TauTick.UI/README.md#where-ui-belongs) | Shared design resources, styles, reusable controls and native window decorations. Desktop supplies the header menu and Replay Inspector uses just the title and captions. The separate [gallery](../samples/TauTick.UI.Gallery/README.md) previews shared states with synthetic data. The library guide maps the feature controls still housed here to their owners. |
 | [TauTick.Charting](../src/TauTick.Charting) | Custom Avalonia chart, viewport, pan/zoom, axes, crosshair inspection and rendering of prepared candles, per-price levels and study results. |
 | [TauTick.Adapters.Databento](../src/TauTick.Adapters.Databento/README.md) | Imports minute CSVs, decodes compressed MBO records and owns recorded-day cache I/O and input revision checks. Also owns the separate SQLite history catalog and indexed series files. |
 | [TauTick.Replay](../src/TauTick.Replay) | Headless command for sequential daily MBO replay and [local history loads](local-history.md). Reports depth and optional candle and trade observations at completed source positions. |

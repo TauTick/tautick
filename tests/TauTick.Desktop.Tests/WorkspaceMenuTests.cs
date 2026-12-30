@@ -79,11 +79,26 @@ public sealed partial class WorkspaceReplayTests
         finally { workspace.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task ResearchMenuOpensOnTheInvokingWindow()
+    {
+        var host = new MainWindow();
+        host.Show();
+        var owner = host.Controller;
+        try
+        {
+            var detached = owner.DetachTab(owner.AddTab(host.Model)).Host!;
+            await WorkspaceTestUi.Ready(detached, "ChooseWidget");
+            WorkspaceTestUi.ChooseMenu(detached, "ResearchWorkspace");
+            Assert.IsType<Research.ResearchWindow>(Assert.Single(detached.OwnedWindows));
+            Assert.Empty(host.OwnedWindows);
+        }
+        finally { owner.Close(); }
+    }
+
     private static async Task ChooseWorkspace(MainWindow window, bool save, string? name, Action? beforeChoice = null)
     {
-        var header = window.GetVisualDescendants().OfType<WindowHeader>().Single();
-        header.FindControl<MenuItem>(save ? "SaveWorkspace" : "LoadWorkspace")!
-            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        WorkspaceTestUi.ChooseMenu(window, save ? "SaveWorkspace" : "LoadWorkspace");
         await Until(() => window.OwnedWindows.OfType<WorkspaceDialog>().Any());
         var dialog = window.OwnedWindows.OfType<WorkspaceDialog>().Single();
         if (save) dialog.FindControl<TextBox>("WorkspaceName")!.Text = name;
@@ -126,8 +141,7 @@ public sealed partial class WorkspaceReplayTests
             if (recovery is not null) Directory.CreateDirectory(store.Path);
             await ChooseWorkspace(receiver, false, cancel ? null : "Saved", () =>
             {
-                var header = original.GetVisualDescendants().OfType<WindowHeader>().Single();
-                header.FindControl<MenuItem>("ExitApplication")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                WorkspaceTestUi.ChooseMenu(original, "ExitApplication");
                 Assert.True(original.IsVisible && receiver.IsVisible && owner.PersistenceBusy);
             });
             if (recovery is not null)

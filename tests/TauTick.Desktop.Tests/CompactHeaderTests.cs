@@ -248,7 +248,7 @@ public sealed partial class WorkspaceTests
             Assert.Equal(2, owner.Windows.Count);
             Assert.Same(firstChart, owner.Owner(first).SelectedTab!.Charts.Values.Single());
             Assert.False(firstChart.IsClosed);
-            header.FindControl<MenuItem>("AddChart")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            WorkspaceTestUi.ChooseMenu(window, "AddChart");
             Assert.Single(window.Model.SelectedTab!.Charts);
             Assert.Same(window.Model, owner.ActiveWindow);
         }
