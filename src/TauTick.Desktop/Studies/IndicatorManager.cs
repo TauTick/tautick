@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using TauTick.Charting;
 using TauTick.Desktop.Workspace;
 using TauTick.MarketData;
 using TauTick.Studies;
@@ -60,7 +61,15 @@ internal sealed class IndicatorManager : Window
         _studies.Changed += Refresh;
         document.Closed += Close;
         document.DatasetChanged += DatasetChanged;
-        Closed += (_, _) => { _studies.Changed -= Refresh; document.Closed -= Close; document.DatasetChanged -= DatasetChanged; };
+        var displayTime = document.Workspace?.DisplayTime;
+        if (displayTime != null) displayTime.Changed += RelabelAnchors;
+        Closed += (_, _) =>
+        {
+            _studies.Changed -= Refresh;
+            document.Closed -= Close;
+            document.DatasetChanged -= DatasetChanged;
+            if (displayTime != null) displayTime.Changed -= RelabelAnchors;
+        };
         Opened += (_, _) => search.Focus();
         Refresh();
     }
@@ -84,11 +93,18 @@ internal sealed class IndicatorManager : Window
         SetAnchors(anchor, (anchor.SelectedItem as AnchorItem)?.Ticks, bars);
     }
 
+    private void RelabelAnchors()
+    {
+        if (_anchorEditor is { } anchor)
+            SetAnchors(anchor, (anchor.SelectedItem as AnchorItem)?.Ticks, _anchorBars);
+    }
+
     private void SetAnchors(ComboBox editor, long? selectedTicks, IReadOnlyList<Bar> bars)
     {
         _anchorBars = bars;
+        var zone = _document.Workspace?.DisplayTime.Current ?? DisplayTimeZone.Utc;
         var anchors = new List<AnchorItem> { new(null, "Dataset start") };
-        anchors.AddRange(bars.Select(b => new AnchorItem(b.StartUtc.Ticks, b.StartUtc.ToString("yyyy-MM-dd HH:mm:ss.fffffff 'UTC'"))));
+        anchors.AddRange(bars.Select(b => new AnchorItem(b.StartUtc.Ticks, zone.Format(b.StartUtc, "yyyy-MM-dd HH:mm:ss.fffffff"))));
         var selected = anchors.FirstOrDefault(a => a.Ticks == selectedTicks);
         if (selected is null)
         {
@@ -134,7 +150,7 @@ internal sealed class IndicatorManager : Window
         var anchor = _anchorEditor = new ComboBox { Name = "VwapAnchor", MaxDropDownHeight = 300, HorizontalAlignment = HorizontalAlignment.Stretch };
         SetAnchors(anchor, value.AnchorUtcTicks, _document.Dataset?.Bars ?? []);
         _settings.Children.Add(Label("Price convention")); _settings.Children.Add(price);
-        _settings.Children.Add(Label("Anchor (inclusive, bar-aligned UTC)")); _settings.Children.Add(anchor);
+        _settings.Children.Add(Label("Anchor (inclusive bar start)")); _settings.Children.Add(anchor);
         var rebind = new CheckBox { Name = "RebindVwapAnchor", Content = "Bind selected anchor to this dataset on Apply" };
         _settings.Children.Add(rebind);
         _settings.Children.Add(Heading("Appearance"));

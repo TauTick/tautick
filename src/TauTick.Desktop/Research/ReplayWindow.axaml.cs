@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using TauTick.Adapters.Databento;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.Runtime;
 
@@ -16,6 +17,8 @@ internal partial class ReplayWindow : Window
     private readonly ResearchJournal journal;
     private readonly int? year;
     private readonly Action saved;
+    private readonly DisplayTimePreference displayTime;
+    private DisplayTimeZone Zone => displayTime.Current;
     private ReplayGroup? group;
     private ResearchFrame? frame;
     private CancellationTokenSource? busy;
@@ -29,13 +32,16 @@ internal partial class ReplayWindow : Window
         plan.Start.AddTicks((long)Math.Round((plan.End - plan.Start).Ticks * Playhead.Value));
 
     internal ReplayWindow(ReplayPlan plan, DateTimeOffset initial, ResearchBookmark? mark, ResearchJournal journal,
-        int? year, Action saved)
+        int? year, Action saved, DisplayTimePreference? displayTime = null)
     {
         (this.plan, this.initial, this.mark, this.journal, this.year, this.saved) = (plan, initial, mark, journal, year, saved);
+        this.displayTime = displayTime ?? new();
         InitializeComponent();
-        TitleText.Text = $"{plan.Input.Instrument.Symbol}   ·   {ResearchWindow.Format(plan.Start)}Z – {ResearchWindow.Format(plan.End)}Z   ·   {plan.Widths[0]:g} / {plan.Widths[1]:g}" +
-            (mark == null ? "" : $"\n{mark.Name} · {ResearchWindow.BookmarkTime(mark)}" +
-                (mark.Price is { } price ? FormattableString.Invariant($" · price {price}") : "") + $"   {mark.Note}");
+        SeriesTitle.Text = $"{plan.Input.Instrument.Symbol}   ·   {plan.Widths[0]:g} / {plan.Widths[1]:g}";
+        ToolTip.SetTip(SeriesTitle, SeriesTitle.Text);
+        BookmarkDetails.IsVisible = mark != null;
+        this.displayTime.Changed += Relabel;
+        Relabel();
         Speed.ItemsSource = Rates.Select(r => $"{r}×").ToArray();
         Speed.SelectedIndex = 0;
         Play.Click += (_, _) => Move(play: true);
@@ -72,11 +78,29 @@ internal partial class ReplayWindow : Window
         Capture.Click += (_, _) => Save();
         CaptureFields.IsVisible = Step.IsVisible = Trade.IsVisible = plan.Input.Source != null;
         Opened += (_, _) => Move(seek: initial, exact: mark?.Event is { } e ? new(e.SegmentOrdinal, e.Position) : null);
-        Closed += (_, _) => { closed = true; Cancel(); group?.Dispose(); group = null; };
+        Closed += (_, _) =>
+        {
+            this.displayTime.Changed -= Relabel;
+            closed = true;
+            Cancel();
+            group?.Dispose();
+            group = null;
+        };
         Ready();
     }
 
-    private void ShowPreview() => Preview.Text = $"Preview {Target:yyyy-MM-dd HH:mm:ss.fffffff} UTC";
+    private void Relabel()
+    {
+        Fast.DisplayZone = Slow.DisplayZone = Zone;
+        TitleText.Text = $"{Zone.Format(plan.Start)} – {Zone.Format(plan.End)}";
+        if (mark != null)
+            BookmarkText.Text = $"{mark.Name} · {ResearchWindow.BookmarkTime(mark, Zone)}" +
+                (mark.Price is { } price ? FormattableString.Invariant($" · price {price}") : "") + $"   {mark.Note}";
+        if (frame != null) ShowClock(frame);
+        ShowPreview();
+    }
+
+    private void ShowPreview() => Preview.Text = $"Preview {Zone.Format(Target, "yyyy-MM-dd HH:mm:ss.fffffff")}";
 
     private void Ready()
     {
@@ -186,10 +210,7 @@ internal partial class ReplayWindow : Window
             if (mark?.Price is { } price) chart.SetPriceMarker((mark.ReplayClock ?? mark.Start, price));
         }
         frame = next;
-        Clock.Text = $"{next.Clock:yyyy-MM-dd HH:mm:ss.fffffff} UTC" +
-            (next.Cursor is { } cursor ? $"   ·   segment {cursor.Segment + 1}   ·   record {cursor.Position.Record}   ·   {ExchangeTime(cursor.Position)}" : "") +
-            ResearchWindow.NoticeLabel(next.Notice) +
-            (next.InGap ? "   ·   recording gap" : "");
+        ShowClock(next);
         static string Best(IReadOnlyList<BookLevel> side) => side.Count == 0 ? "empty" : $"{side[0].Quantity} @ {side[0].PriceNanos / 1e9m}";
         Book.Text = next.Depth is { } depth ?
             (depth.Status == DepthStatus.Available ? $"Bid {Best(depth.Bids)}   ·   Ask {Best(depth.Asks)}" : $"Depth unavailable · {depth.Status}") +
@@ -200,8 +221,16 @@ internal partial class ReplayWindow : Window
         if (!playing) Destination.Text = ResearchWindow.Format(next.Clock);
     }
 
-    internal static string ExchangeTime(ReplayPosition position) => position.EventNanoseconds == ulong.MaxValue
-        ? "Exchange time unavailable" : $"{position.EventNanoseconds} ns";
+    private void ShowClock(ResearchFrame next)
+    {
+        Clock.Text = Zone.Format(next.Clock, "yyyy-MM-dd HH:mm:ss.fffffff") +
+            (next.Cursor is { } cursor ? $"   ·   segment {cursor.Segment + 1}   ·   record {cursor.Position.Record}   ·   {ExchangeTime(cursor.Position, Zone)}" : "") +
+            ResearchWindow.NoticeLabel(next.Notice) +
+            (next.InGap ? "   ·   recording gap" : "");
+    }
+
+    internal static string ExchangeTime(ReplayPosition position, DisplayTimeZone? zone = null) =>
+        (zone ?? DisplayTimeZone.Utc).FormatNanoseconds(position.EventNanoseconds);
 
     private async void Save()
     {

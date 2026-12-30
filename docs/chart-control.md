@@ -3,8 +3,10 @@
 For [research charts](research-workspace.md#display-and-bar-rules), the same viewport draws prepared liquidity columns and grouped footprints. When only resting orders supply prices, the plot still pans vertically and the price axis supports drag to scale and double-click to reset. Resetting that axis preserves the time viewport. A separate ordinal ActivityChart displays session-anchored tick and range bars with tied timestamps. A gold dot marks an unfinished bar and a purple line marks incomplete coverage from session open. Zoom and Back preserve the prepared session coverage.
 
 `TauTick.Charting.BarChart` draws an immutable `BarDataset` as candles with price
-and UTC time axes. It uses Avalonia's `DrawingContext` on the application's
+and time axes. It uses Avalonia's `DrawingContext` on the application's
 Skia backend. It has no adapter dependency, file access or market calculations.
+
+Set `BarChart.DisplayZone` to a [display time zone](workspace.md#display-time-zone) to relabel the axis and any active inspection. UTC is the default. Tick positions, bar hit tests, selections and price markers always use the original UTC instants. The gutter identifies UTC, the full fixed offset or New York. In New York, ticks show EST or EDT for their own instant. On a narrow axis with one long timestamp, the abbreviation can move to the gutter.
 
 ## Bid × Ask footprints
 
@@ -64,7 +66,7 @@ The active axis shows a directional resize cursor. TauTick uses 160 logical pixe
 
 The axis drags, plot pan, Ctrl+wheel and price-axis double-click reset follow ATAS gestures. TauTick chooses the directions, anchors, sensitivities and limits above, and keeps plain-wheel horizontal zoom. [ATAS chart navigation](https://help.atas.net/en/support/solutions/articles/72000602265) · [ATAS price-axis reset](https://help.atas.net/en/support/solutions/articles/72000660402)
 
-- Move within the plot for a crosshair and the bar’s exact UTC start, OHLC and volume.
+- Move within the plot for a crosshair and the bar’s exact start in the selected zone, OHLC and volume.
   A bar owns the half-open interval `[StartUtc, EndUtc)`. Priced readouts retain
   seven fractional time digits (100 ns), decimal prices and integer volume.
   With only a bar dataset, a gap displays the crosshair alone. The workspace also
@@ -114,7 +116,7 @@ See [regular historical navigation](workspace-validation.md#historical-candle-na
   selected with two binary searches, including partially visible boundary bars.
   The measurement range retains the dataset's fitted price scale.
 - `ChartLayout` caches geometry for only the visible bars and shaped axis labels.
-  Dataset, viewport, size, attachment and display-scale changes invalidate it.
+  Dataset, viewport, display zone, size, attachment and display-scale changes invalidate it.
   An unchanged redraw reuses the layout, brushes and pens. A single control draws
   the content; no bar gets a UI control or per-frame dataset copy. There is no
   continuous animation loop.

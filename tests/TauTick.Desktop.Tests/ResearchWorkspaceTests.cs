@@ -1086,9 +1086,9 @@ public sealed partial class ResearchWorkspaceTests : IDisposable
             await FinishWork(window);
             const string interval = "2023-11-14 00:00:00.1201Z – 2023-11-14 00:00:00.5502001Z";
             Assert.Contains(interval, window.FindControl<TextBlock>("Annotation")!.Text);
-            Assert.Contains(interval, replay.FindControl<TextBlock>("TitleText")!.Text);
+            Assert.Contains(interval, replay.FindControl<TextBlock>("BookmarkText")!.Text);
             Assert.Contains("Price 99.01", window.FindControl<TextBlock>("Annotation")!.Text);
-            Assert.Contains("price 99.01", replay.FindControl<TextBlock>("TitleText")!.Text);
+            Assert.Contains("price 99.01", replay.FindControl<TextBlock>("BookmarkText")!.Text);
         }
         finally { CultureInfo.CurrentCulture = original; replay.Close(); window.Close(); }
     }

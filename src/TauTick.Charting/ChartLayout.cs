@@ -8,7 +8,7 @@ namespace TauTick.Charting;
 internal readonly record struct AxisLabel(FormattedText Text, Point Origin, double Coordinate, string Value);
 internal readonly record struct CandleGeometry(double X, double HighY, double LowY, Rect Body, int Direction);
 
-/// <summary>Prepared geometry and shaped labels, rebuilt only for data, viewport, size or DPI changes.</summary>
+/// <summary>Prepared geometry and shaped labels for the current data, viewport, display zone, size and DPI.</summary>
 internal sealed class ChartLayout
 {
     private static readonly long[] TimeSteps =
@@ -26,7 +26,7 @@ internal sealed class ChartLayout
     ];
 
     private ChartLayout(Rect plot, ChartCoordinates coordinates, VisibleBarRange visible,
-        CandleGeometry[] candles, AxisLabel[] prices, AxisLabel[] times, double pixel)
+        CandleGeometry[] candles, AxisLabel[] prices, AxisLabel[] times, FormattedText zone, double pixel)
     {
         Plot = plot;
         Coordinates = coordinates;
@@ -34,6 +34,7 @@ internal sealed class ChartLayout
         Candles = candles;
         Prices = prices;
         Times = times;
+        Zone = zone;
         Pixel = pixel;
         RisingPen = new Pen(ChartPalette.Rising, pixel).ToImmutable();
         FallingPen = new Pen(ChartPalette.Falling, pixel).ToImmutable();
@@ -46,13 +47,14 @@ internal sealed class ChartLayout
     public CandleGeometry[] Candles { get; }
     public AxisLabel[] Prices { get; }
     public AxisLabel[] Times { get; }
+    public FormattedText Zone { get; }
     public double Pixel { get; }
     public IPen RisingPen { get; }
     public IPen FallingPen { get; }
     public IPen DojiPen { get; }
 
     public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling,
-        ChartViewport? fitted = null, bool hasDepthPrices = false)
+        ChartViewport? fitted = null, bool hasDepthPrices = false, DisplayTimeZone? displayZone = null)
     {
         if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width < 120 || size.Height < 100)
             return null;
@@ -74,7 +76,7 @@ internal sealed class ChartLayout
         if (plot.Width < 70) return null;
         var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
         var prices = priced ? CreatePriceLabels(coordinates, plot, gutter, tick, PriceText) : [];
-        var times = CreateTimeLabels(viewport, coordinates, plot);
+        var times = CreateTimeLabels(viewport, coordinates, plot, displayZone ?? DisplayTimeZone.Utc, out var zone);
         if (times.Length == 0) return null; // Show the small-control message instead of an unreadable time axis.
         var bars = dataset?.Bars ?? Array.Empty<Bar>();
         var visible = VisibleBarRange.Find(bars, viewport.StartTicks, viewport.EndTicks);
@@ -112,7 +114,7 @@ internal sealed class ChartLayout
             candles[count++] = new(x, coordinates.Y(high), coordinates.Y(low), body, bars[i].Close.CompareTo(bar.Open));
         }
         Array.Resize(ref candles, count);
-        return new(plot, coordinates, visible, candles, prices, times, pixel);
+        return new(plot, coordinates, visible, candles, prices, times, zone, pixel);
     }
 
     private static AxisLabel[] CreatePriceLabels(ChartCoordinates coordinates, Rect plot, double gutter,
@@ -141,8 +143,10 @@ internal sealed class ChartLayout
         }
     }
 
-    private static AxisLabel[] CreateTimeLabels(ChartViewport viewport, ChartCoordinates coordinates, Rect plot)
+    private static AxisLabel[] CreateTimeLabels(ChartViewport viewport, ChartCoordinates coordinates, Rect plot,
+        DisplayTimeZone zone, out FormattedText corner)
     {
+        corner = ChartPalette.Text(zone.Label);
         var span = viewport.EndTicks - viewport.StartTicks;
         var target = span / Math.Max(1, (int)(plot.Width / 155));
         var step = TimeSteps.FirstOrDefault(value => value >= target);
@@ -157,8 +161,16 @@ internal sealed class ChartLayout
             // The label must preserve the instant at its coordinate, regardless of tick spacing.
             var format = step < TimeSpan.TicksPerSecond || ticks % TimeSpan.TicksPerSecond != 0 ? "yyyy-MM-dd\nHH:mm:ss.fffffff"
                 : step < TimeSpan.TicksPerMinute || ticks % TimeSpan.TicksPerMinute != 0 ? "yyyy-MM-dd\nHH:mm:ss" : "yyyy-MM-dd\nHH:mm";
-            var value = new DateTimeOffset(ticks, TimeSpan.Zero).ToString(format, CultureInfo.InvariantCulture);
+            var instant = new DateTimeOffset(ticks, TimeSpan.Zero);
+            var value = zone == DisplayTimeZone.NewYork ? zone.Format(instant, format) : zone.Time(instant, format);
             var text = ChartPalette.Text(value);
+            // In a one-label plot keep the subsecond time intact and put EST/EDT in the gutter.
+            if (zone == DisplayTimeZone.NewYork && text.Width > plot.Width && labels.Count == 0)
+            {
+                corner = ChartPalette.Text(zone.LabelAt(instant));
+                value = zone.Time(instant, format);
+                text = ChartPalette.Text(value);
+            }
             var x = coordinates.X(ticks);
             var left = Math.Clamp(x - text.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - text.Width));
             if (text.Width <= plot.Width && left >= lastRight + 12)

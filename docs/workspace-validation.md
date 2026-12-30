@@ -1,3 +1,72 @@
+# Chart and replay display time zone
+
+2026-12-30, TAU-70 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2 X11. Native input
+used a private 2800 × 2100 Xvfb display, Openbox, D-Bus and temporary profile.
+AT-SPI identified controls. XTEST drove the pointer and keyboard. The checks
+below used the [ESZ2023 fixture](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+and inspected native captures.
+
+- In Desktop at 100%, open the November 14, 2023 M1 chart and switch the
+  [display time zone](workspace.md#display-time-zone) from UTC to New York.
+  The 12:00 candle read 07:00 EST. Pin 99 and step into that candle.
+  At record 5, switching to UTC+05:45 preserved the book, with 8 bid at
+  100, 9 offered at 101 and 12 bid at 99. The 560 DIP window showed the
+  complete 17:45:01 UTC+05:45 clock and the history showed 17:45:01.000000037.
+  Restarting at 200% restored that setting, event and book. One step reached
+  record 6 and removed the bid at 99. Desktop assembly SHA-256
+  `456a0d1f99cd4bbfd1000f98b268572c38551f97cbd8b1486f289dfcb310264f`.
+- With the revised selector and Windows zone lookup, Desktop assembly
+  `285e58df48729ecb3b0a1e90db68fabb6f22526e6f0e2d15d82509836bfff8ab`,
+  open Research and a paused replay group at 100%. Change the zone in the
+  original workspace window. UTC+14:00 showed November 15 at 02:00 in the
+  chart title, hover, axis and both replay panes. Switching to UTC−03:30
+  and then New York showed 08:30 and 07:00 EST on November 14. The group
+  kept record 5 and its best quotes through all three changes. The next
+  step reached record 6. The slider preview followed the display clock.
+  The period, selection and **Seek UTC** inputs still used November 14.
+- Inspected headless Skia charts at 100% and 200%. New York skipped from
+  01:00 EST to 03:00 EDT on March 12, 2023 and showed 01:00 EDT followed by
+  01:00 EST on November 5. The fixed offsets included UTC−03:30 and
+  UTC+05:45. Axis labels and hover times retained the offset minutes.
+  Automated tests covered the same UTC coordinates, footprint row, VWAP
+  draft, detached windows, workspace changes, bookmarks and exact cursor.
+
+See the [shared toolbar checks](../samples/TauTick.UI.Gallery/VALIDATION.md#fractional-hour-replay-clock).
+Native Windows interaction is pending. These checks cover no physical
+monitor transitions or GPU measurements.
+
+## Research replay with fractional endpoints
+
+On 2026-12-30, review of the preceding build at 945 × 820 found that a
+longer zone label wrapped the heading, moving both charts and hiding the
+bookmark. The revised Desktop assembly SHA-256 was
+`252c1cd03f70ed219c09f919d534f7c32f7ce85a6e88f9a87f5471f5fe2cc011`.
+The same Linux setup at 100% and the ESZ2023 fixture above gave these
+results after separating the range and bookmark details.
+
+1. In [Research](research-workspace.md#from-registration-to-a-bookmark),
+   load the minute starting at noon UTC on November 14, 2023. Set the
+   selection start to `2023-11-14 12:00:00.0000001` and leave the end at
+   12:01. Choose **Open paused replay** with a five-minute lead-in, then
+   **Seek UTC** to 12:00:32. Save the exact event as **Check** and repeat
+   the zone changes after opening it from **Journal**.
+2. At 945 × 820 and 1140 × 820, switching between UTC and UTC+05:45
+   left both chart bounds unchanged in each window. The plots above the
+   time labels were pixel-identical. The full range changed from
+   11:55:00.0000001–12:01:00 UTC to 17:40:00.0000001–17:46:00 UTC+05:45.
+   The clock and preview read 17:45:32.0000000 UTC+05:45. **Seek UTC**
+   stayed at 12:00:32, record 30 still had 4 bid at 99 and the ask was empty.
+3. The bookmark name, interval and pause time were visible at both sizes.
+   A second bookmark with price 99 and a longer note filled four lines.
+   Scrolling its details revealed the last line. Inspected headless Skia
+   renders also showed the full **Check** bookmark, range and clock at the
+   940 × 600 minimum.
+4. In the 945 × 820 replay, seek to 12:00 UTC and step one event. The
+   clock showed 17:45:01.0000001 UTC+05:45 and the exchange time showed
+   17:45:01.000000037 UTC+05:45. Switching back to UTC kept record 5,
+   8 bid at 100 and 9 offered at 101. The next **Event** reached record 6.
+
 # Synthetic days in Desktop
 
 2026-12-30, TAU-69 working tree on `3b7ac4103f87bbe5f90ba3a2abcf86c0916b2fee`.

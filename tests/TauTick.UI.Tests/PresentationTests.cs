@@ -527,7 +527,7 @@ public sealed class PresentationTests
         bar.Membership.JoinRequested += _ => requests.Add("join");
         bar.Membership.LeaveRequested += () => requests.Add("leave");
         var group = new ReplayGroupChoice(Guid.NewGuid(), "Very long named replay group 7");
-        var paused = new ToolbarReplay(group.Name, true, "07:00:01 EST", "[12:00, 12:01) UTC · end exclusive",
+        var paused = new ToolbarReplay(group.Name, true, "17:45:01 UTC+05:45", "[17:45, 17:46) UTC+05:45 · end exclusive",
             "Paused · record 5", true, false, false, true, true, false, true, true, true, true);
         Button ButtonNamed(string name) => bar.FindControl<Button>(name)!;
         window.Show();
@@ -543,6 +543,11 @@ public sealed class PresentationTests
                 bar.ShowPrice("99", "B 12  O 0", "Bid 12 · Offer 0", false);
                 window.UpdateLayout();
                 Assert.Equal(24, bar.Bounds.Height);
+                var label = bar.FindControl<TextBlock>("PositionLabel")!;
+                Assert.Equal(width >= 560 ? paused.Position : "", label.Text);
+                Assert.Equal(width < 560, bar.FindControl<VectorIcon>("ClockIcon")!.IsVisible);
+                if (width >= 560) Assert.True(ButtonNamed("Position").Bounds.Width >= 144);
+                Assert.Contains("UTC+05:45", AutomationProperties.GetName(ButtonNamed("Position")));
                 var close = ButtonNamed("CloseChart");
                 Assert.Equal(new Size(24, 24), close.Bounds.Size);
                 Assert.Equal(new Point(width - 24, 0), close.TranslatePoint(default, bar));

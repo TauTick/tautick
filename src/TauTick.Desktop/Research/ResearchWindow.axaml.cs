@@ -1,10 +1,12 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using TauTick.Adapters.Databento;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.Runtime;
 
@@ -14,6 +16,8 @@ internal partial class ResearchWindow : Window
 {
     private static readonly string[] WidthNames = ["15 s", "M1", "M5", "M15", "M30", "H1", "H4"];
     private static readonly TimeSpan[] Widths = [TimeSpan.FromSeconds(15), .. new[] { 1, 5, 15, 30, 60, 240 }.Select(m => TimeSpan.FromMinutes(m))];
+    private readonly DisplayTimePreference displayTime;
+    private DisplayTimeZone Zone => displayTime.Current;
     private readonly HistoryWorkspace history;
     private readonly ResearchJournal journal;
     private readonly List<ResearchPane> panes = [];
@@ -49,8 +53,9 @@ internal partial class ResearchWindow : Window
 
     public ResearchWindow() : this(DesktopStorage.Root) { }
 
-    internal ResearchWindow(string root)
+    internal ResearchWindow(string root, DisplayTimePreference? displayTime = null)
     {
+        this.displayTime = displayTime ?? new();
         InitializeComponent();
         history = new(DesktopStorage.History(root));
         journal = new(history.Library, new(Path.Combine(root, "research.sqlite")));
@@ -93,7 +98,20 @@ internal partial class ResearchWindow : Window
         WireJournal();
         CancelWork.Click += (_, _) => Cancel();
         Opened += (_, _) => Run("Reading local library", RefreshLibrary);
-        Closed += (_, _) => { closed = true; Cancel(); };
+        this.displayTime.Changed += Relabel;
+        Closed += (_, _) => { this.displayTime.Changed -= Relabel; closed = true; Cancel(); };
+    }
+
+    private void Relabel()
+    {
+        foreach (var pane in panes) pane.Relabel(Zone);
+        DescribeBookmark();
+        ShowPins(Pins.SelectedIndex);
+        if (inspected != null) InspectActivity(inspected);
+        if (active.View == null) return;
+        DescribeDetail();
+        // Recreate only realized labels. Keep the virtual tape, its ordering and the selection.
+        Tape.ItemTemplate = new FuncDataTemplate<object>((row, _) => new TextBlock { Text = row?.ToString() });
     }
 
     private void Cancel()
@@ -126,6 +144,7 @@ internal partial class ResearchWindow : Window
     private ResearchPane AddPane()
     {
         var pane = new ResearchPane(++serial);
+        pane.Relabel(Zone);
         panes.Add(pane);
         pane.Chart.FootprintZoomChanged += () =>
         {
@@ -150,17 +169,7 @@ internal partial class ResearchWindow : Window
             ClearPick();
             Status.Text = "Selection updated. Choose Inspect, Journal or Open paused replay.";
         };
-        pane.Activity.Inspected += bar =>
-        {
-            if (pane != active) return;
-            ActivityInfo.Text = $"Session {bar.Session:u} · prints {bar.Prints} · volume {bar.Volume} · {(bar.Partial ? "partial" : "threshold met")}\n" +
-                $"Coverage from session open · {bar.Coverage}{(bar.Coverage == TradeCoverageStatus.Complete ? "" : " · uncertain boundaries")}\n" +
-                $"Open {bar.Open}   High {bar.High}   Low {bar.Low}   Close {bar.Close}\n" +
-                $"First {bar.First.Print.Position.EventNanoseconds} ns · record {bar.First.Print.Position.Record}\n" +
-                $"Last {bar.Last.Print.Position.EventNanoseconds} ns · record {bar.Last.Print.Position.Record}\n" +
-                string.Join("\n", bar.Levels.Rows.Reverse().Select(l =>
-                    $"{l.PriceNanos / 1e9m}    {l.SellVolume} × {l.BuyVolume}   ?{l.UnknownVolume}"));
-        };
+        pane.Activity.Inspected += bar => { if (pane == active) InspectActivity(bar); };
         return pane;
     }
 

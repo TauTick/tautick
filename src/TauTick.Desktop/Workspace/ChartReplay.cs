@@ -16,13 +16,6 @@ internal sealed record ReplayFrame(PlaybackState State, DateTimeOffset Clock, Re
     internal bool ShowOverview { get; init; }
     internal static ReplayFrame PreparingAt(DateTimeOffset clock) =>
         new(PlaybackState.Preparing, clock, null, DepthStatus.MissingInitialization, null, null, null);
-    private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-    internal static string LocalClock(DateTimeOffset utc, bool compact = false)
-    {
-        var ny = TimeZoneInfo.ConvertTime(utc, NewYork);
-        var zone = NewYork.IsDaylightSavingTime(ny) ? "EDT" : "EST";
-        return compact ? $"{ny:HH:mm:ss} {zone}" : $"{ny:yyyy-MM-dd HH:mm:ss.fff} {zone}";
-    }
 }
 
 /// <summary>One verified snapshot, reader, book and clock. Decoded lookahead stays private.

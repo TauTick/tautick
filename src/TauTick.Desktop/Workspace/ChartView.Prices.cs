@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia.Input;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.UI;
 
@@ -81,7 +82,7 @@ internal sealed partial class ChartView
                 _priceChoices = history.Rows.Select(row =>
                 {
                     if (!_choicesByRecord.TryGetValue(row.Cursor.Record, out var choice))
-                        _choicesByRecord[row.Cursor.Record] = choice = new(Describe(row),
+                        _choicesByRecord[row.Cursor.Record] = choice = new(Describe(row, Chart.DisplayZone),
                             () => owner.SeekPriceRow(_document, selectedPrice, generation, row));
                     return choice;
                 }).ToArray();
@@ -111,11 +112,10 @@ internal sealed partial class ChartView
     }
 
     private static string Size(long? size) => size?.ToString(CultureInfo.InvariantCulture) ?? "unavailable";
-    internal static string Describe(PriceHistoryRow row)
+    internal static string Describe(PriceHistoryRow row, DisplayTimeZone? zone = null)
     {
         var ns = row.Cursor.EventNanoseconds;
-        var stamp = ns == ulong.MaxValue ? "UTC unavailable" : FormattableString.Invariant(
-            $"{DateTimeOffset.FromUnixTimeSeconds((long)(ns / 1_000_000_000)):yyyy-MM-dd HH:mm:ss}.{ns % 1_000_000_000:D9} UTC");
+        var stamp = (zone ?? DisplayTimeZone.Utc).FormatNanoseconds(ns);
         return $"{stamp}  ·  #{row.Cursor.Record}  ·  Bid {Change(row.Before.Bid, row.After.Bid)}  ·  " +
             $"Offer {Change(row.Before.Offer, row.After.Offer)}  ·  Reported volume {row.Executed}";
     }

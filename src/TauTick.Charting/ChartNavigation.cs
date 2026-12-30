@@ -119,6 +119,6 @@ internal static class BarInspection
         return index >= 0 && x < coordinates.X(end(intervals[index])) ? index : -1;
     }
 
-    public static string Format(Bar bar) => string.Create(CultureInfo.InvariantCulture,
-        $"{bar.StartUtc:yyyy-MM-dd HH:mm:ss.fffffff} UTC\nO {bar.Open}   H {bar.High}\nL {bar.Low}   C {bar.Close}\nV {bar.Volume}");
+    public static string Format(Bar bar, DisplayTimeZone? zone = null) => string.Create(CultureInfo.InvariantCulture,
+        $"{(zone ?? DisplayTimeZone.Utc).Format(bar.StartUtc, "yyyy-MM-dd HH:mm:ss.fffffff")}\nO {bar.Open}   H {bar.High}\nL {bar.Low}   C {bar.Close}\nV {bar.Volume}");
 }

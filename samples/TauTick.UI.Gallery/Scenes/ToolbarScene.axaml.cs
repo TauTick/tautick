@@ -47,6 +47,7 @@ public partial class ToolbarScene : UserControl
         bool loadedRange = tab.ReplayPane is null;
         if (loadedRange) tab.ReplayPane = pane;
         var chart = pane.Children.OfType<BarChart>().Single();
+        chart.DisplayZone = DisplayTimeZone.FixedOffset(345);
         chart.SetDataset(SyntheticBars.Create("gallery-synthetic-fixture"));
         var symbol = loadedRange ? "SYN" : "SYNTHETIC-LONG-CONTRACT";
         if (!loadedRange) AutomationProperties.SetAutomationId(chart, "RightChart");
@@ -64,8 +65,8 @@ public partial class ToolbarScene : UserControl
             toolbar.ShowSource(symbol, "Invented minute bars · Gallery fixture", timeframes, timeframe, !playing);
             groups.ShowGroups([new(id, "Synthetic replay 1")], linked ? id : null, true);
             toolbar.ShowReplay(new(linked ? "Synthetic replay 1" : "Independent", linked,
-                picking ? "Pick first" : loadedRange ? "07:00:01 EST" : null,
-                loadedRange ? "[12:00, 12:01) UTC · end exclusive" : "Choose the first synthetic candle.",
+                picking ? "Pick first" : loadedRange ? "05:45:01 UTC+05:45" : null,
+                loadedRange ? "[05:45, 05:46) UTC+05:45 · end exclusive" : "Choose the first synthetic candle.",
                 loadedRange ? $"{(playing ? "Playing" : "Paused")} · synthetic record 5" : null,
                 HasRange: loadedRange, Picking: picking, Playing: playing, CanSelect: true, CanPlay: !playing,
                 CanPause: playing, CanStep: loadedRange, CanStop: loadedRange, CanOverview: picking || loadedRange,
@@ -97,7 +98,7 @@ public partial class ToolbarScene : UserControl
     {
         var control = toolbar.Inspection;
         decimal? pinned = pinnedInitially ? 100.25m : null;
-        var choice = new ReplayPriceChoice("12:00:01.000000037 UTC  ·  #5  ·  Bid 0 → 12 (+12)  ·  Offer 0 → 0 (0)  ·  Reported volume 0",
+        var choice = new ReplayPriceChoice("05:45:01.000000037 UTC+05:45  ·  #5  ·  Bid 0 → 12 (+12)  ·  Offer 0 → 0 (0)  ·  Reported volume 0",
             () => (DataContext as GalleryState)?.Report("Inspected synthetic event 5."));
         void Show()
         {
