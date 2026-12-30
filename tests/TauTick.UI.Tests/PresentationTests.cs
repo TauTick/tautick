@@ -314,11 +314,12 @@ public sealed class PresentationTests
     public void AddMenuAndChooserDispatchOnlyTheSelectedAction()
     {
         var header = new WindowHeader();
-        var chooser = new WidgetChooser();
+        var chooser = new WidgetChooser { CanClose = true };
         var requests = new List<string>();
         header.Tabs.AddRequested += () => requests.Add("tab");
         header.Tabs.NewChartRequested += () => requests.Add("split");
         chooser.ChartRequested += () => requests.Add("pane");
+        chooser.CloseRequested += () => requests.Add("close");
         header.SaveWorkspaceRequested += () => requests.Add("save");
         header.LoadWorkspaceRequested += () => requests.Add("load");
         static void Choose(Control owner, string name) =>
@@ -329,9 +330,10 @@ public sealed class PresentationTests
         Choose(header.Tabs, "NewTab");
         Choose(header.Tabs, "NewChart");
         Choose(chooser, "ChooseChart");
+        chooser.FindControl<Button>("ClosePane")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Choose(header, "SaveWorkspace");
         Choose(header, "LoadWorkspace");
-        Assert.Equal(["tab", "split", "pane", "save", "load"], requests);
+        Assert.Equal(["tab", "split", "pane", "close", "save", "load"], requests);
     }
 
     [AvaloniaFact]
@@ -479,7 +481,7 @@ public sealed class PresentationTests
         window.Show();
         try
         {
-            foreach (int width in new[] { 1200, 560, 276, 195, 180, 130, 220, 340, 560, 1200, 220 })
+            foreach (int width in new[] { 1200, 560, 300, 276, 195, 180, 130, 220, 340, 560, 1200, 220 })
             {
                 bar.Width = width;
                 bar.ShowSource("Extremely long instrument symbol", "Details", new[] { "M1", "M5" }, "M5", false);
@@ -488,9 +490,12 @@ public sealed class PresentationTests
                 bar.ShowFeedback(null, null, null, null, null, "Incomplete coverage", null, false);
                 bar.ShowPrice("99", "B 12  O 0", "Bid 12 · Offer 0", false);
                 window.UpdateLayout();
-                Assert.Equal(32, bar.Bounds.Height);
+                Assert.Equal(24, bar.Bounds.Height);
+                var close = ButtonNamed("CloseChart");
+                Assert.Equal(new Size(24, 24), close.Bounds.Size);
+                Assert.Equal(new Point(width - 24, 0), close.TranslatePoint(default, bar));
                 if (width <= 180) Assert.Equal("E", bar.FindControl<TextBlock>("Symbol")!.Text);
-                if (width == 276) Assert.Equal(" 99", bar.FindControl<TextBlock>("PinLabel")!.Text);
+                if (width == 300) Assert.Equal(" 99", bar.FindControl<TextBlock>("PinLabel")!.Text);
                 var play = ButtonNamed("Play");
                 var point = play.TranslatePoint(default, bar);
                 Assert.True(play.IsEffectivelyVisible && play.IsEnabled);
@@ -511,9 +516,9 @@ public sealed class PresentationTests
                     var origin = button.TranslatePoint(default, bar)!.Value;
                     var end = button.TranslatePoint(new(button.Bounds.Width, button.Bounds.Height), bar)!.Value;
                     Assert.InRange(origin.X, 0, bar.Bounds.Width);
-                    Assert.InRange(end.X, origin.X, bar.Bounds.Width + 0.01);
-                    Assert.InRange(origin.Y, 0, 32);
-                    Assert.InRange(end.Y, origin.Y, 32.01);
+                    Assert.InRange(end.X, origin.X, bar.Bounds.Width - 24 + 0.01);
+                    Assert.InRange(origin.Y, 0, 24);
+                    Assert.InRange(end.Y, origin.Y, 24.01);
                 }
             }
             bar.ShowPrice("123456.123456789", "B 25  O 20", "123456.123456789 · Bid 25 · Offer 20", false);

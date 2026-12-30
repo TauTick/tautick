@@ -13,7 +13,7 @@ title, including the instrument and timeframe when available.
 
 Main and detached windows use the same Fluent 2 header. The palette follows
 the system unless you set `TAUTICK_THEME` to `light` or `dark` before launch.
-This leaves the 32 DIP chart row, market colors and saved study settings intact.
+This leaves the 24 DIP chart row, market colors and saved study settings intact.
 In a narrow chart group, use the arrows at the ends of the group to reveal
 more charts. With a chart tab focused, Left and Right switch charts.
 [Desktop and Inspector checks](workspace-validation.md#fluent-2-desktop-and-replay-inspector)
@@ -34,8 +34,8 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    indicator manager, including from that chart's open toolbar popups. Indicators
    use the [existing study capabilities](indicators.md).
 2. Choose **+ → New Tab** beside the last content tab. The new tab opens with
-   two equal panes. In the left pane choose **Choose a widget → Chart**. The
-   right chooser stays available. Return to the original tab to recover the
+   one full-width pane. Select **Choose a widget → Chart** to fill it.
+   Return to the original tab to recover the
    original chart and its viewport. Right-click a tab
    (or focus it and press **Shift+F10**) for **Rename**, **Close** and **Detach**.
    Rename edits the tab in place: Enter or leaving the field applies a nonempty
@@ -58,7 +58,8 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
 5. On a full-width chart, open **+ → New Widget**. Escape dismisses the menu
    without changing the layout. Choose **Chart** to add an independent chart
    on the right. The left chart keeps its viewport, indicators and replay
-   position. Drag the divider to resize. Focus either chart before using a
+   position. Drag the 1 DIP divider or start up to 3 DIP beside it to resize
+   in either direction. Focus either chart before using a
    shortcut. On a split tab this command fills the first empty pane, or splits
    the focused pane to the right if all panes are occupied. The new chart
    takes half of that pane's share. Other panes keep their proportions.
@@ -66,6 +67,13 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    shows a chart selector only when it has multiple charts. Use **… →
    Split right / Split below** or Dock's chart targets to rearrange charts.
    Moving the content tab transfers the whole layout, including empty panes.
+
+   Click **×** at the upper right of a chart or empty pane to close it. A
+   group keeps its other charts. When a pane disappears its neighbor takes
+   the space and the extra divider disappears. In a nested split the other
+   rows or columns keep their sizes. Closing the last chart leaves one
+   full-width **Choose a widget** area with its **×** disabled. The content
+   tab and window stay open.
 6. Drag empty header space to move the native window; double-click that space to
    maximize/restore. Tab drags and Menu/button input remain separate. Exercise the
    caption buttons, native resize edges, supported snapping and keyboard window
@@ -185,7 +193,7 @@ All six MBO widths are ready when the chart opens. Navigation uses those candles
 
 ## Chart toolbar
 
-Each chart has one 32 DIP row. Click the **symbol** for [instrument selection](#open-a-chart-by-date).
+Each chart has one 24 DIP row, including during loading and replay. Click the **symbol** for [instrument selection](#open-a-chart-by-date).
 Open **…** for the instrument ID, contract resolution, source, UTC coverage and candle counts. Open the **timeframe** to change it in Overview. Minute CSV stays at M5.
 The **replay target** shows Independent (Solo or S in small panes) or the
 linked group (G1, G2, … in workspace order). Open it to see the full name.
@@ -193,7 +201,8 @@ Play and Pause share a position, including in a split pane. Press Enter on
 Play and press it again once playback starts to pause. Moving focus during
 preparation leaves it where you moved it.
 
-Use **…** for instrument selection, splitting, closing and any controls that no longer
+Use **×** beside **…** to close the chart. Both buttons accept Tab and Enter
+or Space. Use **…** for instrument selection, splitting and controls that no longer
 fit, including Fit, Indicators, Step event, Stop and Overview. The status
 button (a circled exclamation mark in narrow panes) opens full preparation, coverage, footprint and error
 messages, with file and saved replay recovery actions when available. For
@@ -203,7 +212,7 @@ filename available even after you cancel a replacement. Tab to a button and
 press Space or Enter to open it. Escape returns focus to the button. When the
 last status message clears, the popup closes automatically. If focus was still
 inside it, focus moves to **…** on the same chart. Tooltips and accessible names
-expand compact labels. [Layout checks](workspace-validation.md#compact-chart-toolbar)
+expand compact labels. [Layout checks](workspace-validation.md#single-pane-tabs-and-chart-close)
 
 ## Save and load workspaces
 
@@ -441,7 +450,9 @@ monitor is missing or the window no longer fits, Desktop clamps the bounds to
 an available work area. A maximized window keeps its normal bounds for Restore.
 [Detached window checks](workspace-validation.md#detached-window-size-on-load-and-restart)
 
-An empty chart group in the layout tree reopens with its own chooser. The
+An empty chart group in the layout tree reopens with its own chooser. This
+includes older tabs with two empty panes. Saving after a close records the
+remaining layout, so reopening keeps the reclaimed space. The
 optional `AutomaticTitle` flag distinguishes automatic titles from renames.
 Earlier files lack that distinction. Only the exact legacy caption
 `Workspace 1` is treated as automatic, even if a user once typed that same

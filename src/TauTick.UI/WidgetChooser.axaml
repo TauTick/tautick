@@ -1,11 +1,18 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="TauTick.UI.WidgetChooser" Classes="tau">
-  <Button x:Name="ChooseWidget" Content="Choose a widget" Classes="tau"
-          HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AutomationId="ChooseWidget">
-    <Button.Flyout>
-      <MenuFlyout Placement="BottomEdgeAlignedLeft">
-        <MenuItem x:Name="ChooseChart" Header="_Chart" AutomationProperties.AutomationId="ChooseChart" />
-      </MenuFlyout>
-    </Button.Flyout>
-  </Button>
+             xmlns:ui="using:TauTick.UI" x:Class="TauTick.UI.WidgetChooser" x:Name="Root" Classes="tau">
+  <Panel>
+    <Button x:Name="ChooseWidget" Content="Choose a widget" Classes="tau"
+            HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AutomationId="ChooseWidget">
+      <Button.Flyout>
+        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+          <MenuItem x:Name="ChooseChart" Header="_Chart" AutomationProperties.AutomationId="ChooseChart" />
+        </MenuFlyout>
+      </Button.Flyout>
+    </Button>
+    <Button x:Name="ClosePane" Classes="tau quiet" Width="24" Height="24" MinHeight="0" Padding="0"
+            HorizontalAlignment="Right" VerticalAlignment="Top" IsEnabled="{Binding CanClose, ElementName=Root}"
+            AutomationProperties.AutomationId="ClosePane" AutomationProperties.Name="Close empty pane" ToolTip.Tip="Close empty pane">
+      <ui:VectorIcon Data="{DynamicResource CaptionClose}" />
+    </Button>
+  </Panel>
 </UserControl>

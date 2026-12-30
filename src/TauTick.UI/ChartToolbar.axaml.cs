@@ -103,7 +103,7 @@ public partial class ChartToolbar : UserControl
         Wire("ClearSavedReplay", () => ClearReplayRequested?.Invoke(), "Feedback");
         Wire("SplitRight", () => SplitRightRequested?.Invoke(), "Pane");
         Wire("SplitBelow", () => SplitBelowRequested?.Invoke(), "Pane");
-        Wire("CloseChart", () => CloseRequested?.Invoke(), "Pane");
+        Wire("CloseChart", () => CloseRequested?.Invoke());
         Alternate("RecoverFile", "OpenCsv", () => Choose("Feedback"), "Feedback");
         Alternate("NewRange", "SelectRange", RequestSelectRange, "Position");
         Alternate("MenuOpen", "OpenCsv", () => Choose("Pane"));
@@ -255,9 +255,8 @@ public partial class ChartToolbar : UserControl
     // when the pane (independent of its host window) has room for the entire item.
     private void ArrangeActions()
     {
-        // Below the width of the seven compact actions and the symbol, let
-        // the Viewbox shrink the whole strip together, keeping every target.
-        double width = Math.Max(180, Math.Floor(Bounds.Width));
+        // Keep Close at full size even when the Viewbox must shrink the compact actions.
+        double width = Math.Max(180, Math.Floor(Bounds.Width) - ActionButton("CloseChart").Width);
         this.FindControl<Grid>("Actions")!.Width = width;
         double remaining = width;
         var state = replay;

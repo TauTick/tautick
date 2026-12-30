@@ -4,7 +4,7 @@ TauTick.UI owns reusable Avalonia presentation controls, AXAML compositions, tem
 
 ## Presentation API and ownership
 
-Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 32 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Below 180 DIP a Viewbox scales the compact strip together. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
+Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 24 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Reserve the rightmost 24 DIP for **×** (`CloseChart`). Below 204 DIP the Viewbox scales only the other actions. The close button stays 24 × 24 DIP and raises `CloseRequested`. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
 
 Use `CanOpen`, `CanFit` and either `OpenCommand`, `FitCommand`, `IndicatorsCommand` or the corresponding request events. Assigning both invokes both. Overflow buttons share the direct commands and availability. Requests for timeframe, range, transport, seek, recovery and pane actions are events. Layout and binding refresh must never dispatch a request. Reacquire children after markup reload.
 
@@ -64,8 +64,17 @@ overflow. **New Tab** (`NewTab`) raises `AddRequested`. **New Widget** (`NewWidg
 only opens a submenu. Choosing **Chart** (`NewChart`) raises `NewChartRequested`.
 Each empty pane presents its own `WidgetChooser`. Its **Choose a widget** button
 (`ChooseWidget`) opens a menu whose **Chart** item (`ChooseChart`) raises
-`ChartRequested` on that instance. Scope repeated IDs to the intended pane.
+`ChartRequested` on that instance. The upper-right **×** (`ClosePane`) raises
+`CloseRequested`. Set `CanClose` for panes in a split. The sole empty pane
+keeps its button disabled. Scope repeated IDs to the intended pane.
 The host decides where to place each chart and supplies the displayed tab title.
+
+For split panes, add `FluentDesign.PaneSplitter<T>` to the host styles with
+Dock's splitter type and thickness property. The shared `TauPaneSplitter`
+template draws a 1 DIP line. A transparent hit area extends 3 DIP into each
+neighbor. Keep splitter presenters above both panes and allow overflow.
+After a Dock template upgrade, check the empty content host fills its pane
+and drag just beside the line in both [gallery scenes](../../samples/TauTick.UI.Gallery/README.md).
 
 Decoration API references: [Avalonia 12 migration](https://docs.avaloniaui.net/docs/avalonia12-breaking-changes),
 [12.2.2 attached-role source](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Avalonia.Controls/Chrome/WindowDecorationProperties.cs),
@@ -103,7 +112,7 @@ The explicit `Theme : Styles` class gives the resource source a stable reload id
 
 Desktop and Replay Inspector follow the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
 
-The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 32 DIP action strip stable as the surrounding palette changes.
+The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 24 DIP action strip stable as the surrounding palette changes.
 
 | Use | Resource or class | Default |
 | --- | --- | --- |

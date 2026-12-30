@@ -80,7 +80,7 @@ public sealed class MainWindow : Window
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         root.Children.Add(header); root.Children.Add(_content); Content = root;
-        _tabs.AddRequested += () => Controller.AddTab(Model, split: true);
+        _tabs.AddRequested += () => Controller.AddTab(Model);
         _tabs.NewChartRequested += () => { if (Model.SelectedTab is { } tab) Controller.AddWidget(tab); };
         _tabs.SelectionRequested += id => Controller.SelectTab(Model, Model.Tabs.Single(t => t.Id.ToString() == id));
         _tabs.CloseRequested += id => Controller.CloseTab(Model.Tabs.Single(t => t.Id.ToString() == id));
@@ -131,6 +131,20 @@ public sealed class MainWindow : Window
             else if (e.Key == Key.I) { e.Handled = true; chart.OpenIndicators(); }
         };
         Refresh();
+    }
+
+    // Dock replaces presenters during layout. Resolve the surviving surface
+    // after that work, unless the user has left this window or tab.
+    internal void FocusAfterPaneClose(ContentTab tab)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_presentedTab != tab || !IsActive) return;
+            Control? target = tab.ActiveChartId is { } id ? tab.Charts.GetValueOrDefault(id)?.LatestChart
+                : _content.GetVisualDescendants().OfType<WidgetChooser>().FirstOrDefault(c => c.IsEffectivelyVisible)
+                    ?.FindControl<Button>("ChooseWidget");
+            target?.Focus();
+        }, DispatcherPriority.ContextIdle);
     }
 
     internal void ReleaseContent()

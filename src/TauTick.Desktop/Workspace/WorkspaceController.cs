@@ -264,7 +264,8 @@ internal sealed partial class WorkspaceController : IChartHost
     internal void RemoveChart(ContentTab tab, Guid id)
     {
         if (!tab.Charts.Remove(id, out var chart)) return;
-        tab.Views.Remove(id);
+        if (tab.Views.Remove(id, out var view) && view.Owner is IDocumentDock pane)
+            tab.Factory.ChartClosed(tab.Root, pane, tab.Charts.Count == 0);
         chart.Close();
         if (tab.ActiveChartId == id)
         {
@@ -272,7 +273,18 @@ internal sealed partial class WorkspaceController : IChartHost
             if (tab.ActiveChartId is { } survivor) tab.Factory.Select(tab.Views[survivor], activateWindow: false);
         }
         if (ReferenceEquals(_active, chart)) SetActive(tab.ActiveChartId is { } active ? tab.Charts[active] : null);
+        PaneClosed(tab);
+    }
+
+    internal void CloseEmptyPane(ContentTab tab, IDocumentDock pane)
+    {
+        if (!IsClosed && Tabs.Contains(tab) && tab.Factory.RemoveEmptyPane(pane)) PaneClosed(tab);
+    }
+
+    private void PaneClosed(ContentTab tab)
+    {
         Changed?.Invoke();
+        if (SelectedTab == tab) ActiveWindow.Host?.FocusAfterPaneClose(tab);
     }
 
     internal WorkspaceState Capture(WindowGeometry? geometry = null)
@@ -448,6 +460,7 @@ internal sealed class ContentTab
         Factory.ClosedView = viewId => owner.RemoveChart(this, viewId);
         Factory.ActivatedView = viewId => owner.ActivateFromDock(this, viewId);
         Factory.ChartRequested = pane => owner.AddWidget(this, pane);
+        Factory.ClosePaneRequested = pane => owner.CloseEmptyPane(this, pane);
         Root = Factory.NewRoot();
     }
     internal Guid Id { get; }
@@ -481,6 +494,7 @@ internal sealed class ContentTab
         Factory.ClosedView = null;
         Factory.ActivatedView = null;
         Factory.ChartRequested = null;
+        Factory.ClosePaneRequested = null;
         Factory.CloseFloating(Root);
         Charts.Clear(); Views.Clear();
         ReleaseSurface();
