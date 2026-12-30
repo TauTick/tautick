@@ -5,6 +5,12 @@
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TauTickVerification)' == 'true'">
+    <!-- Each parallel VSTest console needs its own files. Escape the logger's
+         semicolon so MSBuild passes one logger with a filename option. -->
+    <VSTestDiag>$(VSTestResultsDirectory)/$(MSBuildProjectName).log</VSTestDiag>
+    <VSTestLogger>trx%3BLogFileName=$(MSBuildProjectName).trx</VSTestLogger>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
