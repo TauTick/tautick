@@ -117,6 +117,36 @@ public sealed class GalleryDesignTests
     }
 
     [AvaloniaFact]
+    public void PaletteRecolorsTheSelectedTabAndKeepsTheSameChartAndToolbar()
+    {
+        var window = new GalleryWindow(new("toolbar"));
+        window.Show();
+        try
+        {
+            var tab = window.GetVisualDescendants().OfType<ContentTabHeader>().Single(t => t.IsSelected);
+            var button = tab.FindControl<Button>("SelectTab")!;
+            var light = button.Background;
+            var toolbar = Target<ChartToolbar>(window, "ChartToolbar");
+            var strip = toolbar.Background;
+            var chart = Target<Charting.BarChart>(window, "BarChart");
+            var bounds = chart.Bounds;
+            var selector = Target<ComboBox>(window, "PaletteSelector");
+            selector.SelectedIndex = 1;
+            window.UpdateLayout();
+            Assert.True(tab.IsSelected);
+            Assert.NotEqual(light, button.Background);
+            Assert.Equal(strip, toolbar.Background);
+            Assert.Equal(bounds, chart.Bounds);
+            selector.SelectedIndex = 0;
+            window.UpdateLayout();
+            Assert.Equal(light, button.Background);
+            Assert.Same(chart, Target<Charting.BarChart>(window, "BarChart"));
+            Assert.Same(toolbar, Target<ChartToolbar>(window, "ChartToolbar"));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void CalendarFollowsTheInterfacePaletteWithoutChangingDatesOrDensity()
     {
         var window = new GalleryWindow(new("calendar"));

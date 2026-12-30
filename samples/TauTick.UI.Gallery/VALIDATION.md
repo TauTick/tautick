@@ -15,6 +15,21 @@ restoring **Fit** updated the button again. Reset, Play, Pause and Fit
 worked after recovery. The process exited normally. Native Windows
 verification is pending.
 
+# Desktop and gallery palettes
+
+2026-12-30, TAU-66, [Desktop snapshot and isolated Linux setup](../../docs/workspace-validation.md#desktop-appearance).
+At scale 1 the gallery opened the synthetic toolbar in Light even with
+Dark saved in Desktop and `TAUTICK_THEME=dark`. Native input and inspected
+captures covered both palettes at 1040 and 560 DIP. The selected tab and
+header changed colors while the chart and its toolbar stayed dark.
+Adding a tab showed a chooser. Alt+G then R restored the synthetic chart.
+
+In the same process, changing the toolbar scene title updated the preview.
+An intentional invalid property showed a reload error. Restoring the original
+markup brought back the title and working Play, Pause and Reset controls.
+Desktop's saved appearance file was unchanged after exit. Windows interaction
+remains pending.
+
 # Gallery menu and header reload
 
 2026-12-30, TAU-67. The [Desktop record](../../docs/workspace-validation.md#desktop-menu-and-shared-window-decorations)

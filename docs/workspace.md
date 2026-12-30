@@ -11,12 +11,34 @@ save named arrangements or load a different workspace. The header shows content
 tabs for this window. A single full-width chart supplies its tab's automatic
 title, including the instrument and timeframe when available.
 
-Main and detached windows use the same Fluent 2 header. The palette follows
-the system unless you set `TAUTICK_THEME` to `light` or `dark` before launch.
-This leaves the 24 DIP chart row, market colors and saved study settings intact.
+Main and detached windows use the same Fluent 2 header.
 In a narrow chart group, use the arrows at the ends of the group to reveal
 more charts. With a chart tab focused, Left and Right switch charts.
-[Desktop theme checks](workspace-validation.md#fluent-2-desktop-and-replay-inspector)
+
+## Change appearance
+
+Open **Menu → Appearance** in any workspace window. A dot marks the current
+mode. Choose **Light** or **Dark**. With the keyboard, press **Alt+M**, then
+**P**. Use **Right** to enter the submenu if focus is still on Appearance.
+Select a mode with the arrow keys and press **Enter**.
+
+All open Desktop windows change together. New windows use the same mode.
+The chart surface, candles, indicators and 24 DIP toolbar keep their colors.
+Switching preserves zoom, replay position and pane layout.
+
+Desktop follows the system until you choose a mode. Choosing even the current
+mode saves it in `TauTick/appearance.txt` under local application data.
+Restarting or loading another workspace keeps that choice. To start once in
+a different mode, set `TAUTICK_THEME` to `light` or `dark` for that launch.
+The override leaves the file alone. An unrecognized value uses the usual
+saved or system setting.
+
+If Desktop cannot save the appearance, it applies the mode for this session
+and shows a warning. Restore write access and choose the mode again in any
+workspace window. A successful save clears the warning in all windows.
+If the workspace also failed to save on exit, **Retry** and **Close without
+saving** still refer to the workspace and can close Desktop.
+[Desktop appearance checks](workspace-validation.md#desktop-appearance)
 
 ## Controls and acceptance walkthrough
 

@@ -8,7 +8,7 @@ public sealed class App : Application
 {
     public override void Initialize()
     {
-        RequestedThemeVariant = TauTick.UI.FluentDesign.Palette(Environment.GetEnvironmentVariable("TAUTICK_THEME"));
+        RequestedThemeVariant = DesktopStorage.Appearance.Load(Environment.GetEnvironmentVariable("TAUTICK_THEME"));
         Styles.Add(new Fluent2Theme());
         Styles.Add(new Dock.Avalonia.Themes.Fluent.DockFluentTheme());
         Styles.Add(new TauTick.UI.Theme());

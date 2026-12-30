@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TauTick.Charting;
@@ -15,6 +16,11 @@ namespace TauTick.Desktop;
 public sealed class MainWindow : Window
 {
     private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauCaption" }, Margin = new(8, 4) };
+    private readonly TextBlock _appearanceWarning = new()
+    {
+        Text = "Appearance changed for this session only. Check the settings folder and choose the appearance again.",
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauError" }, Margin = new(8, 4), IsVisible = false
+    };
     private readonly ContentControl _content = new();
     private ContentTab? _presentedTab;
     private readonly WindowHeader _header = new();
@@ -78,16 +84,20 @@ public sealed class MainWindow : Window
             }
         };
         menu.AddChart.Click += (_, _) => Controller.AddChart(Model.SelectedTab);
+        menu.LightMode.Click += (_, _) => ChooseAppearance(ThemeVariant.Light);
+        menu.DarkMode.Click += (_, _) => ChooseAppearance(ThemeVariant.Dark);
         menu.SaveWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: true);
         menu.LoadWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: false);
         menu.ExitApplication.Click += async (_, _) => await ExitAsync();
         _retrySave.Click += async (_, _) => await RetrySaveAsync();
         _discardAndClose.Click += (_, _) => CompleteClose(_failedSaveIntent);
         AutomationProperties.SetAutomationId(_status, "WorkspaceStatus");
+        AutomationProperties.SetAutomationId(_appearanceWarning, "AppearanceWarning");
+        AutomationProperties.SetLiveSetting(_appearanceWarning, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(_retrySave, "RetryWorkspaceSave");
         AutomationProperties.SetAutomationId(_discardAndClose, "CloseWithoutSaving");
         var recovery = new WrapPanel { ItemSpacing = 8, Children = { _retrySave, _discardAndClose } };
-        var header = new StackPanel { Children = { _header, _status, recovery } };
+        var header = new StackPanel { Children = { _header, _status, recovery, _appearanceWarning } };
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         root.Children.Add(header); root.Children.Add(_content); Content = root;
@@ -202,6 +212,23 @@ public sealed class MainWindow : Window
         && host.WindowState != WindowState.Minimized
         && new PixelRect(host.Position, PixelSize.FromSize(host.Bounds.Size, host.RenderScaling)).Contains(point);
     private void ClearInsertion() { foreach (var window in Controller.Windows) window.Host?._tabs.ShowInsertion(null); }
+
+    private void ChooseAppearance(ThemeVariant variant)
+    {
+        Application.Current!.RequestedThemeVariant = variant;
+        try
+        {
+            DesktopStorage.Appearance.Save(variant);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _appearanceWarning.IsVisible = true;
+            return;
+        }
+
+        foreach (var window in Controller.Windows)
+            if (window.Host is { } host) host._appearanceWarning.IsVisible = false;
+    }
 
     private async Task<bool> PersistAsync(Func<WorkspaceStore, Task<bool>> operation)
     {

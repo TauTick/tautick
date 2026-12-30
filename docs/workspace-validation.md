@@ -67,6 +67,63 @@ results after separating the range and bookmark details.
    17:45:01.000000037 UTC+05:45. Switching back to UTC kept record 5,
    8 bid at 100 and 9 offered at 101. The next **Event** reached record 6.
 
+# Desktop appearance
+
+2026-12-30, TAU-66 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.
+Desktop assembly SHA-256 `9a82d62739469e343feeb7613a0336dd38cd85c8734ae9c1bb85e83fc051d378`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2, X11 software
+rendering on a private 2400 × 1800 Xvfb display with Openbox, D-Bus and a
+temporary profile. Used PID-scoped AT-SPI, native pointer and keyboard
+input and inspected captures at scale 1 unless stated otherwise.
+
+- **[Menu → Appearance](workspace.md#change-appearance)** worked from the main
+  and detached windows. A newly detached empty tab inherited Dark. Selecting
+  Light by keyboard and Dark by mouse updated both windows and the marked
+  menu item. Also checked both choices at scale 2. Headless Skia renders at
+  560 × 380 and 1200 × 380 showed both labels and the selection dot over the
+  synthetic chart without clipping.
+- **Shared controls and dialogs.** Checked tab selection, empty panes, the
+  divider, keyboard focus, icons, disabled Data Library actions and calendar
+  marks and tooltips in both modes. The open indicator editor changed colors
+  and retained VWAP color `#F4CF78` and width 2. Invalid seed feedback was
+  readable in Dark. [Gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#desktop-and-gallery-palettes)
+- **Paused replay.** Generated March 30, 2028 with seed 314. Added VWAP,
+  zoomed into the 11:00 UTC M1 candle, played, paused, stepped three events
+  and split the pane. The 600 × 737 chart captures were byte-identical in
+  Light, Dark and Light again. The clock stayed at record 15852 with 23 bid
+  at 91 and 21 offered at 91.25.
+- **Persistence.** Exited in Dark with both windows open. A launch with
+  `TAUTICK_THEME=LiGhT` showed Light and left the saved file unchanged.
+  The next ordinary launch restored Dark and the paused record. Loading a
+  different layout saved in Light retained Dark. Blocking the preference
+  path with a directory produced a warning. Restoring the path and choosing
+  the same mode again saved the choice and cleared the warning.
+
+Native Windows interaction remains pending for this walkthrough. Linux
+software rendering does not establish Windows behavior or physical DPI results.
+
+## Appearance and workspace save failures
+
+2026-12-30, same TAU-66 base and isolated Linux setup as above, scale 1.
+Desktop assembly SHA-256 `26a000589b870eb1735d7b919baf17e775d5bc96c4c05f1d24c0186ac3503dd1`.
+Used native input, AT-SPI and inspected captures with disposable profiles.
+
+- Made the settings folder read-only, pressed **Alt+F4** and selected Dark.
+  The workspace explanation stayed above **Retry** and **Close without saving**.
+  The appearance warning appeared separately below them. Restored write access
+  and selected Dark again. Only the appearance warning disappeared. **Retry**
+  saved the workspace and closed Desktop.
+- Repeated with Light at 560 × 380 DIP. Both messages wrapped without clipping.
+  **Close without saving** closed Desktop with Light saved and no workspace file.
+- Detached a new tab and blocked `appearance.txt` with a directory. Selected
+  Dark in the main window, restored the file and clicked the marked Dark item
+  in the detached window. The file contained `dark` and neither window showed
+  a warning.
+- Inspected headless Skia renders with synthetic bars in both modes at
+  560 × 380 and 1200 × 380 DIP. Both messages, buttons and chart were visible.
+
+Native Windows interaction remains pending for these recovery paths.
+
 # Synthetic days in Desktop
 
 2026-12-30, TAU-69 working tree on `3b7ac4103f87bbe5f90ba3a2abcf86c0916b2fee`.

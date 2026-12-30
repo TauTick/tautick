@@ -198,23 +198,41 @@ The CSV cases exercise values, identity, coverage, culture and precision, quotin
 
 ## Separate local sample verification
 
-Download only the small public minute sample using the
-[sample-data guide](../../docs/sample-data/README.md), **outside the checkout**.
-Use an explicit local path and the known contract year; no filename inference occurs:
+From the repository root, run the [offline regression tests](../../scripts/test_verify_databento_sample.py)
+with Python 3.12 and its standard library. They use an invented SYNZ5 minute and
+simulate the reader's JSON output. Normal Python, `python -O` and
+`PYTHONOPTIMIZE=1` each accept the match and reject a changed close or coverage end.
 
 ```sh
-python3 scripts/verify-databento-sample.py /absolute/path/to/sample.ohlcv-1m.csv 2025
+python3 -B -m unittest discover -s scripts -p test_verify_databento_sample.py
 ```
 
-On Windows, the equivalent is `python scripts/verify-databento-sample.py
-"C:\\outside-checkout\\sample.ohlcv-1m.csv" 2025`. The script runs the built Debug
-`TauTick.Databento.Verify` console program, which calls `IHistoricalBarReader` and
-emits exact decimal JSON. Python independently reads the original CSV and checks
-**every** timestamp, OHLCV value, symbol and instrument ID, plus coverage and SHA-256.
-It identifies a changed sample revision separately from the recorded reference.
-The checker uses explicit assertions; do not invoke Python with `-O`. Neither tool
-downloads or writes data. The standalone console program can also inspect a local
-file without Python:
+To check a local CSV with the real reader, build the Debug console program and
+pass the file path and known full contract year. Keep the
+[public minute sample](../../docs/sample-data/README.md#download-the-bars-locally)
+**outside the checkout**. The year below applies to the recorded ESZ5 sample.
+
+```sh
+dotnet restore samples/TauTick.Databento.Verify --locked-mode
+dotnet build samples/TauTick.Databento.Verify --configuration Debug --no-restore
+python3 scripts/verify-databento-sample.py "/absolute/path/to/sample.ohlcv-1m.csv" 2025
+```
+
+On Windows, use `python scripts/verify-databento-sample.py "C:\outside-checkout\sample.ohlcv-1m.csv" 2025`.
+Append `--reader <path-to-TauTick.Databento.Verify.dll>` to select another build.
+
+The [verifier](../../scripts/verify-databento-sample.py) independently reads the CSV
+and compares it with the console program's JSON. It checks SHA-256, row counts,
+source and instrument identifiers, every UTC minute interval, exact decimal OHLC
+prices, integer volume, coverage and gaps. These checks stay active under Python
+optimization. A mismatch exits nonzero before the success message. A price
+mismatch identifies the field and the CSV timestamp.
+
+If the SHA-256 matches the [recorded reference](#validation-record-and-integration-handoff),
+the verifier also checks for 960 ESZ5 bars, the contract month, coverage bounds
+and last bar start. For any other SHA-256, a successful comparison reports
+`Different sample revision`. Neither tool downloads or writes market data.
+To inspect the reader output alone, run the console program directly.
 
 ```sh
 dotnet run --project samples/TauTick.Databento.Verify --no-build --no-restore -- /absolute/path/to/sample.csv 2025

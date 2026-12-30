@@ -15,6 +15,12 @@
     <MenuItem x:Name="AddChart" Header="_Add chart" AutomationProperties.AutomationId="AddChart">
       <MenuItem.Icon><ui:VectorIcon Data="{DynamicResource LucidePlus}" /></MenuItem.Icon>
     </MenuItem>
+    <MenuItem x:Name="Appearance" Header="A_ppearance" AutomationProperties.AutomationId="Appearance">
+      <MenuItem x:Name="LightMode" Header="L_ight" ToggleType="Radio" GroupName="Appearance"
+                AutomationProperties.AutomationId="LightMode" />
+      <MenuItem x:Name="DarkMode" Header="Dar_k" ToggleType="Radio" GroupName="Appearance"
+                AutomationProperties.AutomationId="DarkMode" />
+    </MenuItem>
     <Separator />
     <MenuItem x:Name="Settings" Header="Se_ttings" AutomationProperties.AutomationId="Settings">
       <MenuItem x:Name="TimeZone" Header="_Time zone…" AutomationProperties.AutomationId="TimeZone" />

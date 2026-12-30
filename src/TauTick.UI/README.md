@@ -148,7 +148,11 @@ The explicit `Theme : Styles` class gives the resource source a stable reload id
 
 ## Fluent 2 conventions
 
-Desktop follows the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
+Desktop owns [Menu → Appearance and startup preferences](../../docs/workspace.md#change-appearance).
+It sets the application's `RequestedThemeVariant`. Use `ActualThemeVariant` to
+show which mode is active, including when the system chooses it. The gallery
+sets its own window palette and density independently. Neither changes saved
+chart colors, prices or layout state.
 
 The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 24 DIP action strip stable as the surrounding palette changes.
 
