@@ -15,6 +15,7 @@ internal sealed partial class DataLibraryWindow
         if (closed || active != null || action != null && preview == null) return;
         using var operation = new CancellationTokenSource();
         active = operation;
+        Synthetic.IsEnabled = false;
         var stop = operation.Token;
         var plan = preview;
         preview = null;
@@ -28,7 +29,7 @@ internal sealed partial class DataLibraryWindow
         };
         try
         {
-            panel.ShowCacheProgress($"{title}…", loadingPreview: scope != null);
+            Panel.ShowCacheProgress($"{title}…", loadingPreview: scope != null);
             var timer = Stopwatch.StartNew();
             int? total = action == null ? null : plan!.WorkCount(action.Value);
             void Progress(HistoryProgress update)
@@ -49,7 +50,7 @@ internal sealed partial class DataLibraryWindow
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!closed && active == operation && !stop.IsCancellationRequested)
-                        panel.ShowCacheProgress(text);
+                        Panel.ShowCacheProgress(text);
                 });
             }
 
@@ -75,7 +76,7 @@ internal sealed partial class DataLibraryWindow
                     snapshot.Recordings.Any(r => r.Revision == null) ? "Check integrity to find and check any shared series for unverified recordings." :
                     snapshot.Items.Count == 0 ? "No prepared series. Open a chart to prepare candles." :
                     "Preview only. Back to folders cancels without changes.";
-                panel.ShowCache(totals, lines, message, hasFiles, snapshot.Items.Any(i => i.CanClear),
+                Panel.ShowCache(totals, lines, message, hasFiles, snapshot.Items.Any(i => i.CanClear),
                     snapshot.Items.Any(i => i.CanRebuild));
                 return;
             }
@@ -92,7 +93,7 @@ internal sealed partial class DataLibraryWindow
         {
             if (!closed) ShowResults(results, "Stopped", ex.Message);
         }
-        finally { active = null; }
+        finally { active = null; Synthetic.IsEnabled = true; }
     }
 
     private void ShowResults(List<CacheResult> results, string state, string? error = null)
@@ -102,7 +103,7 @@ internal sealed partial class DataLibraryWindow
                 r.Path.Length == 0 ? r.Detail : $"{r.Detail}\nOriginal · {r.Path}")).ToList();
         if (error != null) lines.Insert(0, new("Check access and retry", error));
         string counts = string.Join(" · ", results.GroupBy(r => r.Outcome).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}"));
-        panel.ShowCache(counts == "" ? state : $"{state} · {counts}", lines,
+        Panel.ShowCache(counts == "" ? state : $"{state} · {counts}", lines,
             state == "Complete" ? "Preview again to review protection and choose another action." :
             "Completed entries are retained. Preview again to check what remains.", results: true);
     }

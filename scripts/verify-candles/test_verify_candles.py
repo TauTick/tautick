@@ -17,7 +17,7 @@ import zstandard
 import verify_candles as verifier
 
 
-FIXTURE = verifier.ROOT / "src/TauTick.ReplayInspector/Fixtures/depth.dbn.zst"
+FIXTURE = verifier.ROOT / "tests/Fixtures/depth.dbn.zst"
 ARGS = [str(FIXTURE), "SYN", "2023-11-14"]
 
 
@@ -139,7 +139,7 @@ class CandleComparisonTests(unittest.TestCase):
         self.assertNotIn(empty.name, run.stdout + run.stderr)
         self.assertNotIn("Traceback", run.stderr)
 
-    def test_inspector_missing_recording_diagnostics_hide_explicit_path(self):
+    def test_day_cache_missing_recording_diagnostics_hide_explicit_path(self):
         with TemporaryDirectory(prefix="TauTick market data ") as directory:
             missing = Path(directory) / "PRIVATE-DELIVERY-ID.mbo.dbn.zst"
             run = self.run_python("verify_day.py", str(missing), *ARGS[1:], "12:00:15", "99")

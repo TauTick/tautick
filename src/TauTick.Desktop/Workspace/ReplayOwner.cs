@@ -148,7 +148,7 @@ internal sealed partial class ReplayOwner : IDisposable
     {
         if (IsDisposed) return "This replay group is no longer available.";
         if (chart.Source?.Day is not { } day) return "Replay groups require an MBO recording.";
-        if (day.Revision != Source.Day!.Revision || chart.Session.InputReference is not { } input || !Input.MatchesContent(input))
+        if (day.Revision != Source.Day!.Revision || chart.Session.InputReference is not { } input || !Input.MatchesReplay(input))
             return "The recording revision differs from this group.";
         if ((chart.Source.ReplayContractMismatch(sameRecordingOnly) ?? Source.ReplayContractMismatch(sameRecordingOnly)) is { } reason)
             return reason;
@@ -456,7 +456,9 @@ internal sealed partial class ReplayOwner : IDisposable
                 && generation == version && departures.TryGetValue(chart, out var current) && ReferenceEquals(current, candidate);
             try
             {
-                await candidate.Ready;
+                // Publish on the next owner turn even when a short input is already ready.
+                await candidate.Ready.ConfigureAwait(ConfigureAwaitOptions.ForceYielding |
+                    ConfigureAwaitOptions.ContinueOnCapturedContext);
                 if (!IsCurrentDeparture()) { candidate.Dispose(); independent.Dispose(); return; }
                 if (candidate.Snapshot().Cursor != setup.Cursor)
                     throw new InvalidDataException("The saved member cursor differs from the verified recording.");

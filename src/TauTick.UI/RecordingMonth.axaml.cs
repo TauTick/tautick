@@ -75,7 +75,7 @@ public partial class RecordingMonth : UserControl
             button.Classes.Set("partial", label?.Mark == DayMark.Partial);
             button.Classes.Set("unchecked", label?.Mark == DayMark.Unchecked);
             AutomationProperties.SetAutomationId(button, $"Date-{day:yyyy-MM-dd}");
-            ToolTip.SetTip(button, new TextBlock { Text = $"{day:yyyy-MM-dd} UTC · {label?.Detail ?? "No file"}",
+            ToolTip.SetTip(button, new TextBlock { Text = $"{day:yyyy-MM-dd} UTC · {label?.Detail ?? "Unavailable"}",
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 390 });
         }
     }

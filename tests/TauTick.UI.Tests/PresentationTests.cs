@@ -32,9 +32,12 @@ public sealed class PresentationTests
             var contracts = picker.FindControl<ComboBox>("Contract")!;
             var open = picker.FindControl<Button>("Open")!;
             var cancel = picker.FindControl<Button>("Cancel")!;
-            picker.ShowContracts([Item("NQZ2023")], ["M15"], "M15");
+            var summary = picker.FindControl<TextBlock>("Summary")!;
+            picker.ShowContracts([Item("NQZ2023")], ["M15"], "M15", warning: "Source unavailable");
             Assert.True(open.IsEnabled);
+            Assert.Contains("Source unavailable", summary.Text);
             picker.BeginRefresh();
+            Assert.False(summary.IsVisible);
             picker.FocusFilter();
             window.KeyTextInput("e");
             window.KeyTextInput("s");
@@ -47,9 +50,33 @@ public sealed class PresentationTests
             picker.ShowContracts([Item("NQZ2023"), match], ["M15"], "M15");
             Assert.Same(match, Assert.Single(contracts.Items));
             Assert.True(open.IsEnabled);
+            Assert.Equal("ESZ2023", summary.Text);
             Assert.True(cancel.IsFocused);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void BlockingPickerErrorClearsTheSelectionAndKeepsSourceWarningsDuringRecovery()
+    {
+        var picker = new HistoryPicker();
+        var item = new PickerContract("ESZ2023", null, "ESZ2023", new(2023, 11, 14),
+            _ => null, _ => new("", true, []));
+        var open = picker.FindControl<Button>("Open")!;
+        var warning = picker.FindControl<TextBlock>("Summary")!;
+        picker.ShowContracts([item], ["M1", "M5"], "M1", warning: "Source unavailable");
+        Assert.True(open.IsEnabled);
+        picker.ShowError("Selection changed");
+        picker.FindControl<ComboBox>("WidthChoice")!.SelectedItem = "M5";
+        picker.FindControl<TextBox>("Year")!.Text = "2023";
+        Assert.False(open.IsEnabled);
+        Assert.Equal("Source unavailable", warning.Text);
+
+        picker.FindControl<TextBox>("Filter")!.Text = "ESZ2023";
+        Assert.True(open.IsEnabled);
+        Assert.True(picker.FindControl<StackPanel>("Calendar")!.IsVisible);
+        Assert.False(picker.FindControl<TextBlock>("Empty")!.IsVisible);
+        Assert.Equal("Source unavailable", warning.Text);
     }
 
     [AvaloniaFact]
@@ -204,7 +231,7 @@ public sealed class PresentationTests
             Assert.Null(picker.FindControl<CheckBox>("Range"));
             var start = picker.GetVisualDescendants().OfType<Button>()
                 .Single(c => AutomationProperties.GetAutomationId(c) == "Date-2026-10-30");
-            Assert.Contains("UTC recording day", AutomationProperties.GetName(start));
+            Assert.Contains("UTC day", AutomationProperties.GetName(start));
             Assert.Equal(4, Grid.GetColumn(start)); // Friday, Monday-first.
             Assert.Equal(4, Grid.GetRow(start));
             Assert.True(start.Focus());

@@ -2,6 +2,8 @@
 
 TAU-58 compared `67f1f93353f7b32c561ee3e3d3b9f2f2c82f1be2` with the test changes described here on 27–28 December 2026. Both include the navigation and cache maintenance changes from TAU-56 and TAU-57. Tests used generated inputs and checked-in fixtures. No live quotes, private recordings or native desktop sessions were used.
 
+These counts include the retired Replay Inspector tests. For the current five projects and headless fixture checks, use [whole-project verification](development.md#plan-whole-project-verification).
+
 ## Reproduce the comparison
 
 Use the [development setup](development.md#build-test-and-launch) and [Python 3.12 environment](sample-data/README.md#verify-a-local-daily-mbo-recording) with `databento==0.91.0` and `databento-dbn==0.75.0`. From the repository root, restore and build once before timing the test commands at each revision. Use a fresh results directory outside the checkout for each test command. The example uses PowerShell and assumes the Python environment is active.
@@ -68,7 +70,7 @@ Neither suspected flake reproduced. Each fraction gives failures over tests run 
 | Desktop | 0/4, 0/4, 0/4, 0/4, 0/4 | 0/4, 0/4, 0/4, 0/4, 0/4 | 8.76 (8.38–9.41) → 7.85 (6.88–8.55) |
 | Charting | 0/7, 0/7, 0/7, 0/7, 0/7 | 0/2, 0/2, 0/2, 0/2, 0/2 | 8.79 (8.75–9.07) → 5.02 (4.97–5.73) |
 
-The previous desktop sleeps of 60 ms and 100 ms could expire before a canceled worker finished. Waiting for completion raised the median summed time for these cases by 0.33 s in solution runs. The chart cases still observe the full platform double-tap time plus 100 ms. Their observation periods overlap. Timing-sensitive checks remain, including the Inspector's check for late selection after double-click and workspace checks for stale replay frames after replacement. Passing runs cannot rule out rare scheduling failures.
+The previous desktop sleeps of 60 ms and 100 ms could expire before a canceled worker finished. Waiting for completion raised the median summed time for these cases by 0.33 s in solution runs. The chart cases still observe the full platform double-tap time plus 100 ms. Their observation periods overlap. Timing-sensitive checks in these builds included the Inspector's check for late selection after double-click and workspace checks for stale replay frames after replacement. Passing runs cannot rule out rare scheduling failures.
 
 ## What the timings exposed
 
@@ -129,4 +131,4 @@ A separate WSL2 pass used Ubuntu 22.04.5 x64, SDK 10.0.114, runtime 10.0.14 and 
 
 Linux passed 1,196 of 1,198 .NET cases before and 1,191 of 1,193 after. Only the Windows catalog upgrade and case-only rename cases skipped. Both Python runs passed all 18 cases, including POSIX traversal. No tests failed. Every skipped case passed on the other platform. These are individual checks with no repeated Linux project measurements. The initial solution run overlapped focused Windows checks, so the two Linux observations provide limited timing evidence.
 
-The [native chart and desktop hosts, gallery, Inspector and external-data procedures](development.md#plan-whole-project-verification) remain separate. These results establish automated behavior on the measured hosts only. They leave native input, graphics, file pickers, hardware latency and real-recording throughput unverified.
+The [native chart and desktop hosts, gallery and external-data procedures](development.md#plan-whole-project-verification) remain separate. These results establish automated behavior on the measured hosts only. They leave native input, graphics, file pickers, hardware latency and real-recording throughput unverified.

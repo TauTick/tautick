@@ -39,18 +39,19 @@ public sealed class CsvViewerSession
     public Task OpenAsync() => OpenCoreAsync(picker.PickAsync, null);
 
     internal Task OpenCalendarAsync(HistoryChoice choice) => OpenCoreAsync(() =>
-        Task.FromResult<CsvFile?>(CsvFile.Recordings(choice.Selection.Files.Select(f => f.Header.Path).ToArray())),
+        Task.FromResult<CsvFile?>(choice.Synthetic is { } synthetic ? CsvFile.Local(synthetic.Path) :
+            CsvFile.Recordings(choice.Selection!.Files.Select(f => f.Header.Path).ToArray())),
         null, calendar: choice);
 
     public Task RestoreAsync(CsvInputReference input) => RestoreAsync(input, null);
 
-    internal Task RestoreAsync(CsvInputReference input, Action<WorkspaceSource, Stream, CancellationToken>? inspect,
+    internal Task RestoreAsync(CsvInputReference input, Action<WorkspaceSource, ReplayInput, CancellationToken>? inspect,
         bool restoreAnchors = false) => OpenCoreAsync(() =>
         Task.FromResult<CsvFile?>(input.Recordings is { } files
             ? CsvFile.Recordings(files.Select(f => f.Path).ToArray()) : CsvFile.Local(input.Path)), input, inspect, restoreAnchors);
 
     private async Task OpenCoreAsync(Func<Task<CsvFile?>> select, CsvInputReference? expected,
-        Action<WorkspaceSource, Stream, CancellationToken>? inspect = null, bool restoreAnchors = false,
+        Action<WorkspaceSource, ReplayInput, CancellationToken>? inspect = null, bool restoreAnchors = false,
         HistoryChoice? calendar = null)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -61,7 +62,8 @@ public sealed class CsvViewerSession
         IDisposable? pendingLease = null;
         IsBusy = true;
         Error = null;
-        Status = "Choose a Databento file…";
+        var syntheticDate = calendar?.Synthetic?.Date ?? expected?.SyntheticDay?.Date;
+        Status = syntheticDate is { } date ? $"Generating {date:yyyy-MM-dd} UTC…" : "Choose a Databento file…";
         Changed?.Invoke();
         try
         {
@@ -75,24 +77,24 @@ public sealed class CsvViewerSession
                 Status = "Selection canceled.";
                 return;
             }
-            Status = $"Loading {file.Name}…";
+            if (syntheticDate == null) Status = $"Loading {file.Name}…";
             Changed?.Invoke();
             // Move BOTH stream opening and the reader's synchronous prefix/CPU work off the UI thread.
             // Keep the stream alive until the reader really finishes, including after cancellation.
             if (choose is not null)
             {
-                var year = calendar?.Selection.Year ?? restoreYear!();
+                var year = calendar?.Selection?.Year ?? restoreYear!();
                 Task<RecordedContract?> Choose(IReadOnlyList<RecordedContract> contracts) => choose(contracts, token);
-                Task<(WorkspaceSource? Source, CsvInputReference? Input)> LoadCsv() =>
-                    CsvInputSnapshot.ReadAsync(file, async stream =>
-                    {
-                        var accepted = await WorkspaceSource.LoadCsvAsync(stream, file, expected, year, Choose, token).ConfigureAwait(false);
-                        if (accepted is not null) inspect?.Invoke(accepted, stream, token);
-                        return accepted;
-                    }, expected, token);
-
                 (WorkspaceSource? Source, CsvInputReference? Input) result;
-                if (file.RecordingPaths is not null || file.Name.EndsWith(".dbn.zst", StringComparison.OrdinalIgnoreCase))
+                if (syntheticDate is { } day)
+                {
+                    CanCancel = true;
+                    Changed?.Invoke();
+                    result = await Task.Run(() => CsvInputSnapshot.ReadAsync<WorkspaceSource?>(file, stream =>
+                        Task.FromResult<WorkspaceSource?>(SyntheticSelection.Load(stream, day, calendar?.Synthetic?.Recipe,
+                            expected?.SyntheticDay, token)), expected, token), token);
+                }
+                else if (file.RecordingPaths is not null || file.Name.EndsWith(".dbn.zst", StringComparison.OrdinalIgnoreCase))
                 {
                     var paths = file.RecordingPaths ?? [file.LocalPath ??
                         throw new InvalidDataException("Choose a local daily MBO recording.")];
@@ -104,20 +106,19 @@ public sealed class CsvViewerSession
                         Status = message;
                         Changed?.Invoke();
                     });
-                    result = await Task.Run(async () =>
+                    result = await Task.Run(() => RecordingSelection.LoadAsync(paths, expected, year, Choose, progress,
+                        token, historyCache, restoreAnchors, calendar?.Selection, lease => pendingLease = lease), token);
+                }
+                else result = await Task.Run(() => CsvInputSnapshot.ReadAsync(file, stream =>
+                    WorkspaceSource.LoadCsvAsync(stream, file, expected, year, Choose, token), expected, token), token);
+                if (inspect != null && result.Source is { Day: { } timeline } accepted)
+                {
+                    await Task.Run(async () =>
                     {
-                        var loaded = await RecordingSelection.LoadAsync(paths, expected, year, Choose, progress, token,
-                            historyCache, restoreAnchors, calendar?.Selection, lease => pendingLease = lease);
-                        if (inspect is not null && loaded.Source?.Day is { } day)
-                        {
-                            await using var snapshot = CsvInputSnapshot.CreateTemporaryFile();
-                            await CsvInputSnapshot.CopyVerifiedRecordingAsync(paths[0], day.Revision, snapshot, token);
-                            inspect(loaded.Source, snapshot, token);
-                        }
-                        return loaded;
+                        using var snapshot = await ReplayInput.OpenAsync(accepted, [result.Input!.Path], timeline.Revision, token);
+                        inspect(accepted, snapshot, token);
                     }, token);
                 }
-                else result = await Task.Run(LoadCsv, token);
                 var (source, reference) = result;
                 file.Dispose();
                 token.ThrowIfCancellationRequested();
@@ -126,6 +127,7 @@ public sealed class CsvViewerSession
                 if (calendar != null) source = source.WithTimeframe(calendar.Timeframe);
                 InputReference = reference is null ? null : reference with
                 {
+                    SyntheticDay = syntheticDate is { } generated ? new(generated, source.Day!.Revision) : null,
                     Symbol = source.Instrument.Symbol,
                     InstrumentId = uint.Parse(source.Source.InstrumentId!, System.Globalization.CultureInfo.InvariantCulture)
                 };
@@ -166,6 +168,7 @@ public sealed class CsvViewerSession
             if (IsClosed) return;
             Error = exception switch
             {
+                ChangedCsvInputException when syntheticDate != null => "The saved recipe has changed. Choose it again in Data Library.",
                 ChangedCsvInputException => "The saved file has changed. Open the Databento file again to accept its current contents.",
                 FileNotFoundException or DirectoryNotFoundException => "The selected file no longer exists. Choose it again or select another file.",
                 UnauthorizedAccessException => "The selected file cannot be read. Check its access permissions.",

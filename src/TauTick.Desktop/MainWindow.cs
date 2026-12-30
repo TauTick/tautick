@@ -60,9 +60,16 @@ public sealed class MainWindow : Window
                 var manager = new DataLibraryWindow(DesktopStorage.Root);
                 manager.Closed += async (_, _) =>
                 {
-                    if (!manager.ImportRequested || Controller.IsClosed || Model.SelectedTab is not { } tab) return;
+                    if ((!manager.ImportRequested && manager.SelectedRecipe == null) ||
+                        Controller.IsClosed || Model.SelectedTab is not { } tab) return;
                     var target = tab.ActiveChartId is { } id && tab.Charts.TryGetValue(id, out var chart)
                         ? chart : Controller.AddChart(tab);
+                    if (manager.SelectedRecipe is { } recipe)
+                    {
+                        var dialog = new HistoryPickerWindow(DesktopStorage.Root, target, recipe);
+                        await target.OpenInputAsync(() => dialog.ShowDialog<HistoryChoice?>(this));
+                        if (!dialog.ImportRequested) return;
+                    }
                     await target.OpenInputAsync();
                 };
                 manager.Show(this);

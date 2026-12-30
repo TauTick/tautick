@@ -34,19 +34,11 @@ For a [calendar selection](docs/workspace.md#open-a-chart-by-date), press **Ctrl
 
 For a historical investigation, choose **Menu → Research & replay…**. Use recordings from the shared catalog or register the desktop fixtures folder, load a month of one-minute candles and drill into a selection. Save a note or an exact event and open it paused on synchronized charts. [Research walkthrough](docs/research-workspace.md)
 
-## Replay Inspector
+## Try a generated market offline
 
-Replay Inspector is a standalone tool for testing TauTick’s replay engine. Step through a recording one completed market event at a time to check how the engine updates the order book, the latest trade, and the forming candle.
+In Desktop, choose **Menu → Data Library… → Synthetic data… → Generate synthetic data…**. Enter **2028-03-30** and seed **314**, then choose **Generate → Choose date…**. Select **M1** and **Open chart**. Try **Indicators…**, right-click **Load footprint detail**, or select the **11:00 UTC** candle and play or step through its events.
 
-Run it from the repository root. The Inspector opens paused on its own synthetic recording, **SYN**.
-
-```powershell
-dotnet run --project src/TauTick.ReplayInspector
-```
-
-Enter price **99**, choose **Apply price**, then press **Step event** twice. At record 6, a cancellation reduces the resting bid at 99 from 12 to 7 while the best bid stays at 100. You can check the same record with the offline replay command. [Inspector walkthrough and command](docs/replay-inspector.md#native-checks)
-
-To explore a full day, open a daily MBO recording or generate a synthetic day. Click a 15-second candle or enter a UTC time, then choose **Replay this interval**. [Inspector guide](docs/replay-inspector.md#browse-a-recording)
+You can also save a month or an inclusive range and open any one day directly. Choose **SYN-GEN** by seed and date range in the regular instrument selector. [Recipes, existing files and restart](docs/workspace.md#generate-synthetic-data-offline) · [Headless fixture checks](docs/replay-workflow.md#portable-checks)
 
 ## Explore the project
 

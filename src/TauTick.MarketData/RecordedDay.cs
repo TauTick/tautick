@@ -123,7 +123,7 @@ public sealed class RecordedDay
         return SelectRange(start, start + Width);
     }
 
-    private RecordingTimeline Timeline { get; }
+    public RecordingTimeline Timeline { get; }
 
     public RecordedInterval SelectRange(DateTimeOffset start, DateTimeOffset end) => Timeline.SelectRange(start, end);
 }

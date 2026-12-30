@@ -16,6 +16,7 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
     internal sealed record Projection(IReadOnlyList<TimeBarInterval> Intervals, BarDataset? Overview, ChartTimeRange Extent,
         StudyBinding? Binding, string? Fingerprint);
     internal IReadOnlyDictionary<ChartTimeframe, Projection>? History { get; init; }
+    internal SyntheticRecipe? Recipe { get; init; }
     internal bool IsMultiDay => History is not null && Day is null;
     internal StudyBinding? LegacyBinding { get; init; }
     internal string? OverviewFingerprint => History?[Timeframe].Fingerprint ?? LegacyBinding?.Overview;
@@ -41,10 +42,11 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
     {
         if (sameRecordingOnly)
             return MissingContractYearOnly ? null : "Same-recording sync requires an outright with only its contract year unresolved.";
-        return Instrument.ContractMonth is null ? "Resolve the contract month before joining a replay group." : null;
+        return Recipe is null && Instrument.ContractMonth is null ? "Resolve the contract month before joining a replay group." : null;
     }
 
-    private string IdentitySummary => FormattableString.Invariant(
+    private string IdentitySummary => Recipe is { } recipe ? FormattableString.Invariant(
+        $"{Instrument.Symbol} · Synthetic v{recipe.GeneratorVersion} · Seed {recipe.Seed} · {Timeframe}\n{FormatCoverage(CoverageStart, ExclusiveEnd, LastIndexedRecord)}") : FormattableString.Invariant(
         $"{Instrument.Symbol} · ID {Source.InstrumentId} · {(Instrument.ContractMonth is { } maturity ? maturity.ToString("yyyy-MM") : "contract year unresolved")} · {Timeframe}\n{FormatCoverage(CoverageStart, ExclusiveEnd, LastIndexedRecord)}\n{Source.Provider} · {Source.Schema} · {Source.SourceName}");
 
     private static string FormatCoverage(Instant start, Instant? exclusiveEnd, Instant? lastIndexedRecord)

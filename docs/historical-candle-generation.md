@@ -1,6 +1,6 @@
 # Generating historical candles from MBO recordings
 
-Regular workspace charts and Research use the [shared local history reader](local-history.md#regular-chart-overviews) for historical MBO candles. Replay Inspector keeps its 15-second UTC day cache. On the October 28 ESZ6 recording, streaming completed trades and coverage reduced median Inspector cache-miss time from **14.07 s to 10.08 s**. [Day import and replay](replay-inspector.md#browse-a-recording)
+Regular workspace charts and Research use the [shared local history reader](local-history.md#regular-chart-overviews) for historical MBO candles. The recorded-day cache measured below remains available to the independent verifier. On the October 28 ESZ6 recording, streaming completed trades and coverage reduced median Inspector cache-miss time from **14.07 s to 10.08 s**. [Reproduce a headless comparison](replay-workflow.md#portable-checks)
 
 ## Multi-day workspace import
 
@@ -33,7 +33,7 @@ Each sample used a fresh process, an empty application cache and the compressed 
 
 Every run produced a byte-identical version 6 cache entry. This covers the selected contract, exchange watermark, all 5,760 slots (OHLCV, coverage, closure and correction), all 5,761 boundaries, all 288 five-minute correction records and the file-index metadata. Both results placed the 12:00:00 UTC interval’s opening cursor at completed record 2,110,317 and its last cursor at 2,113,205. The streaming build also reopened the baseline entry as a cache hit.
 
-The independent DBN decoder matched prices, volume and coverage on both a fresh import and a cached reopen of this recording. It found 5,499 priced and 261 known-quiet intervals. The selected noon interval also matched uninterrupted replay at its opening and ending cursors. [Day comparison procedure](replay-inspector.md#day-comparison-and-measurements)
+The independent DBN decoder matched prices, volume and coverage on both a fresh import and a cached reopen of this recording. It found 5,499 priced and 261 known-quiet intervals. The selected noon interval also matched uninterrupted replay at its opening and ending cursors. [Day comparison procedure](replay-workflow.md#portable-checks)
 
 ## Windows month prototype
 
@@ -58,11 +58,11 @@ A separate Windows check used Databento’s Python decoder against the productio
 
 ## Proposed chart import
 
-The original design below motivated the recorded-day path. The Inspector implements day import, local cache reuse and cursor-limited interval replay. The [history reader](local-history.md) reuses the SQLite catalog and indexed daily files for regular workspace overviews, the [Research window](research-workspace.md) and headless range reads. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) reports the comparisons and native timings for that host.
+The original design below motivated the recorded-day path. The retired Inspector implemented day import, local cache reuse and cursor-limited interval replay. The [history reader](local-history.md) reuses the SQLite catalog and indexed daily files for regular workspace overviews, the [Research window](research-workspace.md) and headless range reads. The [Inspector record](replay-inspector.md#day-comparison-and-measurements) reports the comparisons and native timings for that host.
 
 1. **Read every record once on a cache miss.** The adapter resolves the contract and preserves ordering, event boundaries and quality flags. Count each non-snapshot Trade once when its event completes. Fill details identify the orders involved in the same execution. Adds, modifies and cancels can be processed for timing and coverage without rebuilding resting depth.
 2. **Use the engine’s time-bar rules.** Assign trades to half-open 15-second UTC intervals by exact exchange timestamp. Use source order to break timestamp ties for open and close, and sum executed size for volume. Share these rules with replay. Preserve late corrections, forming bars and trade coverage. An empty interval has no prices. Its volume is zero with complete coverage and unknown with incomplete coverage. [Time-bar contract](time-bars.md)
-3. **Cache the requested day locally.** Store bars and coverage outside Git, keyed by input revision, instrument, bar definition and calculation version. Publish a completed day atomically so a canceled import can resume. On reopen, read the requested range from a matching cache entry. The Inspector uses version 9 daily entries. The [month catalog](market-data-engine.md#bars-and-the-month-catalog) stores its series separately.
+3. **Cache the requested day locally.** Store bars and coverage outside Git, keyed by input revision, instrument, bar definition and calculation version. Publish a completed day atomically so a canceled import can resume. On reopen, read the requested range from a matching cache entry. The verifier uses version 9 daily entries. The [month catalog](market-data-engine.md#bars-and-the-month-catalog) stores its series separately.
 4. **Keep browsing and replay consistent.** Historical browsing can show the completed interval. At a replay cursor, build the forming candle only from trades published by that position. Use book reconstruction when the caller needs resting depth. The chart consumes prepared bars, with interval coverage available alongside them. [Chart dataset projection](time-bars.md#headless-queries)
 
 For extensions of this path, compare their candles against the independent reference and exercise feed gaps, tied timestamps, late prints and a file ending inside an event. Verify that cancellation and input replacement cannot publish stale cached bars. Measure the time to the first visible day, completed cache write, and cold and warm reopen on the target platforms. These checks establish what the user will experience when opening a chart.

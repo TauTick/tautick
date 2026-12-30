@@ -42,12 +42,12 @@ When the slot width falls below one device pixel, bars centered in the same
 pixel column share one drawing with their first open, highest high, lowest low
 and last close. Empty columns stay blank. Zoom, inspection and studies still
 use the original bars. The fitted range for a minute CSV includes the earliest and latest supplied minutes
-across all contracts. Only the selected contract supplies the candles. The Inspector
-fits the entire UTC day, including empty time before and after trading. Both hosts
+across all contracts. Only the selected contract supplies the candles. A generated chart
+fits the entire UTC day, including empty time before and after trading. The host
 can pass a wider time range with `SetDataset(dataset, range)` or display an unpriced
 range with `SetEmptyTimeRange(range, interval)`. Replacing the input releases
 inspection and pointer capture. Each host owns its interval selection and supplies
-the highlight. Its horizontal fill follows the projected UTC boundaries at every zoom level, including when the selected interval spans less than one logical pixel. [Workspace range replay](workspace.md) · [Inspector](replay-inspector.md#browse-a-recording)
+the highlight. Its horizontal fill follows the projected UTC boundaries at every zoom level, including when the selected interval spans less than one logical pixel. [Workspace range replay](workspace.md) · [Generated charts](workspace.md#generate-synthetic-data-offline)
 
 ## Navigation and candle inspection
 
@@ -351,7 +351,7 @@ frame timings/input latency, and the separate real CSV-to-candles integration.
 
 A chart document can capture `VisibleTimeRange` and nullable `ManualPriceRange` on `ViewportChanged` and reapply both with `TryRestoreTimeRange` followed by `TryRestorePriceRange` when Dock recreates the surface. A null price range selects automatic fitting. Time-only listeners can use `VisibleTimeRangeChanged`. A saved range must fit inside the
 chart's fitted time range and span at least one bar interval. This rule also applies
-when the Inspector supplies an entire UTC day, with or without priced bars.
+when Desktop supplies an entire UTC day, with or without priced bars.
 Restoring the full range also restores automatic prices. Only an explicit `FitToData` call, plot double-click or Ctrl+0 raises `FittedToData` before the viewport notifications, even when the chart already shows the full range. This lets a host distinguish Fit from a price-axis reset when one candle fills the chart.
 
 A regular workspace chart [constrains the UTC window](workspace.md#navigate-loaded-candles) to the selected projection before restoring it. This API does not read files or rebuild bars. The desktop

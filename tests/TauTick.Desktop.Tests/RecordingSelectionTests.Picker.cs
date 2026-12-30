@@ -37,6 +37,138 @@ public sealed partial class RecordingSelectionTests
     }
 
     [AvaloniaTheory]
+    [InlineData(true, "SYN-GEN", "recording catalog")]
+    [InlineData(false, "ESZ2026", "synthetic recipes")]
+    public async Task UnreadableSourceDoesNotBlockSearchingAndOpeningTheOther(
+        bool blockCatalog, string symbol, string warning)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var library = DesktopStorage.History(folder.FullName);
+        var store = SyntheticRecipeStore.ForProfile(folder.FullName);
+        RecipeFile? preferred = null;
+        // Incompatible path types fail even when the runner can bypass permission bits.
+        if (blockCatalog)
+        {
+            Directory.CreateDirectory(Path.Combine(folder.FullName, "history", "history.sqlite"));
+            store.Save(SyntheticRecipe.Create(Friday.AddDays(-1), Friday, 314), stop);
+            preferred = Assert.Single(store.List(stop));
+        }
+        else
+        {
+            File.WriteAllText(store.DirectoryPath, "blocked");
+            library.RegisterFile(Mapping("first", 7, symbol, offset: -1), stop);
+            library.RegisterFile(Mapping("second", 7, symbol, price: 250), stop);
+        }
+
+        var chart = new ChartDocument(Guid.NewGuid(), historyCache: library);
+        var host = new Window();
+        host.Show();
+        try
+        {
+            var dialog = new HistoryPickerWindow(folder.FullName, chart, preferred);
+            var result = dialog.ShowDialog<HistoryChoice?>(host);
+            var picker = await ReadyPicker(dialog);
+            var open = picker.FindControl<Button>("Open")!;
+            var filter = picker.FindControl<TextBox>("Filter")!;
+            var summary = picker.FindControl<TextBlock>("Summary")!;
+            Assert.True(open.IsEnabled);
+            Assert.Contains(warning, summary.Text);
+            filter.Text = "unmatched";
+            Assert.False(open.IsEnabled);
+            Assert.Contains(warning, summary.Text);
+            filter.Text = symbol;
+            picker.FindControl<TextBox>("Until")!.Text = "2026-10-30";
+            picker.FindControl<TextBox>("From")!.Text = "2026-10-30";
+            Assert.True(open.IsEnabled);
+            Assert.Contains(warning, summary.Text);
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await chart.OpenInputAsync(() => result);
+            Assert.Null(chart.Session.Error);
+            Assert.Equal(symbol, chart.Source!.Instrument.Symbol);
+            Assert.Equal(Friday, DateOnly.FromDateTime(chart.Dataset!.Bars[0].StartUtc.UtcDateTime));
+            if (blockCatalog) Assert.Equal(314, chart.Source.Recipe!.Seed);
+            else Assert.Equal(250m, Assert.Single(chart.Dataset.Bars).Close);
+        }
+        finally { host.Close(); chart.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleRecipeCannotSubmitTheCurrentChartOrFirstRecordingAfterTimeframeChange(bool paused)
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var library = DesktopStorage.History(folder.FullName);
+        var store = SyntheticRecipeStore.ForProfile(folder.FullName);
+        var day = new DateOnly(2028, 3, 30);
+        store.Save(SyntheticRecipe.Create(new(2028, 1, 1), day, 314), stop);
+        var requested = Assert.Single(store.List(stop));
+        var chart = new ChartDocument(Guid.NewGuid(), historyCache: library);
+        var host = new Window();
+        host.Show();
+        try
+        {
+            if (paused)
+            {
+                var solo = SyntheticRecipe.Create(day, day, 314);
+                await chart.Session.OpenCalendarAsync(new(null, ChartTimeframe.M1, new(store.Save(solo, stop), solo, day)));
+                var start = new DateTimeOffset(2028, 3, 30, 11, 0, 0, TimeSpan.Zero);
+                await chart.BeginPick(RangePick.First);
+                chart.Pick(chart.Dataset!.Bars.Single(bar => bar.StartUtc == start));
+                Assert.True(await chart.Replay!.Prepare(false, start.AddSeconds(18)));
+                Assert.Equal(15852, chart.Frame!.Cursor?.Record);
+                File.WriteAllText(requested.Path, "invalid json");
+            }
+            else
+            {
+                library.RegisterFile(Mapping("first", 7, "ESZ2026"), stop);
+                File.Delete(requested.Path);
+            }
+
+            var accepted = chart.Source;
+            var dialog = new HistoryPickerWindow(folder.FullName, chart, requested);
+            var operation = chart.OpenInputAsync(() => dialog.ShowDialog<HistoryChoice?>(host));
+            var picker = await ReadyPicker(dialog);
+            var open = picker.FindControl<Button>("Open")!;
+            var contracts = picker.FindControl<ComboBox>("Contract")!;
+            var dates = picker.FindControl<StackPanel>("DatesRow")!;
+            var error = picker.FindControl<TextBlock>("Empty")!;
+            Assert.Contains("changed or was removed", error.Text);
+            Assert.False(open.IsEnabled);
+            picker.FindControl<ComboBox>("WidthChoice")!.SelectedItem = paused ? "M5" : "M1";
+            Assert.False(open.IsEnabled);
+            Assert.Null(contracts.SelectedItem);
+            Assert.True(error.IsVisible);
+            Assert.False(dates.IsVisible);
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.IsVisible);
+            Assert.Same(accepted, chart.Source);
+            if (paused)
+            {
+                dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                await operation;
+                Assert.Same(accepted, chart.Source);
+                Assert.Equal(ChartTimeframe.M1, chart.Source!.Timeframe);
+                Assert.Equal(PlaybackState.Paused, chart.Frame!.State);
+                Assert.Equal(15852, chart.Frame.Cursor?.Record);
+            }
+            else
+            {
+                contracts.SelectedIndex = 0;
+                Assert.False(error.IsVisible);
+                Assert.True(dates.IsVisible);
+                Assert.Equal("30 Oct 2026", picker.FindControl<TextBox>("From")!.Text);
+                Assert.True(open.IsEnabled);
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await operation;
+                Assert.Equal("ESZ2026", chart.Source!.Instrument.Symbol);
+                Assert.Equal(ChartTimeframe.M1, chart.Source.Timeframe);
+            }
+        }
+        finally { host.Close(); chart.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(7, "primary", "esz")]
     [InlineData(8, "backup", "S&P")]
     public async Task CompetingMappingsRequireAChoiceAndReopenTheSelectedIdentity(int id, string name, string query)
@@ -84,10 +216,10 @@ public sealed partial class RecordingSelectionTests
                 Assert.Equal("02 Nov 2026", control.FindControl<TextBox>("Until")!.Text);
                 open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var choice = Assert.IsType<HistoryChoice>(await result);
-                Assert.Equal((uint)id, choice.Selection.Contract.Id);
-                Assert.Equal(new RecordingDates(Friday, Friday.AddDays(3)), choice.Selection.Dates);
+                Assert.Equal((uint)id, choice.Selection!.Contract.Id);
+                Assert.Equal(new RecordingDates(Friday, Friday.AddDays(3)), choice.Selection!.Dates);
                 Assert.Equal(ChartTimeframe.M15, choice.Timeframe);
-                Assert.Equal(name + ".dbn.zst", Path.GetFileName(Assert.Single(choice.Selection.Files).Header.Path));
+                Assert.Equal(name + ".dbn.zst", Path.GetFileName(Assert.Single(choice.Selection!.Files).Header.Path));
                 await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
                 Assert.Null(chart.Session.Error);
                 Assert.Equal(id == 7 ? 100m : 250m, Assert.Single(chart.Dataset!.Bars).Close);
@@ -160,7 +292,7 @@ public sealed partial class RecordingSelectionTests
             Assert.True(open.IsEnabled);
             open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var choice = Assert.IsType<HistoryChoice>(await result);
-            Assert.Equal("NQZ6", choice.Selection.Contract.Symbol);
+            Assert.Equal("NQZ6", choice.Selection!.Contract.Symbol);
             await chart.OpenInputAsync(() => Task.FromResult<HistoryChoice?>(choice));
             Assert.Null(chart.Session.Error);
             Assert.Equal("NQZ6", chart.Source!.Instrument.Symbol);
@@ -275,8 +407,8 @@ public sealed partial class RecordingSelectionTests
                 Assert.True(open.IsEnabled);
                 open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var choice = Assert.IsType<HistoryChoice>(await result);
-                Assert.Equal(replacement, choice.Selection.Contract.Symbol);
-                Assert.Equal(replacement == "ESH7" ? Friday.AddDays(10) : Friday, choice.Selection.Dates.First);
+                Assert.Equal(replacement, choice.Selection!.Contract.Symbol);
+                Assert.Equal(replacement == "ESH7" ? Friday.AddDays(10) : Friday, choice.Selection!.Dates.First);
             }
             Assert.Equal("ESZ6", chart.Source!.Instrument.Symbol);
             Assert.Equal(100m, Assert.Single(chart.Dataset!.Bars).Close);

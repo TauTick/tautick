@@ -1,6 +1,6 @@
 namespace TauTick.MarketData;
 
-/// <summary>Incremental exchange-time buckets for the forward-only inspector. A late
+/// <summary>Incremental exchange-time buckets for forward cursor inspection. A late
 /// record can revisit any bucket. Only a completed event publishes a new observation.</summary>
 internal sealed class CursorCandleIndex(TimeSpan interval, ulong from = 0, ulong to = ulong.MaxValue, bool footprints = false)
 {

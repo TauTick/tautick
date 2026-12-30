@@ -10,27 +10,28 @@ namespace TauTick.Desktop;
 
 internal sealed partial class DataLibraryWindow : Window
 {
-    private readonly DataLibraryPanel panel = new();
+    internal DataLibraryPanel Panel => InventoryPanel;
     private readonly string root;
     private CancellationTokenSource? active;
     private bool closed;
     internal bool ImportRequested { get; private set; }
 
-    public DataLibraryWindow(string root)
+    public DataLibraryWindow() : this(DesktopStorage.Root) { }
+
+    internal DataLibraryWindow(string root)
     {
         this.root = root;
-        Title = "TauTick — Data Library";
-        Width = 760; Height = 680; MinWidth = 440; MinHeight = 480;
-        Content = panel;
-        panel.ImportRequested += () => { ImportRequested = true; Close(); };
-        panel.AddRequested += async path => await Run(add: true, path: path);
-        panel.RescanRequested += async () => await Run();
-        panel.CancelRequested += Cancel;
-        panel.PreviewRequested += async scope => await RunCache(scope);
-        panel.CheckRequested += async () => await RunCache(action: CacheAction.CheckIntegrity);
-        panel.ClearRequested += async () => await RunCache(action: CacheAction.Clear);
-        panel.RebuildRequested += async () => await RunCache(action: CacheAction.Rebuild);
-        panel.CacheClosed += async () =>
+        InitializeComponent();
+        ConnectRecipes();
+        Panel.ImportRequested += () => { ImportRequested = true; Close(); };
+        Panel.AddRequested += async path => await Run(add: true, path: path);
+        Panel.RescanRequested += async () => await Run();
+        Panel.CancelRequested += Cancel;
+        Panel.PreviewRequested += async scope => await RunCache(scope);
+        Panel.CheckRequested += async () => await RunCache(action: CacheAction.CheckIntegrity);
+        Panel.ClearRequested += async () => await RunCache(action: CacheAction.Clear);
+        Panel.RebuildRequested += async () => await RunCache(action: CacheAction.Rebuild);
+        Panel.CacheClosed += async () =>
         {
             preview = null;
             if (refreshInventory) await Run(readOnly: true);
@@ -41,7 +42,8 @@ internal sealed partial class DataLibraryWindow : Window
             if (e.Key != Key.Escape) return;
             e.Handled = true;
             if (active != null) Cancel();
-            else if (panel.Managing) panel.CloseCache();
+            else if (Recipes.IsVisible) BackToRecordings();
+            else if (Panel.Managing) Panel.CloseCache();
             else Close();
         };
         Opened += async (_, _) =>
@@ -57,8 +59,9 @@ internal sealed partial class DataLibraryWindow : Window
     private void Cancel()
     {
         active?.Cancel();
-        if (panel.Managing) panel.ShowCacheProgress("Canceling…");
-        else panel.ShowStatus("Canceling…", true);
+        if (Recipes.IsVisible) RecipeStatus.Text = "Canceling…";
+        else if (Panel.Managing) Panel.ShowCacheProgress("Canceling…");
+        else Panel.ShowStatus("Canceling…", true);
     }
 
     private async Task Run(bool readOnly = false, bool add = false, string? path = null)
@@ -66,6 +69,7 @@ internal sealed partial class DataLibraryWindow : Window
         if (closed || active != null) return;
         using var operation = new CancellationTokenSource();
         active = operation;
+        Synthetic.IsEnabled = false;
         var stop = operation.Token;
         string status = "Ready";
         try
@@ -83,7 +87,7 @@ internal sealed partial class DataLibraryWindow : Window
                 path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             }
 
-            panel.ShowStatus(readOnly ? "Reading saved inventory…" : "Scanning folders…", true);
+            Panel.ShowStatus(readOnly ? "Reading saved inventory…" : "Scanning folders…", true);
             var timer = Stopwatch.StartNew();
             void Progress(HistoryProgress update)
             {
@@ -92,7 +96,7 @@ internal sealed partial class DataLibraryWindow : Window
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (active == operation && !stop.IsCancellationRequested)
-                        panel.ShowStatus(update.Stage == "publish"
+                        Panel.ShowStatus(update.Stage == "publish"
                             ? $"Saving inventory · {update.Count} entries · {update.Path}"
                             : $"Scanning · {update.Count} checked in this folder · {update.Path}", true);
                 });
@@ -114,10 +118,10 @@ internal sealed partial class DataLibraryWindow : Window
                         f.Files.Any(file => file.Change is FileChange.Missing or FileChange.Unreadable)));
             });
             if (closed) return;
-            if (add) panel.ClearPath();
+            if (add) Panel.ClearPath();
             var select = result.Items.FirstOrDefault(f => string.Equals(f.Path, path,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-            panel.ShowInventory(result.Items, select?.Path);
+            Panel.ShowInventory(result.Items, select?.Path);
             status = result.Canceled ? "Scan canceled. Completed folders are saved. Rescan to finish." :
                 result.Problems ? "Some files or folders need attention. Check the paths below and rescan." :
                 result.Items.Length == 0 ? "Folders are scanned only when you ask." :
@@ -135,7 +139,8 @@ internal sealed partial class DataLibraryWindow : Window
         finally
         {
             active = null;
-            if (!closed) panel.ShowStatus(status, false);
+            Synthetic.IsEnabled = true;
+            if (!closed) Panel.ShowStatus(status, false);
         }
     }
 

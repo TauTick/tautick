@@ -392,7 +392,7 @@ public sealed partial class WorkspaceReplayTests
             await Until(() => manage.IsEnabled);
             manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var manager = Assert.Single(selector.OwnedWindows.OfType<DataLibraryWindow>());
-            var import = ((DataLibraryPanel)manager.Content!).FindControl<Button>("Import")!;
+            var import = manager.Panel.FindControl<Button>("Import")!;
             await Until(() => import.IsEnabled);
             import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => chart.CanChangeMembership && !chart.Session.IsBusy);

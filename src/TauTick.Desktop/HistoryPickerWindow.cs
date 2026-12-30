@@ -8,12 +8,13 @@ using TauTick.UI;
 
 namespace TauTick.Desktop;
 
-internal sealed record HistoryChoice(CalendarSelection Selection, ChartTimeframe Timeframe);
+internal sealed record HistoryChoice(CalendarSelection? Selection, ChartTimeframe Timeframe, SyntheticSelection? Synthetic = null);
 
 internal sealed class HistoryPickerWindow : Window
 {
     private readonly HistoryPicker picker = new();
-    private readonly Dictionary<PickerContract, RecordingCalendar> contracts = [];
+    private Dictionary<PickerContract, RecordingCalendar> contracts = [];
+    private Dictionary<PickerContract, RecipeFile> recipes = [];
     private readonly CancellationTokenSource lifetime = new();
     private readonly string root;
     private readonly ChartTimeframe timeframe;
@@ -22,8 +23,11 @@ internal sealed class HistoryPickerWindow : Window
     private readonly int? inputYear;
     internal bool ImportRequested { get; private set; }
 
-    public HistoryPickerWindow(string root, ChartDocument chart)
-        : this(root, chart.TimeframePreference, chart.InputReference, chart.Source, chart.InputContractYear) { }
+    public HistoryPickerWindow(string root, ChartDocument chart, RecipeFile? preferred = null)
+        : this(root, chart.TimeframePreference, chart.InputReference, chart.Source, chart.InputContractYear)
+        => preferredRecipe = preferred;
+
+    private readonly RecipeFile? preferredRecipe;
 
     public HistoryPickerWindow(string root, ChartTimeframe timeframe, CsvInputReference? input = null,
         WorkspaceSource? current = null, int? inputYear = null)
@@ -48,10 +52,17 @@ internal sealed class HistoryPickerWindow : Window
             await library.ShowDialog(this);
             if (lifetime.IsCancellationRequested) return;
             if (library.ImportRequested) { ImportRequested = true; Close(); }
-            else await Refresh();
+            else await Refresh(library.SelectedRecipe);
         };
         picker.OpenRequested += (contract, dates) =>
         {
+            if (recipes.TryGetValue(contract, out var file))
+            {
+                if (contract.Preview(dates).CanOpen)
+                    Close(new HistoryChoice(null, Enum.Parse<ChartTimeframe>(dates.Timeframe),
+                        new(file.Path, file.Recipe!, dates.First)));
+                return;
+            }
             if (!contracts.TryGetValue(contract, out var calendar)) { Close(); return; }
             if (Preview(calendar, dates, contract.Saved).Selection is { } selection)
                 Close(new HistoryChoice(selection, Enum.Parse<ChartTimeframe>(dates.Timeframe)));
@@ -67,28 +78,31 @@ internal sealed class HistoryPickerWindow : Window
         {
             // Request activation only at open, never on catalog completion.
             if (!IsActive && Owner is Window { IsActive: true }) Activate();
-            await Refresh();
+            await Refresh(preferredRecipe);
         };
         Closed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
     }
 
-    private async Task Refresh()
+    private async Task Refresh(RecipeFile? preferred)
     {
         var stop = lifetime.Token;
         picker.BeginRefresh();
         picker.FocusFilter();
         try
         {
-            var items = await Task.Run(() => Items(DesktopStorage.History(root).RecordingCalendars(stop)), stop);
+            var (items, files, warning) = await Task.Run(() => ReadSources(stop), stop);
             if (stop.IsCancellationRequested) return;
-            contracts.Clear();
-            foreach (var pair in items) contracts.Add(pair.Key, pair.Value);
-            var choices = contracts.Keys.ToList();
+            contracts = items;
+            recipes = files;
+            var choices = contracts.Keys.Concat(recipes.Keys).ToList();
             if (current is { History: null } csv) choices.Insert(0, CurrentCsv(csv));
             else if (choices.All(c => c.Saved == null) && UnavailableSelection() is { } saved)
                 choices.Insert(0, saved);
+            var requested = recipes.FirstOrDefault(pair => pair.Value == preferred).Key;
             picker.ShowContracts(choices, ChartTimeframes.Choices.Select(t => t.ToString()).ToArray(),
-                timeframe.ToString());
+                timeframe.ToString(), requested, warning);
+            if (preferred != null && requested == null)
+                picker.ShowError("The chosen recipe changed or was removed. Select it again in Data Library.");
         }
         catch (Exception ex) when (!stop.IsCancellationRequested)
         {
@@ -96,6 +110,41 @@ internal sealed class HistoryPickerWindow : Window
             picker.ShowError($"Cannot read the catalog. Check local storage and reopen. {ex.Message}");
         }
         catch (Exception) when (stop.IsCancellationRequested) { }
+    }
+
+    private (Dictionary<PickerContract, RecordingCalendar>, Dictionary<PickerContract, RecipeFile>, string?)
+        ReadSources(CancellationToken stop)
+    {
+        List<string> failures = [];
+        Dictionary<PickerContract, T> Read<T>(string source, Func<Dictionary<PickerContract, T>> load)
+        {
+            stop.ThrowIfCancellationRequested();
+            try { return load(); }
+            catch (Exception) when (!stop.IsCancellationRequested)
+            {
+                failures.Add(source);
+                return [];
+            }
+        }
+
+        var recordings = Read("the recording catalog", () => Items(DesktopStorage.History(root).RecordingCalendars(stop)));
+        var saved = Read("synthetic recipes", () => SyntheticRecipeStore.ForProfile(root).List(stop)
+            .Where(file => file.Recipe != null).ToDictionary(RecipeItem));
+        return (recordings, saved, failures.Count == 0 ? null
+            : $"Cannot read {string.Join(" or ", failures)}. Check local storage and reopen the selector.");
+    }
+
+    private PickerContract RecipeItem(RecipeFile file)
+    {
+        var recipe = file.Recipe!;
+        var saved = input?.Path == file.Path && input.SyntheticDay is { } day && current?.Recipe == recipe
+            ? new PickerDates(day.Date, day.Date, "", timeframe.ToString(), new Dictionary<DateOnly, string>()) : null;
+        bool Included(DateOnly d) => d >= recipe.FirstDay && d <= recipe.LastDay;
+        return new(recipe.Instrument, file.Label, $"{recipe.Instrument} · {file.Label}", recipe.FirstDay,
+            d => Included(d) ? new(DayMark.Available, file.Label) : null,
+            dates => dates.First == dates.Last && Included(dates.First)
+                ? new(file.Label, true, []) : new($"Select one UTC day in this recipe. {file.Label}", false, []),
+            saved);
     }
 
     private static string? Expiry(DateOnly? expiry) => expiry?.ToString("MMM yyyy", CultureInfo.InvariantCulture);
@@ -137,6 +186,10 @@ internal sealed class HistoryPickerWindow : Window
 
     private PickerContract? UnavailableSelection()
     {
+        if (input?.SyntheticDay is { } synthetic)
+            return new(SyntheticRecipe.Symbol, "Synthetic", "Synthetic · Saved recipe unavailable", synthetic.Date,
+                _ => null, _ => new("Synthetic recipe unavailable or changed. Choose a replacement.", false, []),
+                new(synthetic.Date, synthetic.Date, "", timeframe.ToString(), new Dictionary<DateOnly, string>()));
         var dates = input?.CalendarDates;
         InstrumentIdentity instrument;
         if (current != null)

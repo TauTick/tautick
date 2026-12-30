@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:TauTick.UI" x:Class="TauTick.Desktop.DataLibraryWindow"
+        Title="TauTick — Data Library" Width="760" Height="680" MinWidth="440" MinHeight="480"
+        WindowStartupLocation="CenterOwner" FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
+  <Grid>
+    <Grid x:Name="Recordings" RowDefinitions="*,Auto">
+      <ui:DataLibraryPanel x:Name="InventoryPanel" />
+      <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource TauBorder}" Padding="16,10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock Text="Try a generated market without a recording." VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Grid.Column="1" x:Name="Synthetic" Classes="tau" Content="Synthetic data…"
+                  AutomationProperties.AutomationId="SyntheticData" />
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid x:Name="Recipes" IsVisible="False" Margin="{DynamicResource TauPanelPadding}"
+          RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="{DynamicResource TauGap}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="Synthetic data" Classes="tauHeading" VerticalAlignment="Center" />
+        <Button Grid.Column="1" x:Name="Back" Classes="tau" Content="Back to recordings" AutomationProperties.AutomationId="RecipeBack" />
+      </Grid>
+      <TextBlock Grid.Row="1" TextWrapping="Wrap"
+                 Text="Save a recipe for SYN-GEN, then choose a UTC date in the instrument selector. TauTick generates only the day you open." />
+      <WrapPanel Grid.Row="2">
+        <Button x:Name="Generate" Classes="tau primary" Content="Generate synthetic data…" Margin="0,0,8,0"
+                AutomationProperties.AutomationId="GenerateSynthetic" />
+        <Button x:Name="ImportRecipe" Classes="tau" Content="Open recipe…" AutomationProperties.AutomationId="OpenRecipe" />
+      </WrapPanel>
+      <TextBlock Grid.Row="3" Classes="tauLabel" Text="Saved recipes" />
+      <ListBox Grid.Row="4" x:Name="RecipeList" AutomationProperties.Name="Saved synthetic recipes"
+               AutomationProperties.AutomationId="SavedRecipes" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate><TextBlock Text="{ReflectionBinding}" TextWrapping="Wrap" /></DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Grid.Row="5" x:Name="RecipeStatus" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
+                 AutomationProperties.AutomationId="RecipeStatus" AutomationProperties.LiveSetting="Polite" />
+      <Grid Grid.Row="6" ColumnDefinitions="Auto,*,Auto">
+        <Button x:Name="RemoveRecipe" Classes="tau" Content="Remove from library" IsEnabled="False"
+                ToolTip.Tip="Move the library copy to Removed. Saved charts will need the recipe to reopen."
+                AutomationProperties.AutomationId="RemoveRecipe" />
+        <Button Grid.Column="2" x:Name="ChooseDate" Classes="tau primary" Content="Choose date…" IsEnabled="False"
+                AutomationProperties.AutomationId="ChooseRecipeDate" />
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

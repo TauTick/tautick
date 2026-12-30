@@ -3,7 +3,6 @@
     <Project Path="src/TauTick.Runtime/TauTick.Runtime.csproj" />
     <Project Path="src/TauTick.Replay/TauTick.Replay.csproj" />
     <Project Path="src/TauTick.UI/TauTick.UI.csproj" />
-    <Project Path="src/TauTick.ReplayInspector/TauTick.ReplayInspector.csproj" />
     <Project Path="src/TauTick.Studies/TauTick.Studies.csproj" />
     <Project Path="src/TauTick.MarketData/TauTick.MarketData.csproj" />
     <Project Path="src/TauTick.Adapters.Databento/TauTick.Adapters.Databento.csproj" />
@@ -16,7 +15,6 @@
     <Project Path="samples/TauTick.SyntheticData/TauTick.SyntheticData.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/TauTick.ReplayInspector.Tests/TauTick.ReplayInspector.Tests.csproj" />
     <Project Path="tests/TauTick.UI.Tests/TauTick.UI.Tests.csproj" />
     <Project Path="tests/TauTick.Desktop.Tests/TauTick.Desktop.Tests.csproj" />
     <Project Path="tests/TauTick.Adapters.Databento.Tests/TauTick.Adapters.Databento.Tests.csproj" />
