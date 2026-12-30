@@ -31,6 +31,8 @@ public sealed class DayNavigationTests
 
             var header = Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>());
             Assert.True(header.TitleOnly);
+            Assert.Null(header.ApplicationMenu);
+            Assert.Empty(header.GetVisualDescendants().OfType<Menu>());
             Assert.DoesNotContain(header.GetVisualDescendants().OfType<ContentTabBar>(), t => t.IsEffectivelyVisible);
             var maximize = header.FindControl<Button>("MaximizeWindow")!;
             Assert.Equal(WindowDecorationsElementRole.MaximizeButton, WindowDecorationProperties.GetElementRole(maximize));

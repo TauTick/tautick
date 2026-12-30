@@ -1,6 +1,41 @@
 # Shared native UI
 
-TauTick.UI owns reusable Avalonia presentation controls, AXAML compositions, templates and design resources. It has no reference to market data, adapters, calculations, persistence, application services or gallery fixtures. Read [local agent guidance](AGENTS.md) and the [gallery runbook](../../samples/TauTick.UI.Gallery/README.md) before UI work.
+TauTick.UI is the shared visual design system and a small set of reusable Avalonia controls. It has no reference to market data, adapters, calculations, persistence, application services or gallery fixtures. Read [local agent guidance](AGENTS.md) and the [gallery runbook](../../samples/TauTick.UI.Gallery/README.md) before UI work.
+
+## Where UI belongs
+
+1. Reuse an existing style, control or standard Avalonia primitive first. For example, give an ordinary action a `Button` with the `tau` class.
+2. Keep screens, feature controls, menu contents, commands and workflows in the application that uses them. When in doubt, start there.
+3. Extend TauTick.UI for a shared design rule or a reusable control. Name its production uses and explain what existing controls cannot express. A gallery example, a test or possible future reuse alone is insufficient.
+
+**Example — adding a Desktop command.** Follow **Research & replay…** in
+[WorkspaceMenu.axaml](../TauTick.Desktop/Workspace/WorkspaceMenu.axaml).
+Give the `MenuItem` a name, access key and automation ID, then wire its click to the
+owning [MainWindow](../TauTick.Desktop/MainWindow.cs). Check the command in
+[Desktop tests](../../tests/TauTick.Desktop.Tests/WorkspaceMenuTests.cs) and
+exercise it in Desktop. The shared header and gallery need no edits.
+
+| What | Owner and next change |
+| --- | --- |
+| Light and Dark resources, typography, spacing, icons, common control styles | TauTick.UI. Change the shared resource or template once. For example, both production hosts use the same keyboard focus treatment on `Button.tau`. |
+| Window decorations | TauTick.UI. Desktop and Replay Inspector both need native hit testing, drag regions and restore geometry around their client content. A row of ordinary buttons alone cannot provide those behaviors. Each host supplies its own menu or title. |
+| `ChartToolbar`, `ContentTabBar`, `ContentTabHeader`, `WidgetChooser` | Desktop owns chart actions, content tabs and widget choices. Keep new actions there. When changing these compositions, separate the workspace choices from reusable styling and window behavior. Preserve tab identity and drag handling. |
+| `DataLibraryPanel`, instrument picker (`HistoryPicker`, `RecordingMonth`) | Desktop owns the inventory, cache and selection flows. Keep changes to those screens with their Desktop windows. Extract a calendar primitive only if production consumers need the same interaction. |
+| `ReplayGroupControl`, `ReplayPriceControl` and toolbar transport | Desktop owns group, seek and price interactions. Replay Inspector owns its separate source and playback controls. Both can use shared icon and button styles. |
+| `SettingsPanel`, sample drafts and `PresentationCommand` | Preview only. The gallery owns the drafts. Move the panel and command adapter there when revisiting them. Desktop has its own indicator editor. |
+
+The feature controls and sample panel above still live in TauTick.UI.
+As a feature changes, move its composition and behavior into its owner in
+small steps, carrying the relevant tests and preserving automation IDs,
+keyboard access and appearance. Keep shared styles and reusable parts here.
+Replace any dependent scene with a synthetic example of the remaining shared
+state or retire it when there is nothing shared to demonstrate.
+
+Test a feature in its owning project and running app. For shared changes, run
+[the affected checks](#design-decisions-and-checks) and check each consuming
+app. Update the [native gallery](../../samples/TauTick.UI.Gallery/README.md)
+when a shared visual state needs coverage. Test scene setup, reset and
+markup reload there with synthetic data.
 
 ## Presentation API and ownership
 
@@ -22,16 +57,15 @@ only if focus remains inside the panel.
 
 `SettingsPanel` exposes `DisplayNameText`, nullable `StrokeWidth`, `PriceDisplayIndex`, `ErrorText`, `CanApply` and Apply/Cancel commands. The caller owns drafts, validation and persistence; the gallery's `GalleryState` supplies deterministic sample behavior. The selector demonstrates two display choices; this initial panel is not the production indicator editor. `PresentationCommand` is a synchronous action adapter. An owner starting async work must retain its own cancellation/error lifetime, as the desktop already does.
 
-`WindowHeader` supplies the first row shared by Desktop and the native gallery:
-Menu, `ContentTabBar`, a reserved drag area and caption buttons. `ConfigureWindow`
+`WindowHeader` hosts an optional Avalonia `Menu` through `ApplicationMenu`,
+`ContentTabBar`, a reserved drag area and caption buttons. Desktop supplies
+its workspace menu. The gallery supplies **Gallery → Reset scene**. `ConfigureWindow`
 uses Avalonia 12.2.2 `WindowDecorations.BorderOnly`, extended client area and
 `WindowDecorationProperties.ElementRole`. `WindowDragRegion` uses native title-bar
 hit testing on Windows. On Linux it distinguishes a double-click from a drag before
 calling native `BeginMoveDrag`: Avalonia 12.2.2 X11 consumes TitleBar presses before
 managed click recognition. Interactive children use their own roles. Caption buttons retain native
-hit testing, accessible names, tooltips and keyboard invocation. Application menu
-items raise `LibraryRequested`, `ResearchRequested`, `AddChartRequested`, `SaveWorkspaceRequested`, `LoadWorkspaceRequested`
-and `ExitRequested`. Desktop owns the dialogs, persistence and chart lifetimes.
+hit testing, accessible names, tooltips and keyboard invocation.
 The host retains a normal native Window and its
 close policy. The tab bar instance survives header markup reload. `SetRestoreBounds`
 accepts the host's restored normal geometry; subsequent normal moves/resizes update
@@ -94,7 +128,7 @@ Call `HistoryPicker.BeginRefresh` and `FocusFilter` before awaiting catalog retr
 
 `HistoryPicker.ShowContracts` receives symbols, friendly names, presentation labels, timeframe names, optional saved dates and callbacks for descriptions and preview. `RecordingMonth` presents each Monday-first grid. At widths below 640 DIP the months stack. Both palettes use teal availability marks, an amber outline at each endpoint and a muted fill between. Day tooltips and accessible names share the host’s detail. The picker shows one tooltip across both months. Keyboard navigation cancels pending hover detail and a stationary pointer leaves focus detail visible. `PickerDates` reports both inclusive dates, a year only on confirmation, timeframe and explicit choices by date. A choice key is opaque to the control. The filter puts exact case-insensitive symbol matches ahead of substring matches. Closing the list with the same contract preserves the range, its anchor, source choices and timeframe. When competing instrument entries have a `SourceLabel`, the filter waits for an explicit list choice, even for an exact match. A verified saved choice can still be selected on entry. Desktop supplies a disabled preview for a saved selection whose recordings cannot be verified. Desktop supplies the adapter’s valid choices, omission option and final validation. The picker raises `OpenRequested`, `FoldersRequested` and `Canceled`. Use the [calendar scenes](../../samples/TauTick.UI.Gallery/README.md#calendar-scenes) to check keyboard traversal, labels and reset.
 
-`WindowHeader` raises `LibraryRequested` for **Menu → Data Library…**. `DataLibraryPanel` raises `ImportRequested` for **Import MBO or CSV…** (`ImportFile`), `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
+Desktop handles **Menu → Data Library…**. `DataLibraryPanel` raises `ImportRequested` for **Import MBO or CSV…** (`ImportFile`), `AddRequested` with the optional path text, `RescanRequested` and `CancelRequested`. Enter in the path field also requests Add. The host owns the picker, scan lifetime and formatting. `ShowInventory` displays presentation-only `FolderItem` and `InventoryItem` rows, retaining the selected path when possible. `ShowStatus` publishes text through a polite live region and changes button availability without replacing the lists. Exercise it in the [library scene](../../samples/TauTick.UI.Gallery/README.md#data-library-scene).
 
 The inventory supports multiple recording selections. **Manage cache…** (`ManageCache`) opens an inline preview. `PreviewRequested` carries a `CacheScope` with the selected folder and file names when applicable. The host supplies formatted `CacheLine` rows, totals and availability through `ShowCache`. Use `ShowCacheProgress` during work. The panel raises separate `CheckRequested`, `ClearRequested` and `RebuildRequested` events. Cancel uses the existing cancellation event. `CacheClosed` returns to inventory. No path, revision, protection or storage decisions live in the panel. [Gallery walkthrough](../../samples/TauTick.UI.Gallery/README.md#data-library-scene)
 
@@ -104,7 +138,7 @@ Desktop, Replay Inspector and the [gallery](../../samples/TauTick.UI.Gallery/REA
 
 `Theme.axaml` defines the base font, body size, gap, panel and control padding, minimum button height, border width, corner radius and chart action brushes. `TauButton` owns the button template and real hover, pressed, disabled and keyboard-focus feedback. `Button.tau` selects it; `UserControl.tau` applies shared typography. Toggle selection and error examples use shared values while native input, editing, focus navigation, selectors, popups and accessibility retain Avalonia's foundations. Unclassified existing product controls retain their framework themes.
 
-Use AXAML for iterated structure. Prefer dynamic resources for authored design values and styled properties for values a host binds. Preserve input/focus behavior and automation IDs when changing templates; do not replace an input control with a drawing that only looks editable. Add a component to a gallery scene before expanding production adoption.
+Use AXAML for iterated structure. Prefer dynamic resources for authored design values and styled properties for values a host binds. Preserve input/focus behavior and automation IDs when changing templates. Keep editable controls accessible through native input.
 
 The explicit `Theme : Styles` class gives the resource source a stable reload identity. Gallery `GalleryApp.axaml` is also essential: HotAvalonia needs an AXAML Application root to reapply global resources. A C#-only app root can leave resources stale even when the tool reports recompilation. Production loads the same resources normally and does not require live reload.
 

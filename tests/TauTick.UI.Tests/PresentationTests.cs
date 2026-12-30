@@ -311,6 +311,35 @@ public sealed class PresentationTests
     }
 
     [AvaloniaFact]
+    public void HeaderHostsTheGalleryMenuAndHidesItInTitleOnlyMode()
+    {
+        var window = new GalleryWindow(new("toolbar", true));
+        window.Show();
+        try
+        {
+            var header = Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>());
+            var menu = Assert.Single(header.GetVisualDescendants().OfType<Menu>());
+            Assert.Same(header.ApplicationMenu, menu);
+            Assert.True(menu.IsEffectivelyVisible);
+            header.TitleOnly = true;
+            window.UpdateLayout();
+            Assert.False(menu.IsEffectivelyVisible);
+            Assert.False(header.Tabs.IsEffectivelyVisible);
+            header.TitleOnly = false;
+            window.UpdateLayout();
+            Assert.True(menu.IsEffectivelyVisible);
+            var gallery = Assert.IsType<MenuItem>(Assert.Single(menu.Items));
+            Assert.Equal("GalleryMenu", AutomationProperties.GetAutomationId(gallery));
+            var reset = Assert.IsType<MenuItem>(Assert.Single(gallery.Items));
+            var state = window.SceneState;
+            reset.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.NotSame(state, window.SceneState);
+            Assert.Equal("toolbar", window.Scene);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void AddMenuAndChooserDispatchOnlyTheSelectedAction()
     {
         var header = new WindowHeader();
@@ -320,8 +349,6 @@ public sealed class PresentationTests
         header.Tabs.NewChartRequested += () => requests.Add("split");
         chooser.ChartRequested += () => requests.Add("pane");
         chooser.CloseRequested += () => requests.Add("close");
-        header.SaveWorkspaceRequested += () => requests.Add("save");
-        header.LoadWorkspaceRequested += () => requests.Add("load");
         static void Choose(Control owner, string name) =>
             owner.FindControl<MenuItem>(name)!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
@@ -331,9 +358,7 @@ public sealed class PresentationTests
         Choose(header.Tabs, "NewChart");
         Choose(chooser, "ChooseChart");
         chooser.FindControl<Button>("ClosePane")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Choose(header, "SaveWorkspace");
-        Choose(header, "LoadWorkspace");
-        Assert.Equal(["tab", "split", "pane", "close", "save", "load"], requests);
+        Assert.Equal(["tab", "split", "pane", "close"], requests);
     }
 
     [AvaloniaFact]
@@ -680,8 +705,8 @@ public sealed class PresentationTests
         {
             T Find<T>(string name) where T : Control =>
                 window.GetVisualDescendants().OfType<DataLibraryPanel>().Single().FindControl<T>(name)!;
-            Assert.Single(window.GetVisualDescendants().OfType<WindowHeader>()).FindControl<MenuItem>("Library")!
-                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.KeyPress(Key.D4, RawInputModifiers.Control, PhysicalKey.Digit4, null);
+            window.KeyRelease(Key.D4, RawInputModifiers.Control, PhysicalKey.Digit4, null);
             window.UpdateLayout();
             Assert.Equal("library", window.Scene);
             void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

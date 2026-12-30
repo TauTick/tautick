@@ -1,3 +1,48 @@
+# Desktop menu and shared window decorations
+
+2026-12-30, TAU-67 working tree on `87ed161392e6cb01391143b4fcb99aca6ac63bba`.
+Source and test snapshot SHA-256
+`5f0505b4daf83db49cf2a2614d0bba730e77990ddb525a567c5561f34a591d65`
+from the following command at the repository root. The index was clean.
+The only new files were the Desktop workspace menu AXAML and its code-behind.
+
+```sh
+(git diff --binary HEAD -- . ':(exclude)*.md'; git ls-files --others --exclude-standard -z | xargs -0r sha256sum) | sha256sum
+```
+
+Ubuntu 24.04.5, SDK 10.0.116, Avalonia 12.2.2, Debug. Locked solution
+restore and build passed. Focused suites passed for UI (42), Desktop (490)
+and Replay Inspector (26). Inspected headless Skia frames of the blank
+workspace, SYN Inspector and synthetic toolbar gallery at wide and compact
+widths. The menu, titles and caption buttons fit the header.
+
+Native X11 checks used a private 2700 × 1900 Xvfb display, Openbox, D-Bus,
+temporary profile, PID-scoped AT-SPI, XTEST and inspected captures.
+
+- **Desktop** — In the blank workspace, saved **Sample67**, added a grouped
+  chart with Alt+M then A and loaded **Sample67** with Down and Enter to
+  restore one chart. Opened Data Library by pointer and Research by keyboard.
+  Exited through the menu and reopened the 560 DIP window at scale 2.
+  In a further scale 1 run, detached a new tab using Shift+F10 and Detach.
+  The second window's menu added a chart there and opened Research with that
+  window as its X11 owner. Alt+M then X closed both windows and saved one
+  chart in each.
+- **Replay Inspector** — At 680 DIP the title remained draggable with no
+  menu or tabs. Step event advanced the built-in SYN recording to record 5.
+- **All three hosts** — At scale 1 in Light and scale 2 in Dark, checked
+  header drag, double-click maximize and restore, caption buttons and normal
+  exit. The captions measured 38 and 76 pixels respectively. The
+  [gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#gallery-menu-and-header-reload)
+  also covered menu input after a shared markup edit and error recovery.
+
+Windows interaction pending: yes — no isolated interactive Windows session
+was available. Before merge, an authorized verifier should repeat these
+scenarios with the same fixtures on Windows at 125% and 150%, including
+Alt+Space and native restore. Record the revision, OS, scales, UI Automation
+targets and input results. Inspect compact, wide and maximized captures for
+menu access, focus, caption alignment, restore bounds and gallery recovery.
+Xvfb scaling does not establish physical display or Wayland behavior.
+
 # Single-pane tabs and chart close
 
 2026-12-30, [TAU-64](https://linear.app/mitjasiska/issue/TAU-64/start-tabs-with-one-full-width-pane-and-close-widgets-in-one-click),

@@ -95,10 +95,8 @@ public sealed class DataLibraryTests
         try
         {
             var chart = main.Chart;
-            var header = Assert.Single(main.GetVisualDescendants().OfType<WindowHeader>());
-            void Open() => header.FindControl<MenuItem>("Library")!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Open();
-            Open();
+            WorkspaceTestUi.ChooseMenu(main, "DataLibrary");
+            WorkspaceTestUi.ChooseMenu(main, "DataLibrary");
             var library = Assert.Single(main.OwnedWindows.OfType<DataLibraryWindow>());
             Assert.False(library.IsDialog);
             Assert.True(main.IsEnabled);

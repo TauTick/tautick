@@ -9,7 +9,7 @@ using TauTick.SyntheticData;
 namespace TauTick.UI.Gallery.Scenes;
 public partial class ToolbarScene : UserControl
 {
-    private readonly WindowHeader _header;
+    private readonly ContentTabBar _tabs;
     private bool _tabsWired;
     private sealed class SampleTab
     {
@@ -20,8 +20,8 @@ public partial class ToolbarScene : UserControl
     private readonly Dictionary<string, SampleTab> _samples = [];
     private SampleTab Sample => _samples[_selected];
     private string _selected = "chart";
-    public ToolbarScene() : this(new WindowHeader()) { }
-    public ToolbarScene(WindowHeader header) { _header = header; InitializeComponent(); InitializeComponentState(); }
+    public ToolbarScene() : this(new ContentTabBar()) { }
+    public ToolbarScene(ContentTabBar tabs) { _tabs = tabs; InitializeComponent(); InitializeComponentState(); }
     private void InitializeComponentState()
     {
         Preview.Styles.Add(FluentDesign.PaneSplitter<ProportionalStackPanelSplitter>(ProportionalStackPanelSplitter.ThicknessProperty));
@@ -178,7 +178,7 @@ public partial class ToolbarScene : UserControl
 
     private void InitializeTabs()
     {
-        var tabs = _header.Tabs;
+        var tabs = _tabs;
         var items = new List<ContentTabItem> { new("chart", "Synthetic chart"), new("empty", "Long content tab label") };
         var number = 2;
         void Select(string id)
@@ -200,16 +200,6 @@ public partial class ToolbarScene : UserControl
         };
         tabs.RenameRequested += (id, name) => { var i = items.FindIndex(t => t.Id == id); items[i] = items[i] with { Title = name }; Select(_selected); };
         tabs.DetachRequested += _ => { if (DataContext is GalleryState state) state.Report("Detach requested; cross-window ownership is exercised in Desktop."); };
-        _header.AddChartRequested += () =>
-        {
-            if (items.All(item => item.Id != "chart")) items.Add(new("chart", "Synthetic chart"));
-            Select("chart");
-            if (Sample.Panes[0] is WidgetChooser chooser) AddChart(chooser);
-        };
-        _header.ResearchRequested += () => (DataContext as GalleryState)?.Report("Research workspace requested.");
-        _header.SaveWorkspaceRequested += () => (DataContext as GalleryState)?.Report("Save workspace requested.");
-        _header.LoadWorkspaceRequested += () => (DataContext as GalleryState)?.Report("Load workspace requested.");
-        _header.ExitRequested += () => (TopLevel.GetTopLevel(this) as Window)?.Close();
         tabs.DragMoved += drag => tabs.ShowInsertion(tabs.InsertionAt(drag.Position));
         tabs.DragCompleted += drag =>
         {

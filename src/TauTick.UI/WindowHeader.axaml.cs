@@ -5,7 +5,7 @@ using Avalonia.Threading;
 
 namespace TauTick.UI;
 
-/// <summary>Shared native window chrome; application actions remain owner requests.</summary>
+/// <summary>Shared native window decorations with an optional host menu.</summary>
 public partial class WindowHeader : UserControl
 {
     private Window? _window;
@@ -19,13 +19,11 @@ public partial class WindowHeader : UserControl
         AvaloniaProperty.Register<WindowHeader, bool>(nameof(TitleOnly));
     public bool TitleOnly { get => GetValue(TitleOnlyProperty); set => SetValue(TitleOnlyProperty, value); }
 
+    public static readonly StyledProperty<Menu?> ApplicationMenuProperty =
+        AvaloniaProperty.Register<WindowHeader, Menu?>(nameof(ApplicationMenu));
+    public Menu? ApplicationMenu { get => GetValue(ApplicationMenuProperty); set => SetValue(ApplicationMenuProperty, value); }
+
     public ContentTabBar Tabs { get; } = new() { Name = "ContentTabs" };
-    public event Action? ResearchRequested;
-    public event Action? LibraryRequested;
-    public event Action? AddChartRequested;
-    public event Action? SaveWorkspaceRequested;
-    public event Action? LoadWorkspaceRequested;
-    public event Action? ExitRequested;
 
     /// <summary>Retains a host's restored normal geometry before showing it maximized.</summary>
     public void SetRestoreBounds(Size size, PixelPoint position)
@@ -55,12 +53,6 @@ public partial class WindowHeader : UserControl
 
     private void InitializeComponentState()
     {
-        this.FindControl<MenuItem>("SaveWorkspace")!.Click += (_, _) => SaveWorkspaceRequested?.Invoke();
-        this.FindControl<MenuItem>("LoadWorkspace")!.Click += (_, _) => LoadWorkspaceRequested?.Invoke();
-        this.FindControl<MenuItem>("Research")!.Click += (_, _) => ResearchRequested?.Invoke();
-        this.FindControl<MenuItem>("Library")!.Click += (_, _) => LibraryRequested?.Invoke();
-        this.FindControl<MenuItem>("AddChart")!.Click += (_, _) => AddChartRequested?.Invoke();
-        this.FindControl<MenuItem>("ExitApplication")!.Click += (_, _) => ExitRequested?.Invoke();
         this.FindControl<Button>("MinimizeWindow")!.Click += (_, _) => { if (_window is not null) _window.WindowState = WindowState.Minimized; };
         this.FindControl<Button>("MaximizeWindow")!.Click += (_, _) => ToggleMaximize();
         this.FindControl<Button>("CloseWindow")!.Click += (_, _) => _window?.Close();

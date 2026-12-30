@@ -49,8 +49,10 @@ public sealed class MainWindow : Window
         WindowHeader.ConfigureWindow(this);
         Controller = controller; Model = model ?? controller.Windows[0]; Model.Host = this;
         Store = store; _startup = startup;
-        _header.ResearchRequested += () => new Research.ResearchWindow().Show(this);
-        _header.LibraryRequested += () =>
+        var menu = new WorkspaceMenu();
+        _header.ApplicationMenu = menu;
+        menu.Research.Click += (_, _) => new Research.ResearchWindow().Show(this);
+        menu.Library.Click += (_, _) =>
         {
             if (OwnedWindows.OfType<DataLibraryWindow>().FirstOrDefault() is { } library) library.Activate();
             else
@@ -66,10 +68,10 @@ public sealed class MainWindow : Window
                 manager.Show(this);
             }
         };
-        _header.AddChartRequested += () => Controller.AddChart(Model.SelectedTab);
-        _header.SaveWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: true);
-        _header.LoadWorkspaceRequested += async () => await ChooseWorkspaceAsync(save: false);
-        _header.ExitRequested += async () => await ExitAsync();
+        menu.AddChart.Click += (_, _) => Controller.AddChart(Model.SelectedTab);
+        menu.SaveWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: true);
+        menu.LoadWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: false);
+        menu.ExitApplication.Click += async (_, _) => await ExitAsync();
         _retrySave.Click += async (_, _) => await RetrySaveAsync();
         _discardAndClose.Click += (_, _) => CompleteClose(_failedSaveIntent);
         AutomationProperties.SetAutomationId(_status, "WorkspaceStatus");
