@@ -39,7 +39,7 @@ markup reload there with synthetic data.
 
 ## Presentation API and ownership
 
-Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 24 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Reserve the rightmost 24 DIP for **×** (`CloseChart`). Below 204 DIP the Viewbox scales only the other actions. The close button stays 24 × 24 DIP and raises `CloseRequested`. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
+Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 24 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Reserve 20 DIP on the left for the six-dot `ChartGrip` and 24 DIP on the right for **×** (`CloseChart`). The Viewbox scales only the middle actions when space runs out. Desktop handles [dragging the grip](../TauTick.Desktop/MainWindow.Docking.cs) before Dock can change the focused chart. The close button stays 24 × 24 DIP and raises `CloseRequested`. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
 
 Use `CanOpen`, `CanFit` and either `OpenCommand`, `FitCommand`, `IndicatorsCommand` or the corresponding request events. Assigning both invokes both. Overflow buttons share the direct commands and availability. Requests for timeframe, range, transport, seek, recovery and pane actions are events. Layout and binding refresh must never dispatch a request. Reacquire children after markup reload.
 
@@ -84,13 +84,19 @@ targets, decoration roles and maximize/restore state follow the same code path.
 selection, the **Add tab or widget** button, context actions and insertion feedback. `SetTabs` accepts presentation-only
 `ContentTabItem` values and retains controls by tab ID, including during rename commits
 that occur inside a focus/press event. Add/Selection/Close/Detach/Rename and drag events are requests; the owner
-commits transfers. `InsertionAt` uses screen coordinates, including headers and
-unused strip space; the pinned + appends. Overflow scrolls inside the strip while
+commits transfers. In screen coordinates, `HeaderAt` identifies the middle
+half of a visible header. `InsertionAt` returns the adjacent boundary over
+the outer quarters and appends on + or unused strip space. `ShowDrop` displays
+the highlight or insertion line. Desktop owns hover, tiling and transfers. Overflow scrolls inside the strip while
 Menu, + and caption buttons stay available. Tab context menus support Shift+F10,
 deferring to Avalonia when the platform registers that gesture and supplying a fallback otherwise;
 Rename uses an inline editor with Enter/blur to commit and Escape to cancel.
-Escape/capture loss cancels a tab drag. Pointer capture starts after a
-movement threshold. No document, window ownership or persistence lives here. The
+`IsTabPressed` tracks a primary press from the selection button through
+release or cancellation. The button handles ordinary clicks. After the
+movement threshold the strip takes pointer capture and `IsDragging` becomes
+true. Capture loss ends the press at either stage. Hosts handle Escape in the window’s
+tunneling key handler and call `CancelDrag` during a drag so cancellation
+also works after focus moves to Menu. No document, window ownership or persistence lives here. The
 gallery toolbar scene exercises this exact strip with synthetic chart/empty tabs.
 
 The **+** button (`AddContentTab`) follows the last tab and stays visible on

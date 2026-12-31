@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="TauTick.Desktop.Workspace.DockOverlay" Classes="tau" IsHitTestVisible="False">
+  <Grid>
+    <Canvas IsHitTestVisible="False">
+      <Border x:Name="Preview" IsVisible="False" BorderThickness="2" BorderBrush="{DynamicResource TauAccent}"
+              AutomationProperties.AutomationId="DockPreview">
+        <Border Background="{DynamicResource TauAccent}" Opacity="0.28" />
+      </Border>
+    </Canvas>
+    <Panel x:Name="Backdrop" Background="Transparent" IsVisible="False">
+      <Border x:Name="Selector" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="{DynamicResource TauSurface}" BorderBrush="{DynamicResource TauBorder}"
+              BorderThickness="1" CornerRadius="8" Padding="12" BoxShadow="0 3 12 0 #45000000">
+        <StackPanel Spacing="8" KeyboardNavigation.TabNavigation="Cycle">
+          <TextBlock Classes="tauLabel" Text="Tile tab" HorizontalAlignment="Center" />
+          <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4">
+            <Button x:Name="TileTop" Grid.Column="1" Classes="tau" Content="Top" AutomationProperties.AutomationId="TileTop" />
+            <Button x:Name="TileLeft" Grid.Row="1" Classes="tau" Content="Left" AutomationProperties.AutomationId="TileLeft" />
+            <Button x:Name="CancelTile" Grid.Row="1" Grid.Column="1" Classes="tau quiet" Content="Cancel" AutomationProperties.AutomationId="CancelTile" />
+            <Button x:Name="TileRight" Grid.Row="1" Grid.Column="2" Classes="tau" Content="Right" AutomationProperties.AutomationId="TileRight" />
+            <Button x:Name="TileBottom" Grid.Row="2" Grid.Column="1" Classes="tau" Content="Bottom" AutomationProperties.AutomationId="TileBottom" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Panel>
+  </Grid>
+</UserControl>

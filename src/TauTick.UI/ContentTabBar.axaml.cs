@@ -22,6 +22,8 @@ public partial class ContentTabBar : UserControl
     private bool _dragging;
     private IPointer? _pointer;
     private ContentTabHeader? _renaming;
+    public bool IsTabPressed => _pressed is not null;
+    public bool IsDragging => _dragging;
     public event Action<string>? SelectionRequested;
     public event Action<string>? CloseRequested;
     public event Action<string>? DetachRequested;
@@ -146,7 +148,11 @@ public partial class ContentTabBar : UserControl
     {
         base.OnPointerCaptureLost(e);
         ReleaseRenameWidth();
-        if (_dragging) CancelDrag();
+        if (!IsTabPressed) return;
+        // The select button can lose capture before the drag threshold.
+        // Leave capture with its new owner when cancelling the press.
+        _pointer = null;
+        CancelDrag();
     }
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -158,13 +164,25 @@ public partial class ContentTabBar : UserControl
         ReleaseRenameWidth();
         _pressed = null; _dragging = false;
         _pointer?.Capture(null); _pointer = null;
-        ShowInsertion(null);
+        ShowDrop(null, null);
         DragCancelled?.Invoke();
+    }
+
+    public string? HeaderAt(PixelPoint point)
+    {
+        var scroll = this.FindControl<ScrollViewer>("TabScroll")!;
+        if (!IsEffectivelyVisible || !new Rect(scroll.Bounds.Size).Contains(scroll.PointToClient(point))) return null;
+        foreach (var header in this.FindControl<StackPanel>("Headers")!.Children.OfType<ContentTabHeader>())
+        {
+            var x = header.PointToClient(point).X;
+            if (x >= header.Bounds.Width * .25 && x < header.Bounds.Width * .75) return (string)header.Tag!;
+        }
+        return null;
     }
 
     public int? InsertionAt(PixelPoint point)
     {
-        if (!IsVisible || !new Rect(Bounds.Size).Contains(this.PointToClient(point))) return null;
+        if (!IsEffectivelyVisible || !new Rect(Bounds.Size).Contains(this.PointToClient(point)) || HeaderAt(point) != null) return null;
         var x = this.PointToClient(point).X;
         // The pinned + remains an append target even when later tabs are scrolled out.
         var add = this.FindControl<Button>("AddContentTab")!;
@@ -178,8 +196,10 @@ public partial class ContentTabBar : UserControl
         return headers.Length;
     }
 
-    public void ShowInsertion(int? index)
+    public void ShowDrop(int? index, string? headerId)
     {
+        foreach (var header in this.FindControl<StackPanel>("Headers")!.Children.OfType<ContentTabHeader>())
+            header.FindControl<Border>("DropHighlight")!.IsVisible = Equals(header.Tag, headerId);
         var marker = this.FindControl<Border>("InsertionMarker")!;
         marker.IsVisible = index is not null;
         if (index is null) return;
@@ -187,6 +207,10 @@ public partial class ContentTabBar : UserControl
         var last = headers.ElementAtOrDefault(Math.Min(index.Value, headers.Length - 1));
         var x = last?.TranslatePoint(default, this)?.X ?? 0;
         if (index >= headers.Length && last is not null) x += last.Bounds.Width;
-        marker.Margin = new(Math.Clamp(x, 0, Math.Max(0, Bounds.Width - 3)), 1, 0, 1);
+        var scroll = this.FindControl<ScrollViewer>("TabScroll")!;
+        var start = scroll.TranslatePoint(default, this)!.Value.X;
+        var end = index >= headers.Length ? this.FindControl<Button>("AddContentTab")!.TranslatePoint(default, this)!.Value.X
+            : start + scroll.Bounds.Width;
+        marker.Margin = new(Math.Clamp(x, start, Math.Max(start, end - 3)), 1, 0, 1);
     }
 }

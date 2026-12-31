@@ -39,6 +39,9 @@ internal sealed record LegacyWorkspaceState(int Version, DockLayoutState Shell, 
 /// <summary>Local, versioned settings file. Market files stay at their original locations.</summary>
 public sealed class WorkspaceStore(string path)
 {
+    internal const int WindowLimit = 64;
+    internal const int TabLimit = 128;
+    private const int ChartLimit = 256;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, MaxDepth = 64 };
     public string Path { get; } = System.IO.Path.GetFullPath(path);
     public static WorkspaceStore Default() => new(System.IO.Path.Combine(
@@ -158,7 +161,7 @@ public sealed class WorkspaceStore(string path)
 
     internal static void Validate(WorkspaceState state)
     {
-        if (state.Version is not (2 or 3) || state.Windows is null || state.Windows.Count is < 1 or > 64)
+        if (state.Version is not (2 or 3) || state.Windows is null || state.Windows.Count is < 1 or > WindowLimit)
             throw new InvalidDataException("Unsupported workspace format.");
         ValidateName(state.Name);
         var ids = new HashSet<Guid>();
@@ -166,13 +169,13 @@ public sealed class WorkspaceStore(string path)
         foreach (var window in state.Windows)
         {
             if (window is null || window.Id == Guid.Empty || !ids.Add(window.Id) || window.Geometry is null
-                || window.Tabs is null || window.Tabs.Count is < 1 or > 128 || !window.Tabs.Any(t => t is not null && t.Id == window.SelectedTab))
+                || window.Tabs is null || window.Tabs.Count is < 1 or > TabLimit || !window.Tabs.Any(t => t is not null && t.Id == window.SelectedTab))
                 throw new InvalidDataException("Invalid window.");
             foreach (var workspace in window.Tabs)
             {
                 if (workspace is null || workspace.Id == Guid.Empty || !ids.Add(workspace.Id)
                     || string.IsNullOrWhiteSpace(workspace.Name) || workspace.Name.Length > 200
-                    || workspace.Charts is null || workspace.Charts.Count > 256)
+                    || workspace.Charts is null || workspace.Charts.Count > ChartLimit)
                     throw new InvalidDataException("Invalid workspace.");
                 var chartIds = new HashSet<Guid>();
                 foreach (var chart in workspace.Charts)
@@ -196,6 +199,13 @@ public sealed class WorkspaceStore(string path)
                 || !state.Windows.Where(w => w.Id == state.ActiveWindow).SelectMany(w => w.Tabs.Where(t => t.Id == w.SelectedTab))
                     .Any(t => t.Charts.Any(c => c.Id == activeChart))))
             throw new InvalidDataException("Unknown active content.");
+    }
+
+    internal static bool CanStoreLayout(LayoutNode root, HashSet<Guid> views)
+    {
+        if (views.Count > ChartLimit) return false;
+        try { ValidateLayout(new(root, [], null), views); return true; }
+        catch (InvalidDataException) { return false; }
     }
 
     private static void ValidateLayout(DockLayoutState layout, HashSet<Guid> expected)
