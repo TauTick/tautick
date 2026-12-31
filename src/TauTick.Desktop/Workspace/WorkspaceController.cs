@@ -18,7 +18,6 @@ internal sealed partial class WorkspaceController : IChartHost
     private WorkspaceWindow? _pendingExit;
     private bool _savingForExit;
     private int _generation;
-    private long _activationOrder;
     internal bool IsClosed { get; private set; }
     internal IReadOnlyList<WorkspaceWindow> Windows => _windows;
     internal IEnumerable<ContentTab> Tabs => _windows.SelectMany(w => w.Tabs);
@@ -119,7 +118,6 @@ internal sealed partial class WorkspaceController : IChartHost
     {
         if (IsClosed || _restoringLayout || !_windows.Contains(window)) return;
         ActiveWindow = window;
-        window.ActivationOrder = ++_activationOrder;
         SetActive(window.SelectedTab?.ActiveChartId is { } id ? window.SelectedTab.Charts.GetValueOrDefault(id) : null);
     }
 
@@ -193,13 +191,14 @@ internal sealed partial class WorkspaceController : IChartHost
 
     private void AddDocument(ContentTab tab, ChartDocument document)
     {
-        var label = $"Chart {tab.Charts.Count + 1}";
+        if (tab.Charts.Count == 0) tab.ChartNumber = 0;
+        var label = $"Chart {++tab.ChartNumber}";
         var view = tab.Factory.View(document.Id, label, () => new ChartView(document, toolbar => ChartMenu(toolbar, tab, document)));
         document.Workspace = this;
         document.IsWorkspaceHosted = true;
         document.WindowOwner = () => _windows.FirstOrDefault(w => w.Tabs.Contains(tab))?.Host;
         document.Activate = () => ActivateChart(document.Id);
-        document.Changed += () =>
+        void UpdateTitle()
         {
             if (document.IsClosed) return;
             var title = document.Source is { } source ? $"{label} · {source.Instrument.Symbol} · {source.Timeframe}"
@@ -207,10 +206,13 @@ internal sealed partial class WorkspaceController : IChartHost
                 : document.UnavailableRecording is not null ? $"{label} · unavailable" : label;
             if (view.Title == title) return;
             view.Title = title;
-            if (!_restoringLayout && tab.AutomaticTitle && tab.Views.Count == 1) Changed?.Invoke();
-        };
+            if (!_restoringLayout && !_selecting && tab.AutomaticTitle && tab.Views.Count == 1) Changed?.Invoke();
+        }
         tab.Charts.Add(document.Id, document);
         tab.Views.Add(document.Id, view);
+        tab.TitleUpdates.Add(document.Id, UpdateTitle);
+        document.Changed += UpdateTitle;
+        UpdateTitle();
     }
 
     public bool ActivateChart(Guid id)
@@ -267,6 +269,7 @@ internal sealed partial class WorkspaceController : IChartHost
     internal void RemoveChart(ContentTab tab, Guid id)
     {
         if (!tab.Charts.Remove(id, out var chart)) return;
+        tab.TitleUpdates.Remove(id);
         if (tab.Views.Remove(id, out var view) && view.Owner is IDocumentDock pane)
             tab.Factory.ChartClosed(tab.Root, pane, tab.Charts.Count == 0);
         chart.Close();
@@ -287,7 +290,7 @@ internal sealed partial class WorkspaceController : IChartHost
     private void PaneClosed(ContentTab tab)
     {
         Changed?.Invoke();
-        if (SelectedTab == tab) ActiveWindow.Host?.FocusAfterPaneClose(tab);
+        if (SelectedTab == tab) ActiveWindow.Host?.FocusAfterLayout(tab);
     }
 
     internal WorkspaceState Capture(WindowGeometry? geometry = null)
@@ -449,7 +452,6 @@ internal sealed class WorkspaceWindow(Guid id)
     internal Guid? SelectedTabId { get; set; }
     internal ContentTab? SelectedTab => Tabs.FirstOrDefault(t => t.Id == SelectedTabId);
     internal MainWindow? Host { get; set; }
-    internal long ActivationOrder { get; set; }
     internal WindowGeometry Geometry { get; set; } = new(100, 100, 1200, 800, false);
 }
 
@@ -476,6 +478,8 @@ internal sealed class ContentTab
     internal WorkspaceDockFactory Factory { get; }
     internal IRootDock Root { get; set; }
     internal Dictionary<Guid, ChartDocument> Charts { get; } = [];
+    internal int ChartNumber { get; set; }
+    internal Dictionary<Guid, Action> TitleUpdates { get; } = [];
     internal Dictionary<Guid, Document> Views { get; } = [];
     internal Guid? ActiveChartId { get; set; }
     internal Control Surface => _surface ??= Factory.Surface(Root);
@@ -499,7 +503,7 @@ internal sealed class ContentTab
         Factory.ChartRequested = null;
         Factory.ClosePaneRequested = null;
         Factory.CloseFloating(Root);
-        Charts.Clear(); Views.Clear();
+        Charts.Clear(); Views.Clear(); TitleUpdates.Clear();
         ReleaseSurface();
     }
 }

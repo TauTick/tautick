@@ -265,6 +265,8 @@ internal sealed class WorkspaceDockFactory : Factory
                 foreach (var nested in Walk(child)) yield return nested;
     }
 
+    internal static LayoutNode CaptureTree(IRootDock root) => CaptureNode(root);
+
     internal DockLayoutState Capture(IRootDock root)
     {
         var windows = new List<FloatingLayout>();

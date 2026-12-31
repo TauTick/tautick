@@ -94,7 +94,7 @@ internal sealed partial class ChartView : UserControl
         Content = new Grid { RowDefinitions = new("Auto,*"), Children = { _toolbar, Chart, _importPanel } };
         _toolbar.OpenRequested += async (opener, _) => await ChooseInstrumentAsync(opener as Control);
         _toolbar.FitRequested += (_, _) => { document.Activate?.Invoke(); document.FitToData(); };
-        AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel, true);
+        AddHandler(PointerPressedEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Tunnel);
         AddHandler(GotFocusEvent, (_, _) => document.Activate?.Invoke(), RoutingStrategies.Bubble, true);
         KeyDown += ChartShortcut;
         _toolbar.FlyoutKeyDown += ChartShortcut;
@@ -265,6 +265,7 @@ internal sealed partial class ChartView : UserControl
     private static string Level(BookLevel? level) => level is { } v ? $"{v.Quantity} @ {v.PriceNanos / 1_000_000_000m}" : "—";
 
     internal BarChart Chart { get; }
+    internal ChartDocument Document => _document;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

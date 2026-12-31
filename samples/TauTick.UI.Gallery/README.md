@@ -108,7 +108,7 @@ python3 samples/TauTick.UI.Gallery/tools/inspect-linux.py --pid "$TAUTICK_APP_PI
 
 Replace `FitData` with `DisplayName` for settings or `StateAction` for controls. Captures must be outside Git. Open the PNG with the agent's image viewer; a capture saved but never inspected is not a visual check. The helper's JSON supplies current screen bounds for XTEST mouse/keyboard input using `xdotool`, following the developer guide. A matching label alone does not prove pixels or real interaction.
 
-Important IDs: `SceneSelector`, `Scene-<key>` in the wide sidebar, `PaletteSelector`, `DensitySelector`, `DockPreview`, `StackPanes`, `DockChart-SYN`, `DockChart-Pinned`, `DockChart-Reference`, `NavigationTabs`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `Instrument`, `ChooseTimeframe`, `ReplayTarget`, `ReplayPosition`, `InspectPrice`, `PaneMenu`, `CloseChart`, `ChooseWidget`, `ClosePane`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
+Important IDs: `SceneSelector`, `Scene-<key>` in the wide sidebar, `PaletteSelector`, `DensitySelector`, `DockPreview`, `StackPanes`, `DockChart-SYN`, `DockChart-Pinned`, `DockChart-Reference`, `NavigationTabs`, `ResetScene`, `CompactPreview`, `WidePreview`, `GalleryStatus`, `CurrentScene`; toolbar `ChartGrip`, `Instrument`, `ChooseTimeframe`, `ReplayTarget`, `ReplayPosition`, `InspectPrice`, `PaneMenu`, `CloseChart`, `ChooseWidget`, `ClosePane`, `FitData`, `OpenIndicators`, `BarChart`, `ContentTabs`; settings `DisplayName`, `LineWidth`, `PriceDisplay`, `SettingsError`, `ApplySettings`, `CancelSettings`; controls `StateAction`, `IconAction`, `StateToggle`, `StateCheckbox`, `StateText`, `StateInvalid`, `StateNumber`, `StateSelector`, `StateMenu`; result `SceneResult`. Scope repeated template peers to the intended scene/window/process. Popup peers can be separate native windows belonging to that PID.
 
 The toolbar scene includes the production selected-price control. Its invented level at 100.25 has 12 bid and zero offered. Open **Inspect price** on the toolbar, expand the history and select record 5 to exercise inspection, then clear the pin or pick on the chart. Reset restores the sample. [Shared control](../../src/TauTick.UI/README.md)
 
@@ -123,7 +123,13 @@ Tab from **…** and Enter. The same tab should show one chooser. The preview
 supports two panes per tab. Desktop owns nested docking and persistence.
 
 Use Rename/Close/Detach through the context menu (also Shift+F10), reorder with
-a real drag and cancel with Escape. Long labels
+a real drag and cancel with Escape. Hold over the middle of the second
+header for a highlight. Move to its edge or + for an insertion line.
+Keep holding, press Shift+Tab to focus **Gallery**, then Escape. The line should
+disappear and releasing should leave the order unchanged. Drag again,
+drop on + and reset with Ctrl+R. Check the six-dot chart grip and **×** at both
+widths. The gallery reports requests. Exercise the [tiling selector and
+transfers](../../docs/workspace.md#dock-a-chart-or-tab) in Desktop. Long labels
 truncate and overflow arrows scroll without hiding + or the caption buttons.
 Reset reconstructs deterministic synthetic tabs. Detach reports a sample request;
 cross-window ownership is exercised in Desktop. Click the symbol or use

@@ -52,6 +52,7 @@ public partial class ToolbarScene : UserControl
         var symbol = loadedRange ? "SYN" : "SYNTHETIC-LONG-CONTRACT";
         if (!loadedRange) AutomationProperties.SetAutomationId(chart, "RightChart");
         var toolbar = pane.Children.OfType<ChartToolbar>().Single();
+        toolbar.FindControl<Button>("ChartGrip")!.Click += (_, _) => Report("Drag chart requested. Docking is available in Desktop.");
         toolbar.FitCommand = new PresentationCommand(chart.FitToData);
         var groups = toolbar.Membership;
         var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -201,10 +202,12 @@ public partial class ToolbarScene : UserControl
         };
         tabs.RenameRequested += (id, name) => { var i = items.FindIndex(t => t.Id == id); items[i] = items[i] with { Title = name }; Select(_selected); };
         tabs.DetachRequested += _ => { if (DataContext is GalleryState state) state.Report("Detach requested; cross-window ownership is exercised in Desktop."); };
-        tabs.DragMoved += drag => tabs.ShowInsertion(tabs.InsertionAt(drag.Position));
+        tabs.DragMoved += drag => tabs.ShowDrop(tabs.InsertionAt(drag.Position), tabs.HeaderAt(drag.Position));
         tabs.DragCompleted += drag =>
         {
-            tabs.ShowInsertion(null);
+            tabs.ShowDrop(null, null);
+            if (tabs.HeaderAt(drag.Position) is { } target && target != drag.Id && DataContext is GalleryState state)
+                state.Report("Tile requested. Choose a side in Desktop.");
             if (tabs.InsertionAt(drag.Position) is not { } insertion) return;
             var index = items.FindIndex(t => t.Id == drag.Id); var item = items[index];
             items.RemoveAt(index); if (insertion > index) insertion--;

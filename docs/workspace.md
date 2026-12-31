@@ -67,16 +67,13 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    **+ → New Tab** there to create **D**. Drag **B** onto the gap between C
    and D: the result is **C | B | D | +**, with **A | +** in the first window.
    Drag D to the beginning for **D | C | B | +**, then move B back.
-4. The entire destination strip accepts a content tab: the first/second half of
-   a header, insertion gaps, the + area and unused space. A blue marker shows the
-   insertion boundary. Drop in either direction, including into a window that has
-   only an empty tab. Other tabs retain their order. Drag along the same strip to
-   reorder. **Escape**, lost pointer capture, or releasing over ordinary application
-   content cancels the transfer. Ownership and order change only on a valid release.
-   **Detach** in the context menu is an additional keyboard-accessible tear-off action.
-   Long names are truncated with full-name tooltips. Overflow arrows scroll the
-   tabs; keyboard focus reveals an offscreen tab. Menu, + and window buttons stay
-   visible at the 560-DIP minimum width. The pinned + also accepts an append drop.
+4. Aim for the edge of a header to see an insertion line, or the middle
+   to highlight the tab and reveal its layout. Try [docking a chart or
+   tab](#dock-a-chart-or-tab) in the same window and across windows.
+   **Detach** in the context menu is an additional keyboard-accessible
+   tear-off action. Long names are truncated with full-name tooltips.
+   Overflow arrows scroll the tabs. Keyboard focus reveals an offscreen
+   tab. Menu, + and window buttons stay visible at the 560 DIP minimum width.
 5. On a full-width chart, open **+ → New Widget**. Escape dismisses the menu
    without changing the layout. Choose **Chart** to add an independent chart
    on the right. The left chart keeps its viewport, indicators and replay
@@ -87,7 +84,7 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    takes half of that pane's share. Other panes keep their proportions.
    **Menu → Add chart** groups another chart with the focused chart. A group
    shows a chart selector only when it has multiple charts. Use **… →
-   Split right / Split below** or Dock's chart targets to rearrange charts.
+   Split right / Split below** or drag the chart grip to rearrange panes.
    Moving the content tab transfers the whole layout, including empty panes.
 
    Click **×** at the upper right of a chart or empty pane to close it. A
@@ -113,6 +110,75 @@ dotnet run --project src/TauTick.Desktop --no-build --no-restore
    layout: that chart explains the unavailable/changed input without silently
    accepting replacement bytes. Restore the original input or use **Data Library… → Import MBO or CSV…** to accept the changed file. Check absent monitors on physical hardware when
    available; restored bounds are clamped to available screens.
+
+## Dock a chart or tab
+
+Start with two charts side by side in **A** and one chart in **B**.
+Use the same gestures in any workspace window, including detached windows.
+
+1. **Move one chart.** Drag the six dots at the left of the chart toolbar.
+   Release outside all workspace windows to open that chart in its own tab
+   in a new window. The other chart in A fills the space. The grip also
+   works on a single full-width chart. Plot and axis drags still navigate.
+2. **Bring it back.** Drag the grip back toward the right edge of A. The
+   shaded area previews the drop. Release and drag the divider to adjust
+   the split. Moving the last chart out of a tab leaves a full-width chooser.
+3. **Tile a whole tab.** Drag A by its content tab header. Hold over the
+   middle of B’s header to see B’s layout. Release on that highlight to
+   open **Tile tab**. Point to or focus **Top**, **Bottom**, **Left** or
+   **Right** to preview half of B’s entire layout. Use **Tab** or
+   **Shift+Tab** to move between the choices. Focusing **Cancel** clears
+   the preview. While the selector is open, keyboard focus stays there
+   and workspace shortcuts are inactive. If you hold **Enter** or **Space**
+   before or during the drag, repeating or releasing it leaves the selector
+   open. Click a side or use a fresh **Enter** or **Space** press to accept
+   the focused choice. This works even if the previous key press started
+   or ended in a menu, a dialog such as **Save workspace**, or another
+   workspace window. Moving the pointer off the buttons keeps the last
+   preview. Choosing a side places A’s layout there, including its
+   proportions, groups and deliberate empty panes. B keeps its name
+   and A leaves the strip. A window that gives up its last tab gets a new
+   empty one. Try **Escape**, **Cancel** or clicking outside the selector
+   first to keep both tabs and their selections.
+4. **Choose a pane directly.** With B selected, drag inactive A straight
+   down into B. B stays visible as you leave A’s header. To target another
+   tab, hold over its header and continue into the revealed layout.
+   Aim at the outer edge to split the entire layout. Move inward until the
+   preview covers half of just one pane, even in a short row or narrow
+   column. All four edges work. Release to apply the preview immediately.
+   Drop a single chart in the center of a pane to fill its chooser or
+   group it with the existing charts. If a split leaves too little room
+   for the toolbar, drag the divider around the pair to give both panes
+   more space. The divider between them adjusts their shares.
+5. **Keep separate tabs.** Release at a line between headers to reorder
+   a tab or give one chart a separate tab. Use **+** or free strip space
+   to append. Drag a tab outside all workspace windows to detach it intact.
+
+If the strip scrolls while you hold the pointer still, watch for the new
+insertion line or highlighted header. The preview also follows the pane
+under the pointer when a save confirmation disappears. If the destination
+changes again before the preview updates, releasing cancels the move.
+
+During a drag, **Escape**, lost pointer capture or an invalid drop clears
+the preview and restores the original selections. **Tab** and **Shift+Tab**
+can move focus to a header, **+** or **Menu**. While dragging, keyboard
+input cannot switch tabs or open a menu. Try holding **Space** on another
+header, pressing **Escape** once, then releasing **Space** and the pointer.
+The original tab stays selected. A fresh key press works normally.
+
+A whole tab needs an edge to join a layout. Its release in a pane center
+cancels the move. Only the frontmost workspace window at the pointer
+receives a drop. Dismiss **Save workspace** before docking in its owner
+window. With **Indicators** open you can still dock on uncovered edges.
+Move it aside if it covers the tiling choices. Releasing over the dialog
+or **Indicators** cancels the drag, even where they extend beyond the
+workspace. If you switch to **Indicators** while dragging, press
+**Escape** there to cancel before releasing.
+
+After moving a chart, check **Ctrl+I** on the receiving window, then
+[save and reload](#save-and-load-workspaces) and restart.
+Check the same charts, selected group members and proportions.
+[Docking checks](workspace-validation.md#chart-and-tab-docking)
 
 ## Display time zone
 
@@ -451,7 +517,9 @@ until explicit recovery. Reopened replays start paused.
 ## Ownership, commands and close policy
 
 A workspace window owns content tabs; a content tab owns its chart documents and
-restricted Dock layout. A move transfers the same tab and chart documents, with
+restricted Dock layout. Moving a tab between strips retains the tab itself.
+Tiling a tab transfers its tree into the receiving tab. The grip moves one
+document and reclaims only its vacated pane. All three keep the live charts with
 stable identities, accepted source and contract, replay cursor, viewport, settings,
 indicators and any pending imports. Native host controls may be rebuilt. Moving
 never imports again, cancels work, disposes studies or emits a final chart close.

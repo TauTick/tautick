@@ -15,6 +15,84 @@ changing the preview height grew the chart from 308 to 348 DIP. Wheel zoom
 worked and restoring the file returned the chart to 308 DIP in the same
 process. Windows interaction remains pending.
 
+# Chart grip and tab drop feedback
+
+2026-12-30, TAU-65. See the [Desktop record](../../docs/workspace-validation.md#chart-and-tab-docking)
+for the base revision, isolated Linux X11 setup and Windows follow-up.
+Debug gallery assembly SHA-256
+`15ebacda33f77375d3d7c2c0dba0fa2a434367f4633fd4e508583456d52ef63b`.
+Used `--scene toolbar` at scale 1 with the synthetic minute bars, AT-SPI,
+native pointer and keyboard input and inspected captures.
+
+- At 1040 DIP, dragging the first tab over the second outlined the second
+  header. Escape cancelled. Hovering over **+** showed an insertion line
+  and release moved the first tab to the end. Ctrl+R reset the order.
+  Clicking the grip reported the Desktop action. Exercised **Fit**.
+- In the same process, changed `ChartGrip` in `ChartToolbar.axaml` from
+  20 to 32 DIP. The left side widened by 12 DIP and **×** stayed fixed.
+  An intentional `Broken` property produced a line 8 reload error. Restored
+  the original file, verified the 20 DIP grip again and reset with Ctrl+R.
+- Switched to 560 DIP. The grip and close control remained at opposite
+  ends of the 24 DIP row. One click on **×** showed **Choose a widget**.
+  Reset restored the chart and the gallery exited normally.
+
+### Escape after leaving the strip
+
+2026-12-30, same Linux setup, corrected gallery assembly SHA-256
+`a40f009c1d7318643900c251605d03d25ef77abd51bc23e964d590264066f583`.
+The new test reproduced a captured drag surviving Escape when the menu
+had focus. The window now receives Escape before the focused control.
+At 1040 DIP, held the first tab over **+**, pressed Shift+Tab to focus
+**Gallery** and pressed Escape. The insertion line disappeared before
+release and both tabs stayed in order. A second drag appended the tab.
+Ctrl+R restored the order. The grip request and **Fit** still worked.
+
+The first reload probe missed the button markup and timed out. With the
+corrected probe, AT-SPI measured **+** changing from 32 to 48 DIP live in
+`ContentTabBar.axaml`. An intentional `Broken` property reported line 21.
+Restoring the original source returned **+** to 32 DIP in the same process.
+Reset, switched to 560 DIP, closed the chart to show the chooser and reset
+again to restore the grip. The source matched its original hash.
+
+### Tab presses before the drag threshold
+
+2026-12-30, same Linux setup, gallery assembly SHA-256
+`0a83ed5624d615dbef3bb3eb8d9895c7c3953467e0dfa9f666e119cfb3ebaa61`.
+Moving 3 px during a click on the second tab still selected its chooser.
+Back on the synthetic chart, Escape after 3 px cancelled the press. Moving
+on to the second tab and releasing left the chart selected and the order
+unchanged. Repeated the highlight, Shift+Tab, Escape, append, grip, Fit,
+reset and compact close checks above. The toolbar stayed 24 DIP high.
+The live **+** width change, line 21 reload error and recovery passed
+again in one process. The restored AXAML matched its original hash.
+Windows input and inspected captures were pending for this build.
+
+### Chart grip with a fractional-hour clock
+
+2026-12-31, [combined docking build and environments](../../docs/workspace-validation.md#docking-with-appearance-and-display-time-zone).
+Ran `--scene toolbar` with synthetic minute bars on Windows at 100% and
+125% and on isolated Linux X11 at 100%. Inspected native captures at
+1040 and 560 DIP. The clock read **05:45:01 UTC+05:45** and the axis
+showed the same offset. The grip and close control remained visible.
+
+- On Windows a 3 px click selected the second tab. Escape before the
+  drag threshold cancelled a second press. Holding over the other header
+  showed a highlight. Moving to **+** showed the insertion line. Shift+Tab
+  moved focus to **Gallery** and Escape cleared the line before release.
+  Dropping on **+** reordered the tabs and Ctrl+R restored them.
+- On both systems, clicking the grip reported a drag request. In each
+  running process, a live AXAML edit widened the grip from 20 to 32 DIP.
+  HotAvalonia reported an intentional invalid property on line 8. Restoring
+  the original source restored the 20 DIP grip. After reset, **×** showed
+  the chooser at 560 DIP and Ctrl+R brought back the chart. The Windows
+  checks also exercised Play, Pause and Fit after recovery.
+
+The first Linux driver queried the window before it appeared. Waiting for
+the gallery PID and mapped window resolved the timing issue. The Windows
+driver needed a native activation click and a capture of the visible client
+rectangle because the offscreen bitmap was black. Both Windows scales
+passed. The AXAML hash matched the original after each reload check.
+
 # Fractional-hour replay clock
 
 2026-12-30, TAU-70 on the [Desktop validation setup](../../docs/workspace-validation.md#chart-and-replay-display-time-zone).

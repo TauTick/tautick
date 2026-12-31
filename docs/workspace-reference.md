@@ -33,10 +33,15 @@ or establish every ATAS X gesture. Classic docking documentation and Classic-onl
 changelog entries are not evidence for X. Exact current X tear-off, target visuals,
 rename and close gestures remain unverified.
 
-TauTick follows TAU-11 for the window/tab model. The shared content strip accepts
-insertions across normal windows through native pointer capture and screen-coordinate
-hit testing, with a visible insertion marker and commit on release. Dock remains
-inside content tabs for chart grouping and splits. Other local choices are explicit
+TauTick follows TAU-11 for the window/tab model and
+[TAU-65](https://linear.app/mitjasiska/issue/TAU-65/dock-charts-on-any-edge-and-drag-tabs-into-other-tabs-or-windows)
+for [chart and tab docking](workspace.md#dock-a-chart-or-tab). Desktop uses
+native pointer capture and screen coordinates to find the foreground workspace
+window. The shared strip distinguishes the insertion line from a highlighted
+header. Desktop previews the destination without committing a selection.
+It validates the proposed layout tree before transferring live documents.
+Releasing a tab on a highlighted header defers the transfer until the user
+chooses a side. Dock remains inside content tabs for chart grouping and splits. Other local choices are explicit
 Detach tab, per-chart CSV/year controls and versioned layouts with verified inputs. No
 ATAS account, synchronized price axes, trading controls or market connections are
 introduced. The acceptance walkthrough documents TauTick's gestures directly.

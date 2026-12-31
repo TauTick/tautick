@@ -4,8 +4,14 @@
   <UserControl.Styles>
     <Style Selector="Button.chartAction"><Setter Property="Height" Value="24" /></Style>
   </UserControl.Styles>
-  <Grid ColumnDefinitions="*,Auto">
-    <Viewbox StretchDirection="DownOnly">
+  <Grid ColumnDefinitions="Auto,*,Auto">
+    <Button x:Name="ChartGrip" Classes="chartAction" Width="20" Padding="0" Cursor="SizeAll" Focusable="False"
+            AutomationProperties.AutomationId="ChartGrip" AutomationProperties.Name="Drag chart"
+            ToolTip.Tip="Drag chart to a pane, tab strip or new window">
+      <Path Width="8" Height="14" Fill="{DynamicResource TauChartText}" IsHitTestVisible="False"
+            Data="M0,0h2v2h-2Z M6,0h2v2h-2Z M0,6h2v2h-2Z M6,6h2v2h-2Z M0,12h2v2h-2Z M6,12h2v2h-2Z" />
+    </Button>
+    <Viewbox Grid.Column="1" StretchDirection="DownOnly">
       <Grid x:Name="Actions" Height="24" ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal">
           <Button x:Name="OpenCsv" Classes="chartAction primary" AutomationProperties.AutomationId="OpenCsv"
@@ -148,7 +154,7 @@
         </StackPanel>
       </Grid>
     </Viewbox>
-    <Button x:Name="CloseChart" Grid.Column="1" Classes="chartAction" Width="24"
+    <Button x:Name="CloseChart" Grid.Column="2" Classes="chartAction" Width="24"
             AutomationProperties.AutomationId="CloseChart" AutomationProperties.Name="Close chart" ToolTip.Tip="Close chart">
       <ui:VectorIcon Data="{DynamicResource CaptionClose}" />
     </Button>
