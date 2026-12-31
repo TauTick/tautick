@@ -11,6 +11,9 @@ internal readonly record struct CandleGeometry(double X, double HighY, double Lo
 /// <summary>Prepared geometry and shaped labels for the current data, viewport, display zone, size and DPI.</summary>
 internal sealed class ChartLayout
 {
+    internal const double TimeAxisHeight = 54;
+    internal const double TimeLabelPadding = 10;
+
     private static readonly long[] TimeSteps =
     [
         1, 2, 5, 10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000,
@@ -53,6 +56,18 @@ internal sealed class ChartLayout
     public IPen FallingPen { get; }
     public IPen DojiPen { get; }
 
+    // Clip each edge before subtracting. A distant endpoint can otherwise
+    // erase the visible edge when a narrow time span is restored.
+    public Rect? TimeBand(long start, long end, double minimumWidth = 0)
+    {
+        var left = Coordinates.X(start);
+        var right = Coordinates.X(end);
+        if (right <= Plot.Left || left >= Plot.Right) return null;
+        right = Math.Min(Plot.Right, Math.Max(right, left + minimumWidth));
+        left = Math.Max(Plot.Left, left);
+        return right > left ? new Rect(left, Plot.Top, right - left, Plot.Height) : null;
+    }
+
     public static ChartLayout? Create(BarDataset? dataset, ChartViewport viewport, Size size, double scaling,
         ChartViewport? fitted = null, bool hasDepthPrices = false, DisplayTimeZone? displayZone = null)
     {
@@ -72,17 +87,21 @@ internal sealed class ChartLayout
         double LabelWidth(decimal price) => ChartPalette.Text(PriceText(price)).Width;
         bool priced = dataset != null || hasDepthPrices;
         var gutter = priced ? Math.Max(80, Math.Max(LabelWidth(fitted.Low), LabelWidth(fitted.High)) + 32) : 80;
-        var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 66);
+        var plot = new Rect(14, 12, Math.Max(0, size.Width - gutter - 14), size.Height - 12 - TimeAxisHeight);
         if (plot.Width < 70) return null;
-        var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height);
+        var scale = double.IsFinite(scaling) && scaling > 0 ? scaling : 1;
+        var coordinates = new ChartCoordinates(viewport, plot.X, plot.Y, plot.Width, plot.Height, scale);
         var prices = priced ? CreatePriceLabels(coordinates, plot, gutter, tick, PriceText) : [];
         var times = CreateTimeLabels(viewport, coordinates, plot, displayZone ?? DisplayTimeZone.Utc, out var zone);
         if (times.Length == 0) return null; // Show the small-control message instead of an unreadable time axis.
         var bars = dataset?.Bars ?? Array.Empty<Bar>();
         var visible = VisibleBarRange.Find(bars, viewport.StartTicks, viewport.EndTicks);
-        var pixel = 1 / (double.IsFinite(scaling) && scaling > 0 ? scaling : 1);
+        var pixel = 1 / scale;
         double slot = coordinates.IntervalWidth(dataset?.Interval ?? TimeSpan.Zero);
         var width = Math.Max(pixel, slot * 0.7);
+        // Bound both ends before computing body height so a distant close
+        // cannot cancel a visible open, or vice versa. Leave room for dojis.
+        double BodyY(decimal price) => Math.Clamp(coordinates.Y(price), plot.Top - 2 * pixel, plot.Bottom + 2 * pixel);
         // Group geometry only. Inspection and studies still address the original bars.
         var dense = slot < pixel;
         var candles = new CandleGeometry[dense ? Math.Min(visible.Count, (int)Math.Ceiling(plot.Width / pixel) + 2) : visible.Count];
@@ -104,8 +123,8 @@ internal sealed class ChartLayout
                     low = Math.Min(low, next.Low);
                 }
             }
-            var openY = coordinates.Y(bar.Open);
-            var closeY = coordinates.Y(bars[i].Close);
+            var openY = BodyY(bar.Open);
+            var closeY = BodyY(bars[i].Close);
             var height = Math.Max(pixel, Math.Abs(openY - closeY));
             var top = (openY + closeY - height) / 2;
             // A minimum-height body must cover a complete device pixel, including a flat doji.
@@ -120,26 +139,39 @@ internal sealed class ChartLayout
     private static AxisLabel[] CreatePriceLabels(ChartCoordinates coordinates, Rect plot, double gutter,
         decimal? tick, Func<decimal, string> format)
     {
-        int Intervals(double labelHeight) =>
-            Math.Max(1, (int)(plot.Height * ChartCoordinates.PriceHeightFraction / (labelHeight + 10)));
-
-        int count = Intervals(ChartPalette.Text("0").Height);
+        var height = ChartPalette.Text("0").Height;
         while (true)
         {
-            var prices = PriceTicks.Create(coordinates.Viewport, count, tick).Select(price =>
+            // Use the entire price pane, leaving just enough space for each end label.
+            if (height > plot.Height) return [];
+            var range = coordinates.VisiblePrices(height / 2);
+            int count = Math.Max(1, (int)((plot.Height - height) / (height + 10)));
+            var prices = new List<AxisLabel>();
+            var measured = height;
+            foreach (var price in PriceTicks.Create(range, count, tick)) AddLabel(price);
+            // At decimal resolution the inset may round outward. If no tick
+            // size is known, try the midpoint when the outer labels did not fit.
+            if (tick is null && prices.Count == 0 && measured <= height)
+                AddLabel(range.Offset(range.Low, 0.5m));
+            // Manual navigation can produce labels longer than the fitted values.
+            // Account for wrapping without changing the horizontal transform.
+            if (measured <= height) return prices.ToArray();
+            height = measured;
+
+            void AddLabel(decimal price)
             {
                 var value = format(price);
                 var text = ChartPalette.Text(value);
                 text.MaxTextWidth = gutter - 10;
+                measured = Math.Max(measured, text.Height);
                 var y = coordinates.Y(price);
-                return new AxisLabel(text, new Point(plot.Right + 8, y - text.Height / 2), y, value);
-            }).ToArray();
-            if (prices.Length < 2) return prices;
-            // Manual navigation can produce labels longer than the fitted values.
-            // Account for wrapping without changing the horizontal transform.
-            int readable = Intervals(prices.Max(label => label.Text.Height));
-            if (readable >= count) return prices;
-            count = readable;
+                var top = y - text.Height / 2;
+                // Ticks run bottom to top. Decimal rounding can put adjacent levels
+                // closer than the wrapped labels, even when both fit inside the pane.
+                var bottom = top + text.Height;
+                if (top >= plot.Top && bottom <= plot.Bottom && (prices.Count == 0 || bottom < prices[^1].Origin.Y))
+                    prices.Add(new(text, new Point(plot.Right + 8, top), y, value));
+            }
         }
     }
 
@@ -171,11 +203,19 @@ internal sealed class ChartLayout
                 value = zone.Time(instant, format);
                 text = ChartPalette.Text(value);
             }
+            // A fractional fallback can be the only tick in a narrow pane. Keep all seven digits.
+            if (text.Width > plot.Width && value.Contains('.'))
+            {
+                value = value.Replace(".", "\n.");
+                text = ChartPalette.Text(value);
+            }
+            var scale = Math.Min(plot.Width / text.Width, (TimeAxisHeight - TimeLabelPadding) / text.Height);
+            if (scale < 1) text.SetFontSize(Math.Floor(ChartPalette.FontSize * scale));
             var x = coordinates.X(ticks);
             var left = Math.Clamp(x - text.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - text.Width));
             if (text.Width <= plot.Width && left >= lastRight + 12)
             {
-                labels.Add(new(text, new Point(left, plot.Bottom + 10), x, value));
+                labels.Add(new(text, new Point(left, plot.Bottom + TimeLabelPadding), x, value));
                 lastRight = left + text.Width;
             }
         }
@@ -185,6 +225,7 @@ internal sealed class ChartLayout
 
 internal static class ChartPalette
 {
+    internal const double FontSize = 12;
     public static readonly IBrush Background = Brush.Parse("#101820").ToImmutable();
     public static readonly IBrush Rising = Brush.Parse("#45D6B0").ToImmutable();
     public static readonly IBrush Falling = Brush.Parse("#FF7285").ToImmutable();
@@ -193,5 +234,5 @@ internal static class ChartPalette
     public static readonly IPen Grid = new Pen(Brush.Parse("#293641"), 1).ToImmutable();
     public static readonly IPen Crosshair = new Pen(Brush.Parse("#8197A9"), 1).ToImmutable();
     public static FormattedText Text(string value) => new(value, CultureInfo.InvariantCulture,
-        FlowDirection.LeftToRight, Typeface.Default, 12, Foreground);
+        FlowDirection.LeftToRight, Typeface.Default, FontSize, Foreground);
 }

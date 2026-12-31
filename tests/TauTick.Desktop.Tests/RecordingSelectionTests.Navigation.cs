@@ -152,7 +152,8 @@ public sealed partial class RecordingSelectionTests
             window.Show();
             await chart.OpenInputAsync();
             chart.SetTimeframe(ChartTimeframe.M1);
-            var narrow = new ChartTimeRange(Start.AddMinutes(5).Ticks, Start.AddMinutes(15).Ticks);
+            // A window centered at 02:00 expands symmetrically to the whole 00:00–04:00 H4 slot.
+            var narrow = new ChartTimeRange(Start.AddMinutes(115).Ticks, Start.AddMinutes(125).Ticks);
             chart.SetViewport(narrow, new(90, 110));
             chart.SetTimeframe(ChartTimeframe.H4);
             window.UpdateLayout();
@@ -216,10 +217,7 @@ public sealed partial class RecordingSelectionTests
                 var narrow = new ChartTimeRange(focus.Ticks, focus.AddMinutes(1).Ticks);
                 chart.SetViewport(narrow, new(90, 110));
                 chart.SetTimeframe(ChartTimeframe.H4);
-                var left = minute switch
-                {
-                    0 => Start, 1439 => Start.AddHours(20), _ => focus.AddSeconds(30).AddHours(-2)
-                };
+                var left = focus.AddSeconds(30).AddHours(-2);
                 Assert.Equal(new ChartTimeRange(left.Ticks, left.AddHours(4).Ticks), chart.VisibleTimeRange);
                 chart.SetViewport(chart.VisibleTimeRange, new(95, 105));
                 chart.SetTimeframe(ChartTimeframe.M15);

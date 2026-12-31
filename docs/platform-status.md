@@ -16,6 +16,8 @@ Open **Menu → Research & replay…** for the [historical research workspace](r
 
 On a regular chart, use **Choose instrument…**, the symbol or **Ctrl+O** to [search by symbol or name and select an inclusive UTC range](workspace.md#open-a-chart-by-date). The two-month selector resolves dated MBO contracts against the historical period and verifies them on open. Choose or omit conflicting sources. **Data Library… → Import MBO or CSV…** opens individual files. Minute CSV stays at M5. [Windows and Linux checks](workspace-validation.md#recording-calendar)
 
+Regular charts support [pointer zoom and panning beyond loaded history](workspace.md#navigate-loaded-candles) for candles and Bid × Ask footprints. Each chart saves its wheel setting, visible UTC window and manual prices. [Linux interaction checks](workspace-validation.md#pointer-zoom-and-panning) cover these gestures. Windows interaction is pending.
+
 The following table covers the regular layout-managed panes.
 
 | Workflow | What you can use | Evidence and limits |

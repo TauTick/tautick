@@ -15,8 +15,10 @@ internal sealed record ChartState(Guid Id, string ViewType, string ContractYearT
     public SavedReplayOrigin? ReplayOrigin { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? PinnedPriceNanos { get; init; }
+    public ChartWheelMode? WheelMode { get; init; }
     internal UnreadableChartReplay? UnreadableReplay { get; set; }
     internal UnreadableChartInput? UnreadableInput { get; set; }
+    internal bool UnreadableTimeRange { get; set; }
     internal bool UnverifiedGroup { get; init; }
 }
 internal sealed record LayoutNode(string Kind, Guid? ViewId, double? Proportion, bool Vertical,

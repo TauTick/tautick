@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -8,6 +9,8 @@ using TauTick.MarketData;
 using TauTick.Charting.Studies;
 
 namespace TauTick.Charting;
+
+public enum ChartWheelMode { ZoomXY, Zoom, Scroll }
 
 /// <summary>Candles, time and price navigation and exact inspection of an immutable bar snapshot.</summary>
 public sealed partial class BarChart : Control
@@ -29,7 +32,7 @@ public sealed partial class BarChart : Control
         var scale = total > 0 ? ReservedHeight / total : 0;
         var top = Bounds.Height - ReservedHeight + _studies.Take(index).Sum(s => Math.Clamp(s.Renderer.ReservedHeight, 0, 200)) * scale;
         return new(layout.Plot, new(layout.Plot.Right, layout.Plot.Top, Bounds.Width - layout.Plot.Right, layout.Plot.Height),
-            new(layout.Plot.Left, layout.Plot.Bottom, layout.Plot.Width, 54), new(0, 0, 14, Bounds.Height),
+            new(layout.Plot.Left, layout.Plot.Bottom, layout.Plot.Width, ChartLayout.TimeAxisHeight), new(0, 0, 14, Bounds.Height),
             new(layout.Plot.Left, top, layout.Plot.Width, Math.Clamp(_studies[index].Renderer.ReservedHeight, 0, 200) * scale),
             _topLevel?.RenderScaling ?? 1, index, viewport.StartTicks, viewport.EndTicks, viewport.Low, viewport.High,
             Typeface.Default, ChartPalette.Foreground, ChartPalette.Background, layout.Coordinates.X,
@@ -37,6 +40,7 @@ public sealed partial class BarChart : Control
     }
     private ChartViewport? _viewport;
     private ChartViewport? _fittedViewport;
+    private (ChartViewport? View, ChartNavigation.Anchor? Time, ChartNavigation.Anchor? Price, decimal ScrollRemainder) _wheel;
     private ChartLayout? _layout;
     private TopLevel? _topLevel;
     private Size _layoutSize;
@@ -176,8 +180,38 @@ public sealed partial class BarChart : Control
     {
         ClipToBounds = true;
         Focusable = true;
+        var wheel = new MenuItem { Header = "Mouse wheel" };
+        AutomationProperties.SetAutomationId(wheel, "ChartWheelMode");
+        foreach (var mode in Enum.GetValues<ChartWheelMode>())
+        {
+            var item = new MenuItem
+            {
+                Header = mode == ChartWheelMode.ZoomXY ? "Zoom XY" : mode.ToString(),
+                ToggleType = MenuItemToggleType.Radio,
+                IsChecked = WheelMode == mode
+            };
+            AutomationProperties.SetAutomationId(item, $"Wheel{mode}");
+            item.Click += (_, _) => WheelMode = mode;
+            WheelModeChanged += selected => item.IsChecked = mode == selected;
+            wheel.Items.Add(item);
+        }
+        ContextMenu = new ContextMenu { Items = { wheel } };
     }
 
+    public ChartWheelMode WheelMode
+    {
+        get;
+        set
+        {
+            VerifyAccess();
+            if (field == value || !Enum.IsDefined(value)) return;
+            field = value;
+            _wheel = default;
+            WheelModeChanged?.Invoke(value);
+        }
+    }
+
+    public event Action<ChartWheelMode>? WheelModeChanged;
     internal ChartViewport? Viewport => _viewport;
     public event Action? VisibleTimeRangeChanged;
     public event Action? ViewportChanged;
@@ -203,17 +237,13 @@ public sealed partial class BarChart : Control
         }
     }
 
-    /// <summary>Restores a saved range only when it is valid for the accepted dataset.</summary>
+    /// <summary>Visible time may include empty space on either side of the loaded data.</summary>
     public bool TryRestoreTimeRange(ChartTimeRange range)
     {
         VerifyAccess();
-        if (_fittedViewport is null || range.StartUtcTicks < _fittedViewport.StartTicks
-            || range.EndUtcTicks > _fittedViewport.EndTicks
-            || range.EndUtcTicks <= range.StartUtcTicks
-            || range.EndUtcTicks - range.StartUtcTicks < _interval.Ticks) return false;
-        if (range.StartUtcTicks == _fittedViewport.StartTicks && range.EndUtcTicks == _fittedViewport.EndTicks)
-            ApplyFit(explicitFit: false);
-        else SetVisibleTimeRange(new(range.StartUtcTicks, TimeSpan.Zero), new(range.EndUtcTicks, TimeSpan.Zero));
+        if (_viewport is null || !range.IsValidFor(_interval)) return false;
+        ResetInteraction();
+        ChangeViewport(_viewport.WithTime(range.StartUtcTicks, range.EndUtcTicks));
         return true;
     }
     internal ChartLayout? PreparedLayout => PrepareLayout();
@@ -333,9 +363,7 @@ public sealed partial class BarChart : Control
     }
 
     /// <summary>Fits the complete accepted dataset without changing its bars or timeframe.</summary>
-    public void FitToData() => ApplyFit(explicitFit: true);
-
-    private void ApplyFit(bool explicitFit)
+    public void FitToData()
     {
         VerifyAccess();
         FinishPendingClick(dispatch: true);
@@ -343,7 +371,7 @@ public sealed partial class BarChart : Control
         ResetInteraction();
         _viewport = _fittedViewport;
         InvalidateLayout();
-        if (explicitFit) FittedToData?.Invoke();
+        FittedToData?.Invoke();
         VisibleTimeRangeChanged?.Invoke();
         ViewportChanged?.Invoke();
     }
@@ -467,6 +495,7 @@ public sealed partial class BarChart : Control
             }
         }
         if (area == DragArea.None && (_studies.Count == 0 || PickingBars)) return;
+        _wheel = default;
         _dragged = false;
         _dragOrigin = position;
         _dragPlot = layout.Plot;
@@ -548,15 +577,60 @@ public sealed partial class BarChart : Control
         base.OnPointerWheelChanged(e);
         var position = e.GetPosition(this);
         var layout = PrepareLayout();
-        if (layout is null || !InsidePlot(layout, position) || !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
+        if (layout is null || HitArea(layout, position) == DragArea.None ||
+            !double.IsFinite(e.Delta.Y) || e.Delta.Y == 0) return;
         FinishPendingClick(dispatch: true);
         EndDrag();
         layout = PrepareLayout();
-        if (layout is null || _viewport is null || _fittedViewport is null) return;
-        var fraction = (position.X - layout.Plot.Left) / layout.Plot.Width;
-        ChangeViewport(ChartNavigation.Zoom(_viewport, _fittedViewport, _interval, fraction, Math.Pow(1.2, -Math.Clamp(e.Delta.Y, -100, 100))));
+        if (layout is null || _viewport is not { } view) return;
+        var area = HitArea(layout, position);
+        if (area == DragArea.None) return;
+        UpdateCursor(area);
+        var delta = Math.Clamp(e.Delta.Y, -100, 100);
+        var mode = area == DragArea.TimeAxis || e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            ? ChartWheelMode.Zoom : WheelMode;
+        // Only carry an anchor or a partial scroll forward from our own last result.
+        if (!ReferenceEquals(view, _wheel.View)) _wheel = default;
+        if (area == DragArea.Plot && mode == ChartWheelMode.Scroll)
+        {
+            (view, var remainder) = ChartNavigation.Scroll(view, (decimal)delta, _wheel.ScrollRemainder);
+            _wheel = (view, null, null, remainder);
+        }
+        else
+        {
+            var scale = Math.Pow(1.2, -delta);
+            var (point, origin) = WheelAnchorPoints(e, position);
+            ChartNavigation.Anchor? time = null, price = null;
+            if (area != DragArea.PriceAxis)
+            {
+                var fraction = layout.Coordinates.TimeFractionAt(point.X, origin.X);
+                time = _wheel.Time is { } t && t.Fraction == fraction ? t : ChartNavigation.TimeAnchor(view, fraction);
+                view = ChartNavigation.Zoom(view, _interval, time.Value, scale);
+                if (view.StartTicks == 0 || view.EndTicks == DateTimeOffset.MaxValue.Ticks) time = null;
+            }
+            if (area == DragArea.PriceAxis || (mode == ChartWheelMode.ZoomXY && HasPrices))
+            {
+                var fraction = area == DragArea.PriceAxis ? 0.5m : layout.Coordinates.PriceAnchorFractionAt(point.Y, origin.Y);
+                price = _wheel.Price is { } p && p.Fraction == fraction ? p : ChartNavigation.PriceAnchor(view, fraction);
+                view = ChartNavigation.ScalePrice(view, scale, price.Value);
+                if (view.Low == decimal.MinValue || view.High == decimal.MaxValue) price = null;
+            }
+            _wheel = (view, time, price, 0);
+        }
+        ChangeViewport(view);
         UpdateInspection(position);
         e.Handled = true;
+    }
+
+    private (Point Pointer, Point Origin) WheelAnchorPoints(PointerWheelEventArgs e, Point local)
+    {
+        // In a split pane, subtracting the pane offset in logical coordinates
+        // can already lose the pointed pixel. Subtract in decimal pixel units
+        // instead. Leave any non-translation transform to Avalonia.
+        if (_topLevel is { } root && this.TransformToVisual(root) is { } transform &&
+            transform == Matrix.CreateTranslation(transform.M31, transform.M32))
+            return (e.GetPosition(root), new(transform.M31, transform.M32));
+        return (local, default);
     }
 
     private DragArea HitArea(ChartLayout layout, Point position)
@@ -657,10 +731,10 @@ public sealed partial class BarChart : Control
                 break;
             case DragArea.TimeAxis:
                 var anchor = (_dragOrigin.X - _dragPlot.Left) / _dragPlot.Width;
-                view = ChartNavigation.Zoom(start, fit, _interval, anchor, DragScale(-delta.X));
+                view = ChartNavigation.Zoom(start, _interval, anchor, DragScale(delta.X));
                 break;
             case DragArea.Plot:
-                view = ChartNavigation.Pan(start, fit, -delta.X / _dragPlot.Width);
+                view = ChartNavigation.Pan(start, -delta.X / _dragPlot.Width);
                 view = _dragStartedWithPrices && HasPrices
                     ? ChartNavigation.PanPrice(view, delta.Y / (_dragPlot.Height * ChartCoordinates.PriceHeightFraction))
                     : view.WithPrices(ManualPriceRange, fit);
@@ -691,6 +765,7 @@ public sealed partial class BarChart : Control
 
     private void ResetInteraction(bool dispatchClick = false)
     {
+        _wheel = default;
         FinishPendingClick(dispatchClick);
         EndDrag();
         UpdateCursor(DragArea.None);
@@ -752,18 +827,18 @@ public sealed partial class BarChart : Control
             foreach (var label in layout.Times)
                 context.DrawLine(ChartPalette.Grid, new(label.Coordinate, layout.Plot.Top), new(label.Coordinate, layout.Plot.Bottom));
             DrawLiquidity(context, layout);
-            if (_selection is { } selected)
-            {
-                double left = layout.Coordinates.X(selected.StartUtcTicks);
-                double right = layout.Coordinates.X(selected.EndUtcTicks);
-                if (right > left)
-                    context.DrawRectangle(SelectionBrush, null, new Rect(left, layout.Plot.Top, right - left, layout.Plot.Height));
-            }
+            if (_selection is { } selected && layout.TimeBand(selected.StartUtcTicks, selected.EndUtcTicks) is { } band)
+                context.DrawRectangle(SelectionBrush, null, band);
+            // Bound even the wicks crossing the pane before composition.
+            // Include one extra pixel for minimum-height bodies at the edges.
+            var top = layout.Plot.Top - layout.Pixel;
+            var bottom = layout.Plot.Bottom + layout.Pixel;
             foreach (var candle in layout.Candles)
             {
+                if (candle.LowY < top || candle.HighY > bottom) continue;
                 var brush = candle.Direction > 0 ? ChartPalette.Rising : candle.Direction < 0 ? ChartPalette.Falling : ChartPalette.Doji;
                 var pen = candle.Direction > 0 ? layout.RisingPen : candle.Direction < 0 ? layout.FallingPen : layout.DojiPen;
-                context.DrawLine(pen, new(candle.X, candle.HighY), new(candle.X, candle.LowY));
+                context.DrawLine(pen, new(candle.X, Math.Max(candle.HighY, top)), new(candle.X, Math.Min(candle.LowY, bottom)));
                 context.DrawRectangle(brush, null, candle.Body);
             }
             _footprintLayout.Draw(context);
@@ -773,7 +848,7 @@ public sealed partial class BarChart : Control
         }
         foreach (var label in layout.Prices) context.DrawText(label.Text, label.Origin);
         foreach (var label in layout.Times) context.DrawText(label.Text, label.Origin);
-        context.DrawText(layout.Zone, new Point(layout.Plot.Right + 8, layout.Plot.Bottom + 10));
+        context.DrawText(layout.Zone, new Point(layout.Plot.Right + 8, layout.Plot.Bottom + ChartLayout.TimeLabelPadding));
         for (var i = 0; i < _studies.Count; i++) _studies[i].Renderer.Draw(context, StudyContext(layout, i));
         DrawInspection(context, layout);
     }

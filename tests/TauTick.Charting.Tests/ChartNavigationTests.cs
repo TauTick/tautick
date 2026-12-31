@@ -14,36 +14,36 @@ public sealed class ChartNavigationTests
     {
         var data = ChartFixtures.History(100);
         var fit = ChartViewport.Fit(data);
-        var zoomed = ChartNavigation.Zoom(fit, fit, data.Interval, fraction, 0.2);
+        var zoomed = ChartNavigation.Zoom(fit, data.Interval, fraction, 0.2);
         var anchorBefore = fit.StartTicks + (decimal)fraction * (fit.EndTicks - fit.StartTicks);
         var anchorAfter = zoomed.StartTicks + (decimal)fraction * (zoomed.EndTicks - zoomed.StartTicks);
         Assert.InRange(Math.Abs(anchorAfter - anchorBefore), 0, 1);
         Assert.Equal(TimeSpan.FromMinutes(20).Ticks, zoomed.EndTicks - zoomed.StartTicks);
         Assert.Equal(fit.Low, zoomed.Low);
         Assert.Equal(fit.High, zoomed.High);
-        var restored = ChartNavigation.Zoom(zoomed, fit, data.Interval, fraction, 5);
+        var restored = ChartNavigation.Zoom(zoomed, data.Interval, fraction, 5);
         Assert.Equal(fit.StartTicks, restored.StartTicks);
         Assert.Equal(fit.EndTicks, restored.EndTicks);
     }
 
     [Fact]
-    public void NavigationClampsToOneIntervalAndCoverageIncludingMissingIntervals()
+    public void NavigationClampsOnlyToOneIntervalAndTheUtcCalendar()
     {
         var data = ChartFixtures.Cases();
         var fit = ChartViewport.Fit(data);
-        var minimum = ChartNavigation.Zoom(fit, fit, data.Interval, 0.75, double.Epsilon);
+        var minimum = ChartNavigation.Zoom(fit, data.Interval, 0.75, double.Epsilon);
         Assert.Equal(data.Interval.Ticks, minimum.EndTicks - minimum.StartTicks);
         // This viewport can contain only the missing interval; navigation never collapses the gap.
         Assert.Equal(ChartFixtures.Start.AddMinutes(3).Ticks, minimum.StartTicks);
         Assert.Equal(0, VisibleBarRange.Find(data.Bars, minimum.StartTicks, minimum.EndTicks).Count);
-        var first = ChartNavigation.Pan(minimum, fit, -double.MaxValue);
-        var last = ChartNavigation.Pan(minimum, fit, double.MaxValue);
-        Assert.Equal(fit.StartTicks, first.StartTicks);
-        Assert.Equal(fit.EndTicks, last.EndTicks);
-        var all = ChartNavigation.Zoom(last, fit, data.Interval, 0.1, double.MaxValue);
-        Assert.Equal(fit.StartTicks, all.StartTicks);
-        Assert.Equal(fit.EndTicks, all.EndTicks);
-        Assert.Same(fit, ChartNavigation.Pan(fit, fit, 5));
+        var first = ChartNavigation.Pan(minimum, -double.MaxValue);
+        var last = ChartNavigation.Pan(minimum, double.MaxValue);
+        Assert.Equal(0, first.StartTicks);
+        Assert.Equal(DateTimeOffset.MaxValue.Ticks, last.EndTicks);
+        var all = ChartNavigation.Zoom(last, data.Interval, 0.1, double.MaxValue);
+        Assert.Equal(0, all.StartTicks);
+        Assert.Equal(DateTimeOffset.MaxValue.Ticks, all.EndTicks);
+        Assert.Same(all, ChartNavigation.Pan(all, 5));
     }
 
     [Theory]
@@ -55,17 +55,17 @@ public sealed class ChartNavigationTests
             new(new(start, TimeSpan.Zero), TimeSpan.FromTicks(1), -10, -10, -10, -10, 0),
             new(new(start + 99, TimeSpan.Zero), TimeSpan.FromTicks(1), -10, -10, -10, -10, 0));
         var fit = ChartViewport.Fit(data);
-        var one = ChartNavigation.Zoom(fit, fit, data.Interval, 0.5, 0.01);
+        var one = ChartNavigation.Zoom(fit, data.Interval, 0.5, 0.01);
         Assert.Equal(1, one.EndTicks - one.StartTicks);
         Assert.InRange(one.StartTicks, start + 49, start + 50);
-        Assert.Equal(start, ChartNavigation.Pan(one, fit, -1000).StartTicks);
-        Assert.Equal(start + 100, ChartNavigation.Pan(one, fit, 1000).EndTicks);
+        Assert.Equal(Math.Max(0, one.StartTicks - 1000), ChartNavigation.Pan(one, -1000).StartTicks);
+        Assert.Equal(Math.Min(DateTimeOffset.MaxValue.Ticks, one.EndTicks + 1000), ChartNavigation.Pan(one, 1000).EndTicks);
         var fullCalendar = ChartFixtures.Dataset(
             new(DateTimeOffset.MinValue, TimeSpan.FromTicks(1), 0, 0, 0, 0, 0),
             new(DateTimeOffset.MaxValue.AddTicks(-1), TimeSpan.FromTicks(1), 0, 0, 0, 0, 0));
         var longFit = ChartViewport.Fit(fullCalendar);
-        var zoom = ChartNavigation.Zoom(longFit, longFit, fullCalendar.Interval, 0.999, 1e-20);
-        var end = ChartNavigation.Pan(zoom, longFit, double.MaxValue);
+        var zoom = ChartNavigation.Zoom(longFit, fullCalendar.Interval, 0.999, 1e-20);
+        var end = ChartNavigation.Pan(zoom, double.MaxValue);
         Assert.Equal(DateTimeOffset.MaxValue.Ticks, end.EndTicks);
         Assert.Equal(1, end.EndTicks - end.StartTicks);
     }
@@ -75,12 +75,15 @@ public sealed class ChartNavigationTests
     {
         var data = ChartFixtures.Dataset(ChartFixtures.Cases().Bars[3]);
         var fit = ChartViewport.Fit(data);
-        Assert.Same(fit, ChartNavigation.Zoom(fit, fit, data.Interval, 0.5, 0.01));
-        Assert.Same(fit, ChartNavigation.Zoom(fit, fit, data.Interval, 0.5, 100));
+        Assert.Same(fit, ChartNavigation.Zoom(fit, data.Interval, 0.5, 0.01));
+        var wider = ChartNavigation.Zoom(fit, data.Interval, 0.5, 100);
+        Assert.Equal(data.Interval.Ticks * 100, wider.EndTicks - wider.StartTicks);
         foreach (var value in new[] { double.NaN, double.NegativeInfinity, double.PositiveInfinity })
         {
-            Assert.Same(fit, ChartNavigation.Zoom(fit, fit, data.Interval, 0.5, value));
-            Assert.Same(fit, ChartNavigation.Pan(fit, fit, value));
+            Assert.Same(fit, ChartNavigation.Zoom(fit, data.Interval, 0.5, value));
+            Assert.Same(fit, ChartNavigation.Pan(fit, value));
+            Assert.Same(fit, ChartNavigation.ScalePrice(fit, value));
+            Assert.Same(fit, ChartNavigation.ScalePrice(fit, 1.2, value));
         }
     }
 
@@ -99,6 +102,26 @@ public sealed class ChartNavigationTests
         var inner = ChartNavigation.ScalePrice(whole, 0.5);
         Assert.True(inner.High < whole.High && inner.Low > whole.Low && inner.High == -inner.Low);
         Assert.Equal((10L, 20L), (inner.StartTicks, inner.EndTicks));
+    }
+
+    [Fact]
+    public void PriceZoomReversesAtDecimalLimitsWithoutMovingTime()
+    {
+        foreach (var range in new ChartPriceRange[]
+        {
+            new(0, 5e-28m), new(97, 97 + 3e-26m), new(100, 100 + 1e-26m),
+            new(decimal.MinValue, decimal.MinValue + 1), new(decimal.MaxValue - 1, decimal.MaxValue)
+        })
+        foreach (var fraction in new[] { -0.095, 0, 0.1, 0.5, 0.9, 1, 1.095 })
+        foreach (var delta in new[] { 0.001, 0.125, 0.5, 1 })
+        {
+            var view = new ChartViewport(10, 20, range.Low, range.High, true);
+            var smaller = ChartNavigation.ScalePrice(view, Math.Pow(1.2, -delta), fraction);
+            Assert.True(smaller == view || smaller.PriceSpan < view.PriceSpan);
+            var wider = ChartNavigation.ScalePrice(view, Math.Pow(1.2, delta), fraction);
+            Assert.True(wider.PriceSpan > view.PriceSpan);
+            Assert.Equal((10L, 20L), (wider.StartTicks, wider.EndTicks));
+        }
     }
 
     [Fact]

@@ -51,7 +51,7 @@ dotnet test TauTick.slnx --no-build --no-restore
 dotnet run --project src/TauTick.Desktop --no-build --no-restore
 ```
 
-1. On the empty chart click **Choose instrument…** to [open a chart by date](#open-a-chart-by-date). For individual files use **Data Library… → Import MBO or CSV…** and choose a contract if prompted. The [sample-data guide](sample-data/README.md) describes available inputs. Drag the price labels up to stretch the candles or down to compress them. Drag the time labels right to increase spacing or left to reduce it. Drag a candle diagonally to bring it into view. Wheel or Ctrl+wheel zooms around the pointed time. Hover to inspect the candle’s start time and OHLCV. Double-click the price labels to fit prices at the current time zoom, or choose **Fit** to restore both axes. [Chart gesture details](chart-control.md#navigation-and-candle-inspection)
+1. On the empty chart click **Choose instrument…** to [open a chart by date](#open-a-chart-by-date). For individual files use **Data Library… → Import MBO or CSV…** and choose a contract if prompted. The [sample-data guide](sample-data/README.md) describes available inputs. Wheel over a candle to zoom around its time and price. Try the [navigation controls](#navigate-loaded-candles), then choose **Fit** to see all loaded data.
    **Ctrl+O**, **Ctrl+0** and **Ctrl+I** target the focused chart's picker, Fit and
    indicator manager, including from that chart's open toolbar popups. Indicators
    use the [existing study capabilities](indicators.md).
@@ -235,11 +235,19 @@ Bid × Ask footprints, open one recording on its own.
 
 ## Navigate loaded candles
 
-File and Data Library charts use the same controls. Wheel over a point of interest to keep its UTC time under the pointer until the view reaches a loaded edge. Drag inside the plot to pan, drag the bottom axis to change the time span, or drag the right axis to set a manual price scale. Hover for the original candle’s start in the [display time zone](#display-time-zone), OHLCV and study values. A blank date with no coverage reports unknown volume. **Fit**, Ctrl+0 and a plot double-click restore all loaded time and automatic prices.
+File and Data Library charts share the same controls for candles and Bid × Ask footprints. Right-click a chart and choose **Mouse wheel**. Each pane remembers its own choice.
 
-For MBO, change the timeframe in the toolbar. A fitted chart keeps the full selection, including partial edge candles. A zoomed chart keeps its UTC window and manual prices. If one candle is wider than that window, the chart widens around its midpoint and shifts only enough to stay within the loaded extent. Switch back to recover the narrower view. Double-clicking the price labels restores automatic prices and keeps that narrower view available, even when one candle fills the chart. Panning in time, changing time zoom or fitting replaces that earlier choice. Restart restores the displayed timeframe, UTC window and price scale. Each pane has its own view. Minute CSV remains M5.
+- **Zoom XY** (default) keeps the pointed time and price under the pointer. An unpriced chart still zooms in time.
+- **Zoom** changes only time. **Ctrl+wheel** over the plot does this in every mode.
+- **Scroll** pans toward earlier times on wheel up and later times on wheel down.
 
-All six MBO widths are ready when the chart opens. Navigation uses those candles without reading recordings, ticks or the history cache. [Study anchors](indicators.md#meaning-and-numerical-limits) stay bound to the original input and bar width. [Native checks and timings](workspace-validation.md#historical-candle-navigation)
+Wheel up to zoom in or down to zoom out. Over the bottom labels, the wheel changes only time around the pointer. Drag left to spread candles apart or right to bring them closer. Over the right labels, the wheel changes only price around the middle of the pane. Drag up to stretch candles or down to compress them. [Chart gestures](chart-control.md#navigation-and-candle-inspection)
+
+Drag inside the plot to pan in either direction or diagonally, even from empty space. Try fitting one [generated day](#generate-synthetic-data-offline) at M1, then wheel down nine steps at the center. The day now fills about one fifth of the plot. Drag from a blank margin to move it to the side. Hover over a candle for its original start in the [display time zone](#display-time-zone), OHLCV and study values. A margin outside coverage reports unknown volume and supplies no replay endpoints or [study anchors](indicators.md#meaning-and-numerical-limits). Zooming and panning use prepared data without reading recordings, ticks or the history cache.
+
+A vertical adjustment keeps prices fixed through replay updates. Double-click the price labels to resume automatic prices at the same time zoom. **Fit**, **Ctrl+0** and a normal plot double-click restore all loaded time and automatic prices. During range picking, clicks choose candles.
+
+For MBO, change the timeframe in the toolbar. All six widths are ready when the chart opens. A fitted chart keeps the full selection, including partial edge candles. A navigated chart keeps its UTC window, empty margins and manual prices. If one candle is wider than that window, the chart widens around its midpoint. Switch back to recover the narrower view. Resetting prices retains that choice. Panning in time, changing time zoom or fitting replaces it. Restart restores the displayed timeframe, UTC window, price scale and wheel mode. Minute CSV remains M5. [Pointer navigation checks](workspace-validation.md#pointer-zoom-and-panning) · [Earlier checks and timings](workspace-validation.md#historical-candle-navigation)
 
 ## Chart toolbar
 
@@ -519,7 +527,16 @@ a same-directory temporary file and atomic replacement; the prior file becomes
 `.backup`. Corrupt/unsupported layouts retain their source and produce a recoverable
 explanation; a named load failure keeps the current arrangement.
 
-Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview with the saved time and manual price ranges. The chart stores its MBO timeframe preference. Older charts default to M5. Layouts saved before manual price navigation use automatic price fitting. Replay selections and precise completed-event positions are saved, including the clock between events. Saved replays reopen paused. Overview shows a saved highlight without preparing playback. Play, Step and Seek verify its record numbers before using them. If the check fails, select the range again. Version 1 and 2 charts migrate as independent. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
+Saved references contain the local path, byte length, SHA-256, selected symbol and instrument ID. Reopening verifies the input and restores the historical overview with the saved time and manual price ranges. The chart stores its MBO timeframe preference. Older charts default to M5. Layouts saved before manual price navigation use automatic price fitting. A missing or unreadable wheel setting defaults to **Zoom XY**. A saved time window can extend beyond coverage.
+
+A saved window needs both UTC endpoints, must stay inside the UTC calendar
+and must span at least one bar. An explicit start at tick zero is valid.
+If the window is incomplete, unreadable or invalid, Desktop fits that chart
+to the verified data and explains the recovery in **Chart status**.
+Valid manual prices, the wheel setting and other charts keep their saved
+state. Older charts without a saved window open fitted.
+
+Replay selections and precise completed-event positions are saved, including the clock between events. Saved replays reopen paused. Overview shows a saved highlight without preparing playback. Play, Step and Seek verify its record numbers before using them. If the check fails, select the range again. Version 1 and 2 charts migrate as independent. Older CSV references retain their verified full contract year. A saved minute VWAP anchor migrates when its verified input matches and the timestamp is also a priced M5 candle start.
 CSV verification and parsing share a private temporary snapshot on a worker.
 For MBO, restore checks the identity, size and timestamps of each original and compares the verified revision with the saved one. A change or incomplete metadata triggers a [fresh hash](local-history.md#verification-and-recovery).
 A missing or changed recording leaves the saved reference available for recovery.

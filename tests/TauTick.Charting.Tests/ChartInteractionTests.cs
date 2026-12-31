@@ -14,6 +14,497 @@ namespace TauTick.Charting.Tests;
 
 public sealed class ChartInteractionTests
 {
+    [AvaloniaTheory]
+    [InlineData(4)]
+    [InlineData(11)]
+    public void NarrowDayChartKeepsItsRulerAndGesturesAcrossFractionalTimeLabels(int stepsOut)
+    {
+        var date = new DateOnly(2028, 3, 30);
+        var recipe = SyntheticRecipe.Create(date, date, 314);
+        var midnight = new DateTimeOffset(date, TimeOnly.MinValue, TimeSpan.Zero);
+        var day = RecordedDay.Import(recipe.OpenDay(date), midnight, recipe.DayRevision(date), TestContext.Current.CancellationToken);
+        var bars = ChartTimeframe.M1.Project(day).Select(i => i.Values).OfType<Bar>().ToArray();
+        Assert.Equal(1440, bars.Length);
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Dataset(bars));
+        using var host = new Host(chart, width: 184);
+        var fit = chart.VisibleTimeRange;
+        var plot = chart.PreparedLayout!.Plot;
+        Assert.Equal(90, plot.Width);
+        for (int step = 0; step < stepsOut; step++)
+        {
+            var previous = chart.VisibleTimeRange!;
+            host.Window.MouseWheel(plot.Center, new(0, -1));
+            var layout = Assert.IsType<ChartLayout>(chart.PreparedLayout);
+            Assert.Equal(plot, layout.Plot);
+            Assert.NotEmpty(layout.Times);
+            Assert.NotEmpty(layout.Candles);
+            Assert.True(chart.VisibleTimeRange!.StartUtcTicks < previous.StartUtcTicks);
+        }
+        var zoomedOut = chart.VisibleTimeRange!;
+        host.Window.MouseWheel(plot.Center, new(0, 1));
+        Assert.True(chart.VisibleTimeRange!.StartUtcTicks > zoomedOut.StartUtcTicks);
+        DoubleClick(chart, plot.Center);
+        Assert.Equal(fit, chart.VisibleTimeRange);
+        Assert.Null(chart.ManualPriceRange);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(103.127)]
+    [InlineData(105.503)]
+    [InlineData(96.52)]
+    public void FractionalWheelReversalsHoldTheExactCandleAndUnroundedPrice(double price)
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        Assert.Equal(ChartWheelMode.ZoomXY, chart.WheelMode);
+        var bar = data.Bars[1];
+        var original = chart.PreparedLayout!.Coordinates;
+        var point = new Point(original.CenterX(bar), original.Y((decimal)price));
+        for (int i = 0; i < 6; i++)
+        foreach (var delta in new[] { 0.125, 3.5, -0.5, -5.25, 2.125 })
+        {
+            var before = chart.Viewport!;
+            host.Window.MouseWheel(point, new(0, delta));
+            var after = chart.PreparedLayout!.Coordinates;
+            Assert.Equal(delta > 0, after.Viewport.PriceSpan < before.PriceSpan);
+            Assert.Equal(delta > 0, after.Viewport.EndTicks - after.Viewport.StartTicks < before.EndTicks - before.StartTicks);
+            Assert.Equal(point.X, after.CenterX(bar), 5);
+            Assert.Equal(point.Y, after.Y((decimal)price), 7);
+            Assert.Same(bar, chart.InspectedBar);
+        }
+        Assert.Equal(original.Viewport.PriceSpan, chart.Viewport!.PriceSpan, 8);
+        Assert.Same(data, chart.Dataset);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ChartWheelMode.ZoomXY)]
+    [InlineData(ChartWheelMode.Zoom)]
+    [InlineData(ChartWheelMode.Scroll)]
+    public void WheelUsesTheCurrentRegionAndControlOverridesEveryPlotMode(ChartWheelMode mode)
+    {
+        var chart = new BarChart { WheelMode = mode };
+        chart.SetDataset(ChartFixtures.History(120));
+        using var host = new Host(chart);
+        var plot = chart.PreparedLayout!.Plot;
+        var point = plot.TopLeft + new Vector(plot.Width * 0.25, plot.Height * 0.32);
+        var time = new Point(point.X, plot.Bottom + 8);
+        var price = new Point(plot.Right + 10, point.Y);
+        var fit = chart.Viewport!;
+        static long Span(ChartViewport view) => view.EndTicks - view.StartTicks;
+        static decimal Anchor(ChartViewport view) => view.StartTicks + Span(view) * 0.25m;
+
+        host.Window.MouseWheel(point, new(0, 0.5));
+        var first = chart.Viewport!;
+        if (mode == ChartWheelMode.Scroll)
+        {
+            Assert.Equal(Span(fit), Span(first));
+            Assert.True(first.StartTicks < fit.StartTicks);
+        }
+        else
+        {
+            Assert.True(Span(first) < Span(fit));
+            Assert.InRange(Math.Abs(Anchor(fit) - Anchor(first)), 0, 1);
+        }
+        Assert.Equal(mode == ChartWheelMode.ZoomXY, first.IsPriceManual);
+        // Change target without sending any intervening pointer-move events.
+        host.Window.MouseWheel(price, new(0, 1));
+        var stretched = chart.Viewport!;
+        Assert.Equal((first.StartTicks, first.EndTicks), (stretched.StartTicks, stretched.EndTicks));
+        Assert.True(stretched.PriceSpan < first.PriceSpan);
+        Assert.Equal(first.Low + first.High, stretched.Low + stretched.High, 10);
+        Assert.Null(chart.InspectionPosition);
+        host.Window.MouseWheel(time, new(0, -2));
+        var wider = chart.Viewport!;
+        Assert.True(Span(wider) > Span(first));
+        Assert.InRange(Math.Abs(Anchor(first) - Anchor(wider)), 0, 1);
+        Assert.Equal(stretched.ManualPriceRange, wider.ManualPriceRange);
+        host.Window.MouseWheel(point, new(0, 1), RawInputModifiers.Control);
+        var control = chart.Viewport!;
+        Assert.True(Span(control) < Span(wider));
+        Assert.InRange(Math.Abs(Anchor(wider) - Anchor(control)), 0, 1);
+        Assert.Equal(stretched.ManualPriceRange, control.ManualPriceRange);
+        Assert.Equal(point, chart.InspectionPosition);
+        host.Window.MouseWheel(price, new(0, -1));
+        Assert.Equal(first.PriceSpan, chart.Viewport!.PriceSpan, 8);
+        Assert.Equal(mode, chart.WheelMode);
+    }
+
+    [AvaloniaFact]
+    public void DeepZoomKeepsTheGeneratedFootprintUnderThePointerInBothDirections()
+    {
+        var date = new DateOnly(2028, 3, 30);
+        var recipe = SyntheticRecipe.Create(date, date, 314);
+        var midnight = new DateTimeOffset(date, TimeOnly.MinValue, TimeSpan.Zero);
+        var stop = TestContext.Current.CancellationToken;
+        var day = RecordedDay.Import(recipe.OpenDay(date), midnight, recipe.DayRevision(date), stop);
+        var intervals = ChartTimeframe.M1.Project(day);
+        var template = ChartFixtures.Cases();
+        var data = new BarDataset(template.Instrument, template.Source, intervals.Select(i => i.Values).OfType<Bar>());
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        chart.SetIntervals(intervals);
+        chart.SetFootprints(true, day.PrepareFootprints(recipe.OpenDay(date), day.Revision, stop));
+        using var host = new Host(chart, width: 1054, height: 566);
+        var candle = data.Bars[139];
+        var pointer = new Point(107, 192);
+        Assert.Equal(midnight.AddMinutes(139), candle.StartUtc);
+        foreach (var (count, delta) in new[] { (210, 1), (40, -1) })
+        for (int step = 1; step <= count; step++)
+        {
+            host.Window.MouseWheel(pointer, new(0, delta));
+            var map = chart.PreparedLayout!.Coordinates;
+            Assert.Equal(pointer.X, map.CenterX(candle), 5);
+            Assert.Equal(pointer.Y, map.Y(97), 6);
+            if (chart.ShowingFootprints) Assert.Contains("Bid 11 × Ask 0", chart.InspectionReadout);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(453, 515, 99, 0)]
+    [InlineData(453.1875, 496.625, 99.25, 0)]
+    [InlineData(165, 74, 105, 500)]
+    public void FractionalScalingKeepsPhysicalPixelsAndSubpixelsUnderThePointer(double x, double y, double price, int top)
+    {
+        const double scale = 1.5;
+        var chart = new BarChart { Margin = new Thickness(0, top / scale, 0, 0) };
+        var data = ChartFixtures.Cases();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        host.Window.SetRenderScaling(scale);
+        host.Window.Width = 1581 / scale;
+        host.Window.Height = (799 + top) / scale;
+        host.Refresh();
+        var plot = chart.PreparedLayout!.Plot;
+        Assert.Equal(1440, plot.Width * scale, 8);
+        Assert.Equal(700, plot.Height * scale, 8);
+        var point = new Point(x / scale, (y + top) / scale);
+        var instant = ChartFixtures.Start.Ticks + (long)Math.Round((x - 21) * (5 * ChartFixtures.Minute.Ticks) / 1440);
+        var bar = data.Bars.Single(b => b.StartUtc.Ticks <= instant && instant < b.EndUtc.Ticks);
+        for (int step = 0; step < 200; step++)
+        {
+            host.Window.MouseWheel(point, new(0, 1));
+            var map = chart.PreparedLayout!.Coordinates;
+            Assert.Equal(x, map.X(instant) * scale, 5);
+            Assert.Equal(y, map.Y((decimal)price) * scale, 6);
+            Assert.Same(bar, chart.InspectedBar);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1, 1060, 566, 336, 332, 0)]
+    [InlineData(1.5, 1587, 799, 503, 466, 0)]
+    [InlineData(1.5, 336, 799, 86, 466, 500)]
+    public void DeepZoomKeepsTheUnroundedInstantAndPriceUntilTheDisplayLimit(
+        double scale, int width, int height, int x, int y, int left)
+    {
+        const long duration = 3_000_000_000_000_000_000;
+        var interval = TimeSpan.FromTicks(1);
+        var start = DateTimeOffset.MinValue;
+        var chart = new BarChart { Margin = new Thickness(left / scale, 0, 0, 0) };
+        chart.SetDataset(ChartFixtures.Dataset(
+            new(start, interval, 95, 95, 95, 95, 1),
+            new(start.AddTicks(duration / 3), interval, 100, 100, 100, 100, 1),
+            new(start.AddTicks(duration - 1), interval, 110, 110, 110, 110, 1)));
+        using var host = new Host(chart);
+        host.Window.SetRenderScaling(scale);
+        host.Window.Width = (width + left) / scale;
+        host.Window.Height = height / scale;
+        host.Refresh();
+        var point = new Point((x + left) / scale, y / scale);
+        for (int i = 0; i < 200; i++)
+        {
+            host.Window.MouseWheel(point, new(0, 1));
+            var map = chart.PreparedLayout!.Coordinates;
+            // The projected instant can move at most half a UTC tick when the start is rounded.
+            Assert.InRange(Math.Abs(map.X(duration / 3) - x / scale), 0, map.IntervalWidth(interval) / 2 + 1e-9);
+            Assert.Equal(point.Y, map.Y(100), 6);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WheelReversalLeavesTheSmallestPriceRangeOnTheAxisAndPlot(bool axis)
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Cases());
+        using var host = new Host(chart, width: 1060, height: 566);
+        var pointer = axis ? new Point(1010, 262) : new Point(304, 127);
+        var fit = chart.VisibleTimeRange;
+        for (int i = 0; i < 340; i++) host.Window.MouseWheel(pointer, new(0, 1));
+        var deep = chart.Viewport!;
+        Assert.True(deep.PriceSpan < 1e-24);
+        for (int i = 0; i < 50; i++)
+        {
+            var prior = chart.Viewport!;
+            host.Window.MouseWheel(pointer, new(0, -1));
+            Assert.True(chart.Viewport!.PriceSpan > prior.PriceSpan);
+        }
+        if (axis) Assert.Equal(fit, chart.VisibleTimeRange);
+        else Assert.True(chart.Viewport!.EndTicks - chart.Viewport.StartTicks > deep.EndTicks - deep.StartTicks);
+    }
+
+    [AvaloniaFact]
+    public void WheelAnchorsFollowPointerChangesPanRestoreCalendarBoundsAndReset()
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Cases());
+        using var host = new Host(chart, width: 1060, height: 566);
+        var a = new Point(336, 332);
+        var b = new Point(658, 192);
+        void Check(Point point)
+        {
+            var before = chart.PreparedLayout!.Coordinates;
+            var time = before.TimeFractionAt(point.X);
+            var price = before.PriceAnchorFractionAt(point.Y);
+            decimal AtX(ChartViewport view) => view.StartTicks + (view.EndTicks - view.StartTicks) * time;
+            decimal AtY(ChartViewport view) => view.Low + (view.High - view.Low) * price;
+            host.Window.MouseWheel(point, new(0, 0.5));
+            Assert.InRange(Math.Abs(AtX(before.Viewport) - AtX(chart.Viewport!)), 0, 1);
+            Assert.Equal(AtY(before.Viewport), AtY(chart.Viewport!), 20);
+        }
+
+        Check(a);
+        Check(b);
+        Drag(host.Window, b, new(75, -45));
+        Check(b);
+        host.Window.MouseWheel(new Point(1020, 110), new(0, -1));
+        Check(b);
+        chart.WheelMode = ChartWheelMode.Scroll;
+        host.Window.MouseWheel(b, new(0, -1));
+        chart.WheelMode = ChartWheelMode.ZoomXY;
+        Check(b);
+        Assert.True(chart.TryRestorePriceRange(new(110, 150)));
+        Check(b);
+        Assert.True(chart.TryRestoreTimeRange(new(1, ChartFixtures.Minute.Ticks * 10)));
+        host.Window.MouseWheel(b, new(0, -3));
+        Assert.Equal(0, chart.Viewport!.StartTicks);
+        Check(b);
+        chart.FitToData();
+        Check(b);
+    }
+
+    [AvaloniaFact]
+    public void SingleTickRulerCanZoomOutAndBackToOneBar()
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Dataset(new Bar(ChartFixtures.Start, TimeSpan.FromTicks(1), 100, 101, 99, 100, 0)));
+        using var host = new Host(chart);
+        var plot = chart.PreparedLayout!.Plot;
+        var point = new Point(plot.Center.X, plot.Bottom + 10);
+        long Span() => chart.Viewport!.EndTicks - chart.Viewport.StartTicks;
+        for (int i = 0; i < 50; i++) host.Window.MouseWheel(point, new(0, -1));
+        Assert.True(Span() > 1);
+        for (int i = 0; i < 60; i++) host.Window.MouseWheel(point, new(0, 1));
+        Assert.Equal(1, Span());
+        host.Window.MouseWheel(point, new(0, -0.125));
+        Assert.True(Span() > 1);
+        Assert.Null(chart.ManualPriceRange);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1, 10, 1)]
+    [InlineData(20, 80, 0.125)]
+    [InlineData(39, 10, 1)]
+    [InlineData(600000000, 80, 0.125)]
+    public void ScrollAccumulatesBothDirectionsWithoutChangingSpanOrPrices(long span, int count, double delta)
+    {
+        var chart = new BarChart { WheelMode = ChartWheelMode.Scroll };
+        chart.SetDataset(ChartFixtures.Dataset(new Bar(ChartFixtures.Start, TimeSpan.FromTicks(span), 100, 101, 99, 100, 1)));
+        using var host = new Host(chart);
+        var point = chart.PreparedLayout!.Plot.Center;
+        var fit = chart.Viewport!;
+        host.Window.MouseWheel(point, new(0, -10));
+        var later = chart.Viewport!;
+        Assert.Equal(fit.WithTime(fit.StartTicks + span, fit.EndTicks + span), later);
+        chart.FitToData();
+
+        void Scroll(int steps, double amount)
+        {
+            for (int i = 0; i < steps; i++) host.Window.MouseWheel(point, new(0, amount));
+        }
+        Scroll(count, -delta);
+        Assert.Equal(later, chart.Viewport);
+        Scroll(2 * count, delta);
+        Assert.Equal(fit.WithTime(fit.StartTicks - span, fit.EndTicks - span), chart.Viewport);
+        Scroll(count, -delta);
+        Assert.Equal(fit, chart.Viewport);
+    }
+
+    [AvaloniaFact]
+    public void PartialScrollReversesAndStartsFreshAfterOtherGesturesOrViewportChanges()
+    {
+        var chart = new BarChart { WheelMode = ChartWheelMode.Scroll };
+        var data = ChartFixtures.Dataset(new Bar(ChartFixtures.Start, TimeSpan.FromTicks(1), 100, 101, 99, 100, 1));
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var plot = chart.PreparedLayout!.Plot;
+        var point = plot.Center;
+        var first = chart.Viewport!.StartTicks;
+        void Wheel(double delta) => host.Window.MouseWheel(point, new(0, delta));
+
+        Wheel(-4);
+        Wheel(6);
+        Assert.Equal(first, chart.Viewport!.StartTicks);
+        Wheel(4);
+        Assert.Equal(first - 1, chart.Viewport.StartTicks);
+
+        void CheckReset(Action interrupt)
+        {
+            chart.FitToData();
+            Wheel(-4);
+            interrupt();
+            var view = chart.Viewport!;
+            Wheel(-2);
+            Assert.Equal(view, chart.Viewport);
+            Wheel(-4);
+            Assert.Equal(view.WithTime(view.StartTicks + 1, view.EndTicks + 1), chart.Viewport);
+        }
+        CheckReset(chart.FitToData);
+        CheckReset(() => chart.TryRestoreTimeRange(new(first + 100, first + 101)));
+        CheckReset(() => chart.TryRestorePriceRange(new(80, 120)));
+        CheckReset(() => chart.SetDataset(data, null, preserveNavigation: true));
+        CheckReset(() => { chart.WheelMode = ChartWheelMode.Zoom; chart.WheelMode = ChartWheelMode.Scroll; });
+        CheckReset(() => host.Window.MouseWheel(point, new(0, 1), RawInputModifiers.Control));
+        CheckReset(() => host.Window.MouseWheel(new(point.X, plot.Bottom + 8), new(0, 1)));
+        CheckReset(() => host.Window.MouseWheel(new(plot.Right + 8, point.Y), new(0, 1)));
+        CheckReset(() => Drag(host.Window, point, new(10, 0)));
+
+        foreach (var edge in new[] { 0L, DateTimeOffset.MaxValue.Ticks - 1 })
+        {
+            Assert.True(chart.TryRestoreTimeRange(new(edge, edge + 1)));
+            int direction = edge == 0 ? 1 : -1;
+            Wheel(24 * direction);
+            Assert.Equal(edge, chart.Viewport.StartTicks);
+            Wheel(-6 * direction);
+            Assert.Equal(edge + direction, chart.Viewport.StartTicks);
+        }
+    }
+
+    [AvaloniaFact]
+    public void FullPriceGridUsesTheHeadroomAndStaysClearOfTheTimeRulerAndReservedStudy()
+    {
+        var data = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        var study = new ClickStudy { ReservedHeight = 120 };
+        chart.SetStudies([new(Guid.NewGuid(), data, study)]);
+        using var host = new Host(chart);
+        host.Window.Height = 940;
+        host.Refresh();
+        var layout = chart.PreparedLayout!;
+        var plot = layout.Plot;
+        Assert.Contains(layout.Prices, label => label.Coordinate < layout.Coordinates.Y(105));
+        Assert.Contains(layout.Prices, label => label.Coordinate > layout.Coordinates.Y(97));
+        Assert.All(layout.Prices, label =>
+        {
+            var price = decimal.Parse(label.Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(0, price % 0.25m);
+            Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
+        });
+        AssertPriceLabelsFit(layout);
+        var reserved = new Point(plot.Center.X, chart.Bounds.Height - 20);
+        host.Window.MouseWheel(reserved, new(0, 1));
+        Assert.Same(layout, chart.PreparedLayout);
+        Assert.True(plot.Bottom + 54 <= chart.Bounds.Height - study.ReservedHeight);
+    }
+
+    [AvaloniaFact]
+    public void RoundingAtDecimalLimitsKeepsPriceLabelsSeparateAndInsideThePlot()
+    {
+        var data = ChartFixtures.Cases();
+        var fit = ChartViewport.Fit(data);
+        const decimal quantum = 0.0000000000000000000000000001m;
+        foreach (var range in new ChartPriceRange[]
+        {
+            new(0, quantum), new(-quantum, 0),
+            new(decimal.MaxValue - 1, decimal.MaxValue), new(decimal.MinValue, decimal.MinValue + 5),
+            new(decimal.MaxValue - 5, decimal.MaxValue), new(decimal.MinValue, decimal.MinValue + 3)
+        })
+        {
+            var view = fit.WithPrices(range, fit);
+            foreach (var height in new[] { 100, 135, 142, 190, 224, 600 })
+            {
+                var layout = ChartLayout.Create(data, view, new Size(480, height), 1, fit)!;
+                if (height == 600) Assert.NotEmpty(layout.Prices);
+                AssertPriceLabelsFit(layout);
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void DeepZoomWithoutAnInstrumentTickKeepsWrappedPriceLabelsSeparate()
+    {
+        var data = ChartFixtures.Dataset(ChartFixtures.Cases().Bars.ToArray());
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var host = new Host(chart, width: 480);
+        host.Window.Height = 142;
+        host.Refresh();
+        for (int step = 0; step < 329; step++)
+        {
+            host.Window.MouseWheel(new Point(130, 34), new(0, 1));
+            AssertPriceLabelsFit(chart.PreparedLayout!);
+        }
+        Assert.Single(chart.PreparedLayout!.Prices);
+    }
+
+    private static void AssertPriceLabelsFit(ChartLayout layout)
+    {
+        Assert.All(layout.Prices, label =>
+            Assert.InRange(label.Origin.Y, layout.Plot.Top, layout.Plot.Bottom - label.Text.Height));
+        Assert.All(layout.Prices.Zip(layout.Prices.Skip(1)), pair =>
+            Assert.True(pair.Second.Origin.Y + pair.Second.Text.Height < pair.First.Origin.Y));
+    }
+
+    [AvaloniaFact]
+    public void FlatPriceZoomCreatesAReversibleScaleAndAnUnpricedFrameStillZoomsInTime()
+    {
+        var chart = new BarChart();
+        var data = ChartFixtures.Dataset(ChartFixtures.Cases().Bars[^1]);
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var point = chart.PreparedLayout!.Plot.Center;
+        host.Window.MouseWheel(point, new(0, -0.5));
+        Assert.NotNull(chart.ManualPriceRange);
+        Assert.Equal(point.Y, chart.PreparedLayout!.Coordinates.Y(100), 8);
+        var wider = chart.VisibleTimeRange!;
+        chart.SetEmptyTimeRange(wider, data.Interval);
+        host.Window.MouseWheel(point, new(0, 0.25));
+        Assert.NotEqual(wider, chart.VisibleTimeRange);
+        Assert.Null(chart.ManualPriceRange);
+        Assert.Empty(chart.PreparedLayout!.Prices);
+    }
+
+    [AvaloniaFact]
+    public void RestoredBlankTimeWindowRemainsNavigableAndInvalidRangesAreIgnored()
+    {
+        var chart = new BarChart();
+        var data = ChartFixtures.Cases();
+        chart.SetDataset(data);
+        using var host = new Host(chart);
+        var fit = chart.VisibleTimeRange!;
+        var blank = new ChartTimeRange(ChartFixtures.Start.AddDays(1).Ticks, ChartFixtures.Start.AddDays(2).Ticks);
+        Assert.True(chart.TryRestoreTimeRange(blank));
+        Assert.Empty(chart.PreparedLayout!.Candles);
+        Assert.False(chart.TryRestoreTimeRange(new(long.MinValue, long.MaxValue)));
+        Assert.False(chart.TryRestoreTimeRange(new(0, DateTimeOffset.MaxValue.Ticks + 1)));
+        Assert.False(chart.TryRestoreTimeRange(new(0, data.Interval.Ticks - 1)));
+        Assert.False(chart.TryRestoreTimeRange(new(123, 123)));
+        Assert.Equal(blank, chart.VisibleTimeRange);
+        Drag(host.Window, chart.PreparedLayout.Plot.Center, new(40, 25));
+        Assert.True(chart.VisibleTimeRange!.StartUtcTicks < blank.StartUtcTicks);
+        var manual = chart.ManualPriceRange;
+        Assert.NotNull(manual);
+        Assert.True(chart.TryRestoreTimeRange(fit));
+        Assert.Equal(manual, chart.ManualPriceRange);
+        chart.FitToData();
+        Assert.Null(chart.ManualPriceRange);
+    }
+
     [AvaloniaFact]
     public void RepeatedWheelZoomHoldsUtcInsideAMonthGapAndInspectsTheExactLastCandle()
     {
@@ -58,8 +549,7 @@ public sealed class ChartInteractionTests
         var after = zoomed.StartTicks + (decimal)0.3 * (zoomed.EndTicks - zoomed.StartTicks);
         Assert.InRange(Math.Abs(after - before), 0, 1);
         Assert.True(zoomed.EndTicks - zoomed.StartTicks < fit.EndTicks - fit.StartTicks);
-        Assert.Equal(fit.Low, zoomed.Low);
-        Assert.Equal(fit.High, zoomed.High);
+        Assert.True(zoomed.Low > fit.Low && zoomed.High < fit.High);
         host.Window.MouseDown(pointer, MouseButton.Left);
         Assert.True(chart.IsDragging);
         host.Window.MouseMove(pointer + new Vector(-100, 0), RawInputModifiers.LeftMouseButton);
@@ -248,7 +738,8 @@ public sealed class ChartInteractionTests
         host.Window.MouseDown(point, MouseButton.Left);
         host.Window.MouseMove(new(-2000, point.Y), RawInputModifiers.LeftMouseButton);
         Assert.True(chart.IsDragging);
-        Assert.Equal(data.Coverage.EndUtc.Ticks, chart.Viewport!.EndTicks);
+        Assert.True(chart.Viewport!.StartTicks > data.Coverage.EndUtc.Ticks);
+        Assert.Empty(chart.PreparedLayout!.Candles);
         Assert.Null(chart.InspectionPosition);
         host.Window.MouseUp(new(-2000, point.Y), MouseButton.Left);
         Assert.False(chart.IsDragging);
@@ -272,7 +763,7 @@ public sealed class ChartInteractionTests
             host.Window.MouseMove(point);
             Assert.Same(data.Bars[1], chart.InspectedBar);
             var viewport = chart.Viewport;
-            var outside = new Point(layout.Plot.Right + 5, point.Y);
+            var outside = new Point(layout.Plot.Right + 5, layout.Plot.Bottom + 5);
             host.Window.MouseWheel(outside, new(0, 5));
             host.Window.MouseDown(outside, MouseButton.Left);
             host.Window.MouseMove(outside + new Vector(40, 0), RawInputModifiers.LeftMouseButton);
@@ -312,9 +803,13 @@ public sealed class ChartInteractionTests
         Assert.Equal(new ChartPriceRange(fit.Low, fit.High), manual);
         host.Window.MouseMove(time);
         Assert.Equal(StandardCursorType.SizeWestEast.ToString(), chart.Cursor!.ToString());
-        Drag(host.Window, time, new(160, 0));
+        Drag(host.Window, time, new(-160, 0));
         var previous = chart.Viewport!;
         Assert.Equal((fit.EndTicks - fit.StartTicks) / 2, previous.EndTicks - previous.StartTicks);
+        Drag(host.Window, time, new(160, 0));
+        Assert.Equal((fit.StartTicks, fit.EndTicks), (chart.Viewport!.StartTicks, chart.Viewport.EndTicks));
+        Assert.Equal(manual, chart.ManualPriceRange);
+        Drag(host.Window, time, new(-160, 0));
         var pointed = plot.TopLeft + new Vector(plot.Width * 0.25, plot.Height / 2);
         host.Window.MouseWheel(pointed, new(0, 1), RawInputModifiers.Control);
         var zoomed = chart.Viewport!;
@@ -336,7 +831,7 @@ public sealed class ChartInteractionTests
         var chart = new BarChart();
         chart.SetDataset(data);
         using var host = new Host(chart);
-        host.Window.MouseWheel(chart.PreparedLayout!.Plot.Center, new(0, 3));
+        host.Window.MouseWheel(chart.PreparedLayout!.Plot.Center, new(0, 3), RawInputModifiers.Control);
         var study = new ClickStudy();
         chart.SetStudies([new(Guid.NewGuid(), data, study)]);
         var layout = chart.PreparedLayout!;
@@ -508,7 +1003,7 @@ public sealed class ChartInteractionTests
         chart.SetLiquidity([new(start, end, book, false, book)]);
         var plot = chart.PreparedLayout!.Plot;
         var axis = new Point(plot.Right + 10, plot.Center.Y);
-        host.Window.MouseWheel(plot.Center, new(0, 3));
+        host.Window.MouseWheel(plot.Center, new(0, 3), RawInputModifiers.Control);
         var zoom = chart.VisibleTimeRange;
         Assert.NotEqual(range, zoom);
         Assert.Null(chart.Dataset);
@@ -567,6 +1062,7 @@ public sealed class ChartInteractionTests
 
     private sealed class ClickStudy : IStudyRenderer
     {
+        public double ReservedHeight { get; init; }
         public StudyDrawingContext? Context { get; private set; }
         public int Clicks { get; private set; }
         public void Draw(DrawingContext drawing, StudyDrawingContext context) => Context = context;
@@ -595,9 +1091,9 @@ public sealed class ChartInteractionTests
     private sealed class Host : IDisposable
     {
         public Window Window { get; }
-        public Host(BarChart chart)
+        public Host(BarChart chart, double width = 900, double height = 500)
         {
-            Window = new Window { Width = 900, Height = 500, Content = chart };
+            Window = new Window { Width = width, Height = height, Content = chart };
             Window.Show();
             Refresh();
         }

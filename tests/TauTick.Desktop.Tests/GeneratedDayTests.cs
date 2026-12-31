@@ -1,7 +1,11 @@
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using TauTick.Charting;
 using TauTick.Desktop.Workspace;
 using TauTick.UI;
 using TauTick.Studies;
@@ -128,6 +132,69 @@ public sealed class GeneratedDayTests : IDisposable
     private HistoryChoice Choice(SyntheticRecipe recipe, DateOnly date) =>
         new(null, ChartTimeframe.M1, new(SyntheticRecipeStore.ForProfile(directory.FullName)
             .Save(recipe, TestContext.Current.CancellationToken), recipe, date));
+
+    [AvaloniaFact]
+    public async Task FiveDayViewKeepsOneGeneratedDayAndEmptyMarginsThroughTimeframeChanges()
+    {
+        var document = new ChartDocument(Guid.NewGuid());
+        var view = new ChartView(document);
+        var chart = view.Chart;
+        var window = new Window { Width = 1100, Height = 620, Content = view };
+        try
+        {
+            window.Show();
+            await document.Session.OpenCalendarAsync(Choice(SyntheticRecipe.Create(Last, Last, 314), Last));
+            window.UpdateLayout();
+            var data = chart.Dataset!;
+            var extent = document.Extent!;
+            var plot = chart.PreparedLayout!.Plot;
+            Point At(Point local) => chart.TranslatePoint(local, window)!.Value;
+            window.MouseWheel(At(plot.Center), new(0, -Math.Log(5, 1.2)));
+            var map = chart.PreparedLayout!.Coordinates;
+            Assert.Equal(0.4, (map.X(extent.StartUtcTicks) - plot.Left) / plot.Width, 8);
+            Assert.Equal(0.6, (map.X(extent.EndUtcTicks) - plot.Left) / plot.Width, 8);
+            Assert.Equal(1440, chart.PreparedLayout.Visible.Count);
+            Assert.Same(data, chart.Dataset);
+            Assert.Same(document.Source!.History![ChartTimeframe.M1].Overview, data);
+            Assert.Null(document.Footprints);
+
+            await document.BeginPick(RangePick.First);
+            var empty = At(new(plot.Left + plot.Width / 8, plot.Center.Y));
+            window.MouseMove(empty);
+            Assert.Null(chart.InspectedBar);
+            Assert.Contains("V unknown", chart.InspectionReadout);
+            window.MouseDown(empty, MouseButton.Left);
+            window.MouseUp(empty, MouseButton.Left);
+            Assert.Null(document.Selection);
+            Assert.Equal(RangePick.First, document.Picking);
+            window.MouseWheel(At(plot.Center), new(0, -1));
+            var delta = new Vector(plot.Width / 5, 25);
+            window.MouseDown(empty, MouseButton.Left);
+            window.MouseMove(empty + delta, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(empty + delta, MouseButton.Left);
+            Assert.Null(document.Selection);
+            var moved = chart.VisibleTimeRange!;
+            Assert.True(moved.EndUtcTicks - moved.StartUtcTicks > 5 * TimeSpan.TicksPerDay);
+            Assert.True(chart.PreparedLayout!.Coordinates.X(extent.StartUtcTicks) > plot.Center.X);
+            var prices = chart.ManualPriceRange;
+            Assert.NotNull(prices);
+            chart.WheelMode = ChartWheelMode.Scroll;
+            foreach (var width in new[] { ChartTimeframe.H4, ChartTimeframe.M5, ChartTimeframe.M1 })
+            {
+                document.SetTimeframe(width);
+                Assert.Equal(moved, chart.VisibleTimeRange);
+                Assert.Equal(prices, chart.ManualPriceRange);
+                Assert.Equal(ChartWheelMode.Scroll, chart.WheelMode);
+            }
+            Assert.Same(data, chart.Dataset);
+            Assert.Equal(extent, document.Extent);
+            document.FitToData();
+            Assert.Equal(extent, chart.VisibleTimeRange);
+            Assert.Null(chart.ManualPriceRange);
+            Assert.Equal(ChartWheelMode.Scroll, chart.WheelMode);
+        }
+        finally { window.Close(); document.Close(); }
+    }
 
     [AvaloniaFact]
     public async Task RangeDayAndSingleDayReproduceEventsBarsAndExactBookAfterWorkspaceRestart()

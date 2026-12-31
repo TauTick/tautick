@@ -2,9 +2,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using SkiaSharp;
+using TauTick.Charting.Studies;
 using TauTick.MarketData;
+using TauTick.Studies;
 using TauTick.SyntheticData;
 
 namespace TauTick.Charting.Tests;
@@ -81,6 +84,27 @@ public sealed class ChartRenderingTests
         Assert.Equal(layout.Coordinates.X(start.Ticks), label.Coordinate);
         Assert.Equal($"2025-09-22\n{expectedTime}", label.Value);
         Assert.True(label.Origin.X + label.Text.Width <= layout.Plot.Right);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(164, 1)]
+    [InlineData(184, 2)]
+    [InlineData(200, 1.25)]
+    public void NarrowRulerKeepsTheUnalignedInstantAndItsDisplayZone(double width, double scale)
+    {
+        var data = ChartFixtures.Unaligned();
+        var start = data.Coverage.StartUtc;
+        foreach (var zone in new[] { DisplayTimeZone.Utc, DisplayTimeZone.FixedOffset(345), DisplayTimeZone.NewYork! })
+        {
+            var layout = Assert.IsType<ChartLayout>(ChartLayout.Create(data, ChartViewport.Fit(data),
+                new(width, 300), scale, displayZone: zone));
+            var label = Assert.Single(layout.Times);
+            Assert.Equal(layout.Coordinates.X(start.Ticks), label.Coordinate);
+            Assert.Equal(zone.Time(start, "yyyy-MM-dd\nHH:mm:ss.fffffff"), label.Value.Replace("\n.", "."));
+            Assert.Equal(ChartPalette.Text(zone.LabelAt(start)).Width, layout.Zone.Width);
+            Assert.InRange(label.Origin.X, layout.Plot.Left, layout.Plot.Right - label.Text.Width);
+            Assert.InRange(label.Origin.Y, layout.Plot.Bottom, 300 - label.Text.Height);
+        }
     }
 
     [AvaloniaTheory]
@@ -211,6 +235,197 @@ public sealed class ChartRenderingTests
     }
 
     [AvaloniaFact]
+    public void OffscreenCandlesAtTheDecimalLimitLeaveThePriceGridVisible()
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Cases());
+        var window = new Window { Width = 480, Height = 142, Content = chart };
+        try
+        {
+            window.Show();
+            Assert.True(chart.TryRestorePriceRange(new(decimal.MinValue, decimal.MinValue + 5)));
+            var layout = chart.PreparedLayout!;
+            var label = Assert.Single(layout.Prices);
+            var price = decimal.Parse(label.Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(0, price % 0.25m);
+            Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
+            using var pixels = Capture(window);
+            var background = SKColor.Parse("101820");
+            Assert.Equal(background, pixels.GetPixel(20, 20));
+            Assert.NotEqual(background, pixels.GetPixel(20, (int)label.Coordinate));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ComposedChartSurvivesDeepZoomReversalResetAndRestoreWithOrWithoutVwap(bool study)
+    {
+        var interval = TimeSpan.FromMinutes(5);
+        var data = ChartFixtures.Dataset(
+            new(ChartFixtures.Start, interval, 100, 105, 97, 99, 579),
+            new(ChartFixtures.Start.AddMinutes(10), interval, 100, 102, 98, 100, 0));
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        using var vwap = new VwapRenderer(data, VwapDefinition.Calculate(data, new()), "#F4CF78", 2);
+        if (study) chart.SetStudies([new(Guid.NewGuid(), data, vwap)]);
+        var window = new Window { Width = 740, Height = 142, Content = chart };
+        try
+        {
+            window.Show();
+            var fit = chart.Viewport;
+            var pointer = new Point(130, 85);
+            for (int step = 0; step < 240; step++) window.MouseWheel(pointer, new(0, 1));
+            AssertGrid();
+            var zoomed = chart.Viewport!;
+            window.MouseWheel(pointer, new(0, -1));
+            Assert.True(chart.Viewport!.PriceSpan > zoomed.PriceSpan);
+            AssertGrid();
+            for (int i = 0; i < 2; i++)
+            {
+                window.MouseDown(pointer, MouseButton.Left);
+                window.MouseUp(pointer, MouseButton.Left);
+            }
+            Assert.Equal(fit, chart.Viewport);
+            AssertGrid();
+            Assert.True(chart.TryRestorePriceRange(new(decimal.MinValue, decimal.MinValue + 5)));
+            AssertGrid();
+        }
+        finally { window.Close(); }
+
+        void AssertGrid()
+        {
+            window.MouseMove(new(2, 2));
+            using var pixels = Capture(window);
+            var background = SKColor.Parse("101820");
+            Assert.Equal(background, pixels.GetPixel(2, 2));
+            var label = Assert.Single(chart.PreparedLayout!.Prices);
+            Assert.NotEqual(background, pixels.GetPixel(20, (int)label.Coordinate));
+        }
+    }
+
+    [AvaloniaFact]
+    public void VwapCrossesAtItsProjectedTimeAndRestartsWithADotAfterAGap()
+    {
+        static Bar Flat(int minute, decimal price) =>
+            new(ChartFixtures.Start.AddMinutes(minute), ChartFixtures.Minute, price, price, price, price, 1);
+        var data = ChartFixtures.Dataset(Flat(0, 110), Flat(1, 80), Flat(3, 110));
+        var result = VwapDefinition.Calculate(data, new());
+        using var vwap = new VwapRenderer(data, result, "#CC55DD", 4);
+        var chart = new BarChart();
+        chart.SetDataset(data);
+        chart.SetStudies([new(Guid.NewGuid(), data, vwap)]);
+        var window = new Window { Width = 480, Height = 300, Content = chart };
+        try
+        {
+            window.Show();
+            // The first segment goes from 110 to 95. It reaches 100 two thirds of the way across.
+            var color = SKColor.Parse("CC55DD");
+            Assert.True(chart.TryRestorePriceRange(new(94, 106)));
+            var map = chart.PreparedLayout!.Coordinates;
+            var x = map.X(ChartFixtures.Start.AddSeconds(70).Ticks);
+            using var normal = Capture(window);
+            AssertPixelNear(normal, new(x, map.Y(100)), color);
+            AssertPixelNear(normal, new(map.CenterX(data.Bars[2]), map.Y(100)), color);
+            var gapX = map.X(ChartFixtures.Start.AddSeconds(150).Ticks);
+            Assert.NotEqual(color, normal.GetPixel((int)gapX, (int)map.Y(97.5m)));
+
+            const decimal step = 0.00000000000000000000000001m;
+            Assert.True(chart.TryRestorePriceRange(new(100 - step, 100 + step)));
+            var plot = chart.PreparedLayout!.Plot;
+            using var deep = Capture(window);
+            AssertPixelNear(deep, new(x, plot.Top + 4), color);
+            AssertPixelNear(deep, new(x, plot.Bottom - 4), color);
+            AssertPixelNear(deep, new(map.CenterX(data.Bars[2]), plot.Center.Y), color);
+            Assert.Equal(new decimal?[] { 110, 95, 100 }, result.Values);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DeepZoomKeepsTheVisibleOpenAndCloseEdgesOfACandle()
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Dataset(ChartFixtures.Cases().Bars[0]));
+        var window = new Window { Width = 480, Height = 300, Content = chart };
+        try
+        {
+            window.Show();
+            const decimal step = 0.00000000000000000000000001m;
+            foreach (var price in new[] { 100m, 103m })
+            {
+                Assert.True(chart.TryRestorePriceRange(new(price - step, price + step)));
+                var middle = chart.PreparedLayout!.Plot.Center;
+                using var frame = Capture(window);
+                int x = (int)middle.X - 30;
+                Assert.Equal(price == 100, IsCandle(frame.GetPixel(x, (int)middle.Y - 4)));
+                Assert.Equal(price == 103, IsCandle(frame.GetPixel(x, (int)middle.Y + 4)));
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void DeepFootprintZoomKeepsTheRowAndTheVisibleEndOfItsWick()
+    {
+        var stop = TestContext.Current.CancellationToken;
+        var start = SyntheticFootprint.StartUtc;
+        var day = RecordedDay.Import(SyntheticFootprint.CreateSource(), new DateTimeOffset(start.UtcDateTime.Date), "fixture", stop);
+        var intervals = ChartTimeframe.M1.Project(day);
+        var identity = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(new(identity.Instrument, identity.Source, intervals.Select(b => b.Values).OfType<Bar>()));
+        chart.SetIntervals(intervals);
+        chart.SetFootprints(true, day.PrepareFootprints(SyntheticFootprint.CreateSource(), day.Revision, stop));
+        var window = new Window { Width = 480, Height = 300, Content = chart };
+        try
+        {
+            window.Show();
+            const decimal step = 0.00000000000000000000000001m;
+            Assert.True(chart.TryRestorePriceRange(new(100 - step, 100 + step)));
+            var layout = chart.PreparedLayout!;
+            var candle = Assert.Single(layout.Candles);
+            Assert.True(chart.ShowingFootprints);
+            using var pixels = Capture(window);
+            AssertPixelNear(pixels, new(candle.X, layout.Plot.Top + 4), SKColor.Parse("FF7285"));
+            window.MouseMove(layout.Plot.Center);
+            Assert.Contains("Bid 3 × Ask 2", chart.InspectionReadout);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OffscreenTimeSelectionOrLiquidityCannotBlankAOneTickWindow(bool selection)
+    {
+        var start = ChartFixtures.Start;
+        var chart = new BarChart();
+        chart.SetEmptyTimeRange(new(start.Ticks, start.Ticks + 1), TimeSpan.FromTicks(1));
+        if (selection) chart.HighlightRange(new(0, start.Ticks));
+        else
+        {
+            var sample = new DepthSample(DepthStatus.Available, [new(100_000_000_000, 1)], []);
+            chart.SetLiquidity([new(DateTimeOffset.MinValue, start, sample, true, sample)]);
+        }
+        var window = new Window { Width = 480, Height = 300, Content = chart };
+        try
+        {
+            window.Show();
+            using var pixels = Capture(window);
+            Assert.Equal(SKColor.Parse("101820"), pixels.GetPixel(20, 20));
+        }
+        finally { window.Close(); }
+    }
+
+    private static SKBitmap Capture(Window window)
+    {
+        using var frame = window.CaptureRenderedFrame();
+        return Decode(frame!);
+    }
+
+    [AvaloniaFact]
     public void SoftwareRasterContainsBodiesWicksDojiGapAndNoStaleCandlesAfterClear()
     {
         var chart = new BarChart();
@@ -304,6 +519,11 @@ public sealed class ChartRenderingTests
     {
         using var target = new RenderTargetBitmap(new(900, 500), new(96, 96));
         target.Render(chart);
+        return Decode(target);
+    }
+
+    private static SKBitmap Decode(Bitmap target)
+    {
         using var stream = new MemoryStream();
         target.Save(stream, PngBitmapEncoderOptions.Default);
         stream.Position = 0;

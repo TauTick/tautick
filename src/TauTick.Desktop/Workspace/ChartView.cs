@@ -78,7 +78,8 @@ internal sealed partial class ChartView : UserControl
         indicatorMenu.Click += (_, _) => document.OpenIndicators();
         AutomationProperties.SetAutomationId(_loadFootprints, "LoadFootprints");
         _loadFootprints.Click += (_, _) => document.RequestFootprints();
-        Chart.ContextMenu = new ContextMenu { ItemsSource = new[] { indicatorMenu, _loadFootprints } };
+        Chart.ContextMenu!.Items.Insert(0, indicatorMenu);
+        Chart.ContextMenu.Items.Insert(1, _loadFootprints);
         configurePane?.Invoke(_toolbar);
         var cancelImport = new Button { Content = "Cancel", Classes = { "chartAction", "primary" }, Width = 62 };
         AutomationProperties.SetAutomationId(cancelImport, "CancelImport");
@@ -276,6 +277,7 @@ internal sealed partial class ChartView : UserControl
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
         Chart.FittedToData += _document.ClearTimeFocus;
+        Chart.WheelModeChanged += _document.SetWheelMode;
         Chart.ViewportChanged += RangeChanged;
         Chart.FootprintZoomChanged += RefreshDetail;
         if (!_document.IsWorkspaceHosted) _document.WindowOwner = GetWindow;
@@ -293,6 +295,7 @@ internal sealed partial class ChartView : UserControl
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
         Chart.FittedToData -= _document.ClearTimeFocus;
+        Chart.WheelModeChanged -= _document.SetWheelMode;
         Chart.ViewportChanged -= RangeChanged;
         Chart.FootprintZoomChanged -= RefreshDetail;
         if (_document.WindowOwner == GetWindow) _document.WindowOwner = null;
@@ -331,6 +334,7 @@ internal sealed partial class ChartView : UserControl
         try
         {
             var session = _document.Session;
+            Chart.WheelMode = _document.WheelMode;
             if (!ReferenceEquals(Chart.Dataset, _document.Dataset) || !ReferenceEquals(_shownSource, _document.Source))
             {
                 dataChanged = true;

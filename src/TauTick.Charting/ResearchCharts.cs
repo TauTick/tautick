@@ -43,11 +43,9 @@ public sealed partial class BarChart
         var map = layout.Coordinates;
         foreach (var column in liquidity)
         {
-            double left = map.X(column.Start.Ticks), right = map.X(column.End.Ticks);
-            if (right < layout.Plot.Left || left > layout.Plot.Right) continue;
-            double width = Math.Max(1, right - left);
+            if (layout.TimeBand(column.Start.Ticks, column.End.Ticks, minimumWidth: 1) is not { } band) continue;
             if (column.HasGap)
-                context.DrawRectangle(GapBrush, null, new Rect(left, layout.Plot.Top, width, layout.Plot.Height));
+                context.DrawRectangle(GapBrush, null, band);
             foreach (var bid in column.Peak.Bids) Draw(bid, ChartPalette.Rising);
             foreach (var ask in column.Peak.Asks) Draw(ask, ChartPalette.Falling);
             void Draw(BookLevel level, IBrush brush)
@@ -55,7 +53,7 @@ public sealed partial class BarChart
                 double y = map.Y(level.PriceNanos / 1_000_000_000m);
                 if (y < layout.Plot.Top || y > layout.Plot.Bottom) return;
                 using var opacity = context.PushOpacity(0.13 + 0.63 * Math.Sqrt((double)level.Quantity / largest));
-                context.DrawRectangle(brush, null, new Rect(left, y - 2, width, 4));
+                context.DrawRectangle(brush, null, new Rect(band.Left, y - 2, band.Width, 4));
             }
         }
     }

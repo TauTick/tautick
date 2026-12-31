@@ -1,3 +1,20 @@
+# Pointer zoom and panning
+
+2026-12-31, TAU-73 on the [Desktop validation setup](../../docs/workspace-validation.md#pointer-zoom-and-panning).
+At 100% and 200%, the Debug gallery started in `toolbar`. Wheel zoom and
+diagonal pan from a blank margin moved the synthetic candles and preserved
+the gap and 100.25 marker. The chart menu selected **Scroll** and each axis
+still scaled independently. **Fit** restored the full chart. After Ctrl+R,
+the plot wheel zoomed both axes again. The SYN chart in `layouts` also
+accepted wheel zoom, blank-space pan and scene reset. Inspected captures
+showed readable price labels clear of the time ruler.
+
+At 100% in a disposable build of the same sources, an intentional invalid
+property in `ToolbarScene.axaml` surfaced a reload error. Correcting it and
+changing the preview height grew the chart from 308 to 348 DIP. Wheel zoom
+worked and restoring the file returned the chart to 308 DIP in the same
+process. Windows interaction remains pending.
+
 # Fractional-hour replay clock
 
 2026-12-30, TAU-70 on the [Desktop validation setup](../../docs/workspace-validation.md#chart-and-replay-display-time-zone).
