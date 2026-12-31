@@ -342,8 +342,204 @@ pane trees, chart IDs, selections and **Ctrl+I** targets.
    Repeated with a chart grip. Both runs preserved the three chart IDs,
    the original split and both tabs.
 
-Native Windows input and inspected captures remain pending for Desktop and
-the gallery. These runs do not cover physical monitor transitions or Wayland.
+These Linux runs preceded the combined Windows and Linux checks below.
+
+### Docking with appearance and display time zone
+
+2026-12-31, TAU-65 `a1889db4e1714e664a4b915ab0f45bffc0a8e870` combined
+with main `a0d979300ccf84555498dae965d8a33cdb952029`. Tested Git tree
+`7857ffc457fddf4ca94870834e57e92cff71ed3c` before adding the verification
+records. The exported sources matched all 447 tracked files. Debug,
+Avalonia 12.2.2, Dock 12.2.0. Locked restore and solution build passed on
+both systems with zero warnings or errors. No tests failed or skipped.
+
+| Environment | Passed with `dotnet test --no-build --no-restore` |
+| --- | --- |
+| Windows 11 Pro x64, build 26300, SDK 10.0.302 | 645 Desktop, 49 shared UI, 80 Charting |
+| Ubuntu 22.04.5 x64 on WSL2, SDK 10.0.114 | 645 Desktop, 49 shared UI |
+
+**Windows Desktop.** Used the owner's explicitly authorized session with
+disposable app storage, process-scoped UI Automation, native mouse and key
+input, and inspected client captures. Ran each scenario on a secondary
+display at 100% and 125% (96 and 120 DPI). Restored the original scale,
+pointer and focus. Started with synthetic ESZ2023, split A (M1 and M5),
+single B (M1), VWAP on M1 and a shared replay paused at record 22.
+
+1. Released A on B's header, then chose each of the four sides by pointer.
+   Repeated between windows with another split and single chart, using
+   Enter to confirm. Inspected the selector, preview and resulting splits.
+   The preview edge was within one physical pixel of the pane edge at
+   100% and two at 125%. Each destination kept its identity and acquired
+   the original split on the chosen side.
+2. Hovered over inactive tabs, grouped a chart in the center, filled an
+   empty pane and checked the vacated tab's full-width chooser. Inserted
+   a chart between headers. Dropped directly on a layout edge and moved
+   a group above just the right pane of a split. With two target windows
+   at identical bounds only the front one received the chart.
+3. Selected Dark and UTC+05:45. Detached M5, checked local space recovery,
+   returned it to the right edge, resized the divider and verified **Ctrl+I**
+   targeted M5. Detached the whole split and returned it to **+**. Each
+   vacated window offered a chooser. Tiled below B, saved, closed a chart,
+   loaded the named workspace and restarted. The layout, palette and
+   offset persisted. The paused clock showed 17:45:03.0000001 with bid
+   8 at 98 and ask 7 at 101.
+4. Cancelled with Escape after focus moved to the menu or **Indicators**.
+   Tried Cancel, outside dismissal, **Ctrl+I** during the choice and held
+   Enter or Space through a drag, New Tab or Save. No unintended tiling
+   occurred. Drops on a modal owner, Save dialog or Indicators were
+   rejected. Checked the restored selections and original pane trees.
+5. Held the pointer still while scrolling a 12-tab strip with Tab and
+   while a save message expired. The marker moved with the headers and
+   the preview changed from the layout to the pane. Checked reorder,
+   append and the timed drop. Also exercised the wheel, plot, price and
+   time axis drags, **Ctrl+0**, **Ctrl+O** and window movement.
+
+Compared saved chart IDs with the starting set and the leaves in each
+tab. Every ID appeared once. Inputs, timeframes, settings, pins, replay
+group and cursor matched. Viewports survived the moves. The separate Fit
+check cleared B's manual price range and retained A's ranges. Early
+automation runs missed the inserted header and custom chart surface.
+Repeating with positions from the adjacent controls passed at both scales.
+
+**Linux Desktop.** Used private Xvfb at 100%, Openbox, D-Bus and a
+temporary profile with AT-SPI and native input. With the three ESZ2023
+charts paused at record 5, selected Dark and UTC+05:45, previewed Right,
+cancelled, then tiled below B. Inspected the selector, result and restart.
+All three charts returned with the same replay state and the clock at
+17:45:01.0000001. Separately inspected headless Skia renders of the
+preview and result at 560 DIP in Light and the result at 1120 DIP in Dark.
+
+Windows interaction pending: no — both Desktop and the
+[native gallery](../samples/TauTick.UI.Gallery/VALIDATION.md#chart-grip-with-a-fractional-hour-clock)
+passed at both scales. These checks cover docking with regular charts.
+They do not establish physical mixed-DPI transitions, Wayland behavior
+or GPU performance.
+
+# Chart and replay display time zone
+
+2026-12-30, TAU-70 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2 X11. Native input
+used a private 2800 × 2100 Xvfb display, Openbox, D-Bus and temporary profile.
+AT-SPI identified controls. XTEST drove the pointer and keyboard. The checks
+below used the [ESZ2023 fixture](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
+and inspected native captures.
+
+- In Desktop at 100%, open the November 14, 2023 M1 chart and switch the
+  [display time zone](workspace.md#display-time-zone) from UTC to New York.
+  The 12:00 candle read 07:00 EST. Pin 99 and step into that candle.
+  At record 5, switching to UTC+05:45 preserved the book, with 8 bid at
+  100, 9 offered at 101 and 12 bid at 99. The 560 DIP window showed the
+  complete 17:45:01 UTC+05:45 clock and the history showed 17:45:01.000000037.
+  Restarting at 200% restored that setting, event and book. One step reached
+  record 6 and removed the bid at 99. Desktop assembly SHA-256
+  `456a0d1f99cd4bbfd1000f98b268572c38551f97cbd8b1486f289dfcb310264f`.
+- With the revised selector and Windows zone lookup, Desktop assembly
+  `285e58df48729ecb3b0a1e90db68fabb6f22526e6f0e2d15d82509836bfff8ab`,
+  open Research and a paused replay group at 100%. Change the zone in the
+  original workspace window. UTC+14:00 showed November 15 at 02:00 in the
+  chart title, hover, axis and both replay panes. Switching to UTC−03:30
+  and then New York showed 08:30 and 07:00 EST on November 14. The group
+  kept record 5 and its best quotes through all three changes. The next
+  step reached record 6. The slider preview followed the display clock.
+  The period, selection and **Seek UTC** inputs still used November 14.
+- Inspected headless Skia charts at 100% and 200%. New York skipped from
+  01:00 EST to 03:00 EDT on March 12, 2023 and showed 01:00 EDT followed by
+  01:00 EST on November 5. The fixed offsets included UTC−03:30 and
+  UTC+05:45. Axis labels and hover times retained the offset minutes.
+  Automated tests covered the same UTC coordinates, footprint row, VWAP
+  draft, detached windows, workspace changes, bookmarks and exact cursor.
+
+See the [shared toolbar checks](../samples/TauTick.UI.Gallery/VALIDATION.md#fractional-hour-replay-clock).
+Native Windows interaction is pending. These checks cover no physical
+monitor transitions or GPU measurements.
+
+## Research replay with fractional endpoints
+
+On 2026-12-30, review of the preceding build at 945 × 820 found that a
+longer zone label wrapped the heading, moving both charts and hiding the
+bookmark. The revised Desktop assembly SHA-256 was
+`252c1cd03f70ed219c09f919d534f7c32f7ce85a6e88f9a87f5471f5fe2cc011`.
+The same Linux setup at 100% and the ESZ2023 fixture above gave these
+results after separating the range and bookmark details.
+
+1. In [Research](research-workspace.md#from-registration-to-a-bookmark),
+   load the minute starting at noon UTC on November 14, 2023. Set the
+   selection start to `2023-11-14 12:00:00.0000001` and leave the end at
+   12:01. Choose **Open paused replay** with a five-minute lead-in, then
+   **Seek UTC** to 12:00:32. Save the exact event as **Check** and repeat
+   the zone changes after opening it from **Journal**.
+2. At 945 × 820 and 1140 × 820, switching between UTC and UTC+05:45
+   left both chart bounds unchanged in each window. The plots above the
+   time labels were pixel-identical. The full range changed from
+   11:55:00.0000001–12:01:00 UTC to 17:40:00.0000001–17:46:00 UTC+05:45.
+   The clock and preview read 17:45:32.0000000 UTC+05:45. **Seek UTC**
+   stayed at 12:00:32, record 30 still had 4 bid at 99 and the ask was empty.
+3. The bookmark name, interval and pause time were visible at both sizes.
+   A second bookmark with price 99 and a longer note filled four lines.
+   Scrolling its details revealed the last line. Inspected headless Skia
+   renders also showed the full **Check** bookmark, range and clock at the
+   940 × 600 minimum.
+4. In the 945 × 820 replay, seek to 12:00 UTC and step one event. The
+   clock showed 17:45:01.0000001 UTC+05:45 and the exchange time showed
+   17:45:01.000000037 UTC+05:45. Switching back to UTC kept record 5,
+   8 bid at 100 and 9 offered at 101. The next **Event** reached record 6.
+
+# Desktop appearance
+
+2026-12-30, TAU-66 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.
+Desktop assembly SHA-256 `9a82d62739469e343feeb7613a0336dd38cd85c8734ae9c1bb85e83fc051d378`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2, X11 software
+rendering on a private 2400 × 1800 Xvfb display with Openbox, D-Bus and a
+temporary profile. Used PID-scoped AT-SPI, native pointer and keyboard
+input and inspected captures at scale 1 unless stated otherwise.
+
+- **[Menu → Appearance](workspace.md#change-appearance)** worked from the main
+  and detached windows. A newly detached empty tab inherited Dark. Selecting
+  Light by keyboard and Dark by mouse updated both windows and the marked
+  menu item. Also checked both choices at scale 2. Headless Skia renders at
+  560 × 380 and 1200 × 380 showed both labels and the selection dot over the
+  synthetic chart without clipping.
+- **Shared controls and dialogs.** Checked tab selection, empty panes, the
+  divider, keyboard focus, icons, disabled Data Library actions and calendar
+  marks and tooltips in both modes. The open indicator editor changed colors
+  and retained VWAP color `#F4CF78` and width 2. Invalid seed feedback was
+  readable in Dark. [Gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#desktop-and-gallery-palettes)
+- **Paused replay.** Generated March 30, 2028 with seed 314. Added VWAP,
+  zoomed into the 11:00 UTC M1 candle, played, paused, stepped three events
+  and split the pane. The 600 × 737 chart captures were byte-identical in
+  Light, Dark and Light again. The clock stayed at record 15852 with 23 bid
+  at 91 and 21 offered at 91.25.
+- **Persistence.** Exited in Dark with both windows open. A launch with
+  `TAUTICK_THEME=LiGhT` showed Light and left the saved file unchanged.
+  The next ordinary launch restored Dark and the paused record. Loading a
+  different layout saved in Light retained Dark. Blocking the preference
+  path with a directory produced a warning. Restoring the path and choosing
+  the same mode again saved the choice and cleared the warning.
+
+Native Windows interaction remains pending for this walkthrough. Linux
+software rendering does not establish Windows behavior or physical DPI results.
+
+## Appearance and workspace save failures
+
+2026-12-30, same TAU-66 base and isolated Linux setup as above, scale 1.
+Desktop assembly SHA-256 `26a000589b870eb1735d7b919baf17e775d5bc96c4c05f1d24c0186ac3503dd1`.
+Used native input, AT-SPI and inspected captures with disposable profiles.
+
+- Made the settings folder read-only, pressed **Alt+F4** and selected Dark.
+  The workspace explanation stayed above **Retry** and **Close without saving**.
+  The appearance warning appeared separately below them. Restored write access
+  and selected Dark again. Only the appearance warning disappeared. **Retry**
+  saved the workspace and closed Desktop.
+- Repeated with Light at 560 × 380 DIP. Both messages wrapped without clipping.
+  **Close without saving** closed Desktop with Light saved and no workspace file.
+- Detached a new tab and blocked `appearance.txt` with a directory. Selected
+  Dark in the main window, restored the file and clicked the marked Dark item
+  in the detached window. The file contained `dark` and neither window showed
+  a warning.
+- Inspected headless Skia renders with synthetic bars in both modes at
+  560 × 380 and 1200 × 380 DIP. Both messages, buttons and chart were visible.
+
+Native Windows interaction remains pending for these recovery paths.
 
 # Synthetic days in Desktop
 

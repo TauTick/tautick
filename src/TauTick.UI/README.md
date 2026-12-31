@@ -41,6 +41,8 @@ markup reload there with synthetic data.
 
 Desktop and the toolbar scene use one `ChartToolbar` per chart. Its 24 DIP row uses local `chartAction` styles and the pane's arranged width. Keep essential controls on the row, put secondary actions in **Chart actions** (the ellipsis) and expose full labels through tooltips, automation names and flyouts. Reserve 20 DIP on the left for the six-dot `ChartGrip` and 24 DIP on the right for **×** (`CloseChart`). The Viewbox scales only the middle actions when space runs out. Desktop handles [dragging the grip](../TauTick.Desktop/MainWindow.Docking.cs) before Dock can change the focused chart. The close button stays 24 × 24 DIP and raises `CloseRequested`. The host calls `ShowSource`, `ShowReplay(ToolbarReplay)`, `ShowPrice` and `ShowFeedback` with formatted values and availability. It supplies membership choices through `Membership` and history through `Inspection`. Desktop owns validation, transport, market state, docking and chart targeting.
 
+Pass the full zone with the replay time or range in `ToolbarReplay.Position`, including offset minutes. The row reserves space for the complete text, falls back to the clock icon when space is tight and can use the short prompt during range selection. Keep the full interval and clock in the popup. The host owns the [display time zone](../../docs/workspace.md#display-time-zone) and UTC seek parsing.
+
 Use `CanOpen`, `CanFit` and either `OpenCommand`, `FitCommand`, `IndicatorsCommand` or the corresponding request events. Assigning both invokes both. Overflow buttons share the direct commands and availability. Requests for timeframe, range, transport, seek, recovery and pane actions are events. Layout and binding refresh must never dispatch a request. Reacquire children after markup reload.
 
 Scope IDs by pane. `OpenCsv` is the empty chart’s **Choose instrument…** button. Once loaded, `Instrument` opens the same selector directly. Open `PaneMenu` for `DatasetSummary`, `ChooseTimeframe` for `Timeframe`, `ReplayTarget` for membership, `ReplayPosition` for interval, clock and seek, `InspectPrice` for the pin and `ChartStatus` for full feedback. `PaneMenu` exposes `MenuOpen` and overflow equivalents such as `MenuFit` and `MenuIndicators` when `FitData` and `OpenIndicators` are hidden.
@@ -152,7 +154,11 @@ The explicit `Theme : Styles` class gives the resource source a stable reload id
 
 ## Fluent 2 conventions
 
-Desktop follows the system palette by default. Set `TAUTICK_THEME=light` or `TAUTICK_THEME=dark` in the launching environment to override it for that process. An unset or unrecognized value follows the system. The gallery has its own palette and density selectors. Neither the palette nor the selectors change saved chart colors, prices or layout state.
+Desktop owns [Menu → Appearance and startup preferences](../../docs/workspace.md#change-appearance).
+It sets the application's `RequestedThemeVariant`. Use `ActualThemeVariant` to
+show which mode is active, including when the system chooses it. The gallery
+sets its own window palette and density independently. Neither changes saved
+chart colors, prices or layout state.
 
 The light and dark dictionaries in [FluentDesign.axaml](FluentDesign.axaml) supply canvas, surface, ink, muted text, border, accent and error brushes. Use dynamic resources for both text and backgrounds. The Dock aliases give document tabs themed foregrounds and selected surfaces. Dock itself remains a host dependency. Its document overflow buttons must stay inside the 24 DIP tab row. After a Dock template upgrade, recheck both arrows in a narrow pane and verify that changing tabs leaves room for the chart. Keep the chart's dark drawing surface and 24 DIP action strip stable as the surrounding palette changes.
 

@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using TauTick.Charting;
@@ -15,6 +16,11 @@ namespace TauTick.Desktop;
 public sealed partial class MainWindow : Window
 {
     private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauCaption" }, Margin = new(8, 4) };
+    private readonly TextBlock _appearanceWarning = new()
+    {
+        Text = "Appearance changed for this session only. Check the settings folder and choose the appearance again.",
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauError" }, Margin = new(8, 4), IsVisible = false
+    };
     private readonly ContentControl _content = new();
     private ContentTab? _presentedTab;
     private readonly WindowHeader _header = new();
@@ -36,7 +42,8 @@ public sealed partial class MainWindow : Window
     public CsvViewerSession Session => Controller.InitialChart.Session;
 
     public MainWindow(IHistoricalBarReader? reader = null, ICsvFilePicker? picker = null, string? notice = null, WorkspaceStore? store = null)
-        : this(new WorkspaceController(reader, picker), null, store, true)
+        : this(new WorkspaceController(reader, picker, new DisplayTimePreference(
+            store == null ? DesktopStorage.Root : Path.GetDirectoryName(store.Path))), null, store, true)
     { if (notice is not null) SetStatus(notice); }
 
     internal MainWindow(WorkspaceController controller, WorkspaceWindow model, WorkspaceStore? store)
@@ -51,7 +58,8 @@ public sealed partial class MainWindow : Window
         Store = store; _startup = startup;
         var menu = new WorkspaceMenu();
         _header.ApplicationMenu = menu;
-        menu.Research.Click += (_, _) => new Research.ResearchWindow().Show(this);
+        menu.TimeZone.Click += async (_, _) => await new TimeZoneDialog(Controller.DisplayTime).ShowDialog(this);
+        menu.Research.Click += (_, _) => new Research.ResearchWindow(DesktopStorage.Root, Controller.DisplayTime).Show(this);
         menu.Library.Click += (_, _) =>
         {
             if (OwnedWindows.OfType<DataLibraryWindow>().FirstOrDefault() is { } library) library.Activate();
@@ -76,16 +84,20 @@ public sealed partial class MainWindow : Window
             }
         };
         menu.AddChart.Click += (_, _) => Controller.AddChart(Model.SelectedTab);
+        menu.LightMode.Click += (_, _) => ChooseAppearance(ThemeVariant.Light);
+        menu.DarkMode.Click += (_, _) => ChooseAppearance(ThemeVariant.Dark);
         menu.SaveWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: true);
         menu.LoadWorkspace.Click += async (_, _) => await ChooseWorkspaceAsync(save: false);
         menu.ExitApplication.Click += async (_, _) => await ExitAsync();
         _retrySave.Click += async (_, _) => await RetrySaveAsync();
         _discardAndClose.Click += (_, _) => CompleteClose(_failedSaveIntent);
         AutomationProperties.SetAutomationId(_status, "WorkspaceStatus");
+        AutomationProperties.SetAutomationId(_appearanceWarning, "AppearanceWarning");
+        AutomationProperties.SetLiveSetting(_appearanceWarning, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(_retrySave, "RetryWorkspaceSave");
         AutomationProperties.SetAutomationId(_discardAndClose, "CloseWithoutSaving");
         var recovery = new WrapPanel { ItemSpacing = 8, Children = { _retrySave, _discardAndClose } };
-        var header = new StackPanel { Children = { _header, _status, recovery } };
+        var header = new StackPanel { Children = { _header, _status, recovery, _appearanceWarning } };
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
         root.Children.Add(header);
@@ -186,6 +198,24 @@ public sealed partial class MainWindow : Window
         if (Controller.Notice is { } notice) SetStatus(notice);
         Title = "TauTick — Workspace";
     }
+
+    private void ChooseAppearance(ThemeVariant variant)
+    {
+        Application.Current!.RequestedThemeVariant = variant;
+        try
+        {
+            DesktopStorage.Appearance.Save(variant);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _appearanceWarning.IsVisible = true;
+            return;
+        }
+
+        foreach (var window in Controller.Windows)
+            if (window.Host is { } host) host._appearanceWarning.IsVisible = false;
+    }
+
     private async Task<bool> PersistAsync(Func<WorkspaceStore, Task<bool>> operation)
     {
         if (Store is null || Controller.IsClosed || !Controller.TryBeginPersistence()) return false;

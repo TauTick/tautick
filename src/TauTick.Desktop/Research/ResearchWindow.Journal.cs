@@ -1,4 +1,5 @@
 using TauTick.Adapters.Databento;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.Runtime;
 
@@ -8,26 +9,31 @@ internal partial class ResearchWindow
 {
     private IReadOnlyList<ResearchBookmark> entries = [];
 
-    internal static string BookmarkTime(ResearchBookmark mark) =>
-        $"{Format(mark.Start)}Z" + (mark.End is { } end ? $" – {Format(end)}Z" : "") +
-        (mark.ReplayClock is { } clock ? $" · paused at {Format(clock)}Z" : "") + NoticeLabel(mark.Notice);
+    internal static string BookmarkTime(ResearchBookmark mark, DisplayTimeZone? zone = null)
+    {
+        string Stamp(DateTimeOffset t) => zone == null || zone == DisplayTimeZone.Utc ? $"{Format(t)}Z" : zone.Format(t);
+        return Stamp(mark.Start) + (mark.End is { } end ? $" – {Stamp(end)}" : "") +
+            (mark.ReplayClock is { } clock ? $" · paused at {Stamp(clock)}" : "") + NoticeLabel(mark.Notice);
+    }
 
     internal static string NoticeLabel(EventAddress? notice) => notice is { } loss
         ? $" · loss notice in segment {loss.Segment + 1}, record {loss.Position.Record}" : "";
+
+    private void DescribeBookmark()
+    {
+        if (Marks.SelectedIndex < 0) return;
+        var mark = entries[Marks.SelectedIndex];
+        Annotation.Text = $"{mark.Symbol} · {BookmarkTime(mark, Zone)}" +
+            (mark.Event is { } e ? $"\nSegment {e.SegmentOrdinal + 1} · record {e.Position.Record} · {ReplayWindow.ExchangeTime(e.Position, Zone)}" : "") +
+            (mark.Observation is { } observation ? $"\nObserved trades {observation.VisibleTradeCount} · volume {observation.VisibleTradeVolume}" : "") +
+            (mark.Price is { } price ? FormattableString.Invariant($"\nPrice {price}") : "") + $"\n{mark.Note}";
+    }
 
     private void WireJournal()
     {
         SavePoint.Click += (_, _) => Save(true);
         SaveInterval.Click += (_, _) => Save(false);
-        Marks.SelectionChanged += (_, _) =>
-        {
-            if (Marks.SelectedIndex < 0) return;
-            var mark = entries[Marks.SelectedIndex];
-            Annotation.Text = $"{mark.Symbol} · {BookmarkTime(mark)}" +
-                (mark.Event is { } e ? $"\nSegment {e.SegmentOrdinal + 1} · record {e.Position.Record} · {ReplayWindow.ExchangeTime(e.Position)}" : "") +
-                (mark.Observation is { } observation ? $"\nObserved trades {observation.VisibleTradeCount} · volume {observation.VisibleTradeVolume}" : "") +
-                (mark.Price is { } price ? FormattableString.Invariant($"\nPrice {price}") : "") + $"\n{mark.Note}";
-        };
+        Marks.SelectionChanged += (_, _) => DescribeBookmark();
         Replay.Click += (_, _) => Run("Opening group", _ =>
         {
             var (start, end) = Selection();
@@ -102,7 +108,7 @@ internal partial class ResearchWindow
         // Direct selections open at their start. Ordinary observations replay the
         // approach, whereas exact captures must restore their saved publication.
         var initial = mark is { Event: null } ? leadStart : position;
-        var window = new ReplayWindow(plan, initial, mark, journal, year, RefreshJournal);
+        var window = new ReplayWindow(plan, initial, mark, journal, year, RefreshJournal, displayTime);
         window.Show(this);
     }
 }

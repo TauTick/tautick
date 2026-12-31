@@ -48,7 +48,65 @@ unchanged. Repeated the highlight, Shift+Tab, Escape, append, grip, Fit,
 reset and compact close checks above. The toolbar stayed 24 DIP high.
 The live **+** width change, line 21 reload error and recovery passed
 again in one process. The restored AXAML matched its original hash.
-Windows input and inspected captures remain pending.
+Windows input and inspected captures were pending for this build.
+
+### Chart grip with a fractional-hour clock
+
+2026-12-31, [combined docking build and environments](../../docs/workspace-validation.md#docking-with-appearance-and-display-time-zone).
+Ran `--scene toolbar` with synthetic minute bars on Windows at 100% and
+125% and on isolated Linux X11 at 100%. Inspected native captures at
+1040 and 560 DIP. The clock read **05:45:01 UTC+05:45** and the axis
+showed the same offset. The grip and close control remained visible.
+
+- On Windows a 3 px click selected the second tab. Escape before the
+  drag threshold cancelled a second press. Holding over the other header
+  showed a highlight. Moving to **+** showed the insertion line. Shift+Tab
+  moved focus to **Gallery** and Escape cleared the line before release.
+  Dropping on **+** reordered the tabs and Ctrl+R restored them.
+- On both systems, clicking the grip reported a drag request. In each
+  running process, a live AXAML edit widened the grip from 20 to 32 DIP.
+  HotAvalonia reported an intentional invalid property on line 8. Restoring
+  the original source restored the 20 DIP grip. After reset, **×** showed
+  the chooser at 560 DIP and Ctrl+R brought back the chart. The Windows
+  checks also exercised Play, Pause and Fit after recovery.
+
+The first Linux driver queried the window before it appeared. Waiting for
+the gallery PID and mapped window resolved the timing issue. The Windows
+driver needed a native activation click and a capture of the visible client
+rectangle because the offscreen bitmap was black. Both Windows scales
+passed. The AXAML hash matched the original after each reload check.
+
+# Fractional-hour replay clock
+
+2026-12-30, TAU-70 on the [Desktop validation setup](../../docs/workspace-validation.md#chart-and-replay-display-time-zone).
+Debug gallery assembly SHA-256
+`c0d9e91672ab6f97b07a31cebc5f6e63b3db096794602c145f812845b5e1c728`.
+At 100% in Light, the synthetic toolbar showed **05:45:01 UTC+05:45** beside
+the pin at both 1040 and 560 DIP. Inspected captures showed the matching
+offset on the time axis. Play, Pause, Step, Seek UTC and Ctrl+R worked.
+The seek result retained the entered UTC value.
+
+In the same process, changing **Fit** to **All** in the shared toolbar
+updated the visible button. An intentional invalid property on the position
+label produced a reload error at line 89. Correcting it with **OK** and
+restoring **Fit** updated the button again. Reset, Play, Pause and Fit
+worked after recovery. The process exited normally. Native Windows
+verification is pending.
+
+# Desktop and gallery palettes
+
+2026-12-30, TAU-66, [Desktop snapshot and isolated Linux setup](../../docs/workspace-validation.md#desktop-appearance).
+At scale 1 the gallery opened the synthetic toolbar in Light even with
+Dark saved in Desktop and `TAUTICK_THEME=dark`. Native input and inspected
+captures covered both palettes at 1040 and 560 DIP. The selected tab and
+header changed colors while the chart and its toolbar stayed dark.
+Adding a tab showed a chooser. Alt+G then R restored the synthetic chart.
+
+In the same process, changing the toolbar scene title updated the preview.
+An intentional invalid property showed a reload error. Restoring the original
+markup brought back the title and working Play, Pause and Reset controls.
+Desktop's saved appearance file was unchanged after exit. Windows interaction
+remains pending.
 
 # Gallery menu and header reload
 

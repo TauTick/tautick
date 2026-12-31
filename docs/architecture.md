@@ -26,7 +26,9 @@ and **domain/calculation** boundaries contain plain .NET code without Avalonia.
 The dated diagram shows Avalonia 12.1.5. Current projects use 12.2.2.
 Desktop and the [development gallery](../samples/TauTick.UI.Gallery/README.md#fluent-2-catalog)
 load the same [Fluent 2 presentation resources](../src/TauTick.UI/README.md#fluent-2-conventions).
-The hosts supply the Avalonia and Dock themes. The gallery owns its preview controls,
+The hosts supply the Avalonia and Dock themes. Desktop applies the
+[appearance preference](workspace.md#change-appearance) to the application
+and stores it separately from workspace layouts. The gallery owns its preview controls,
 fixtures and live reload. Charting continues to render the chart's own colors.
 Current versions come from [Directory.Build.props](../Directory.Build.props) and
 [Directory.Packages.props](../Directory.Packages.props).
@@ -41,6 +43,8 @@ and requests one verified selection from the same LocalMarketData library as Res
 MarketData combines visible contributions across recordings by exchange time.
 Desktop publishes all six timeframes together and passes prepared intervals and
 priced bars to Charting. A single recording also carries the identity needed to request replay boundaries.
+
+Desktop owns one [display time preference](workspace.md#display-time-zone) for its workspace windows and passes it to Research and replay windows. It saves the choice separately from layout snapshots. Charting’s `DisplayTimeZone` formats UTC instants for the chart and Desktop readouts. The shared toolbar receives formatted text. A zone change refreshes labels while the source, UTC coordinates, replay reader, completed cursor and study inputs stay intact.
 
 The [Data Library](workspace.md#data-library) uses the same adapter directly. Desktop owns the chart’s modal instrument selector, cancellation and publication to the originating document. The Data Library handles individual imports, folders and cache management. It opens from the window menu or inside the selector. The UI library presents search, two linked months, UTC date editing and source choices. LocalMarketData owns [manual discovery](local-history.md#manual-folder-scans), the durable folder list, shared SQLite registrations and [calendar selection](local-history.md#calendar-selection). Calendar and direct file choices converge in the regular chart loader. Scanning never calls Charting or the replay engine.
 

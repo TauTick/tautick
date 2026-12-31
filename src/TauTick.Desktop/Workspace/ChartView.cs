@@ -165,6 +165,13 @@ internal sealed partial class ChartView : UserControl
 
     private void RefreshTransport()
     {
+        var zone = _document.Workspace?.DisplayTime.Current ?? DisplayTimeZone.Utc;
+        if (Chart.DisplayZone != zone)
+        {
+            Chart.DisplayZone = zone;
+            _shownHistory = null;
+            _choicesByRecord.Clear();
+        }
         var source = _document.Source;
         var range = _document.Selection;
         var frame = _document.Frame;
@@ -187,10 +194,11 @@ internal sealed partial class ChartView : UserControl
             RangePick.AdjustEnd => ("Pick new end", "End"),
             _ => ((string?)null, null)
         };
-        var interval = range is null ? "" : $"[{range.StartUtc:yyyy-MM-dd HH:mm}, {range.EndUtc:yyyy-MM-dd HH:mm}) UTC · end exclusive";
+        var interval = range is null ? "" : $"[{zone.Format(range.StartUtc, "yyyy-MM-dd HH:mm")}, " +
+            $"{zone.Format(range.EndUtc, "yyyy-MM-dd HH:mm")}) · end exclusive";
         var description = hint ??
             $"{target} · {(_document.DisplayedReplay is null ? "Overview" : "Replay")}\n{interval} {prompt}";
-        string? compact = range is null ? prompt : $"{range.StartUtc:HH:mm}–{range.EndUtc:HH:mm} UTC";
+        string? compact = range is null ? prompt : CompactRange(zone, range);
         if (range is not null && prompt is not null)
             compact = picking == RangePick.Last ? compact + " · Pick last" : prompt;
         var clock = frame switch
@@ -198,10 +206,10 @@ internal sealed partial class ChartView : UserControl
             null => owner?.RestoreError,
             { State: PlaybackState.Preparing } => "Preparing the opening book…",
             { Error: { } error } => error,
-            _ => $"{frame.State} · {ReplayFrame.LocalClock(frame.Clock)} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
+            _ => $"{frame.State} · {zone.Format(frame.Clock, "yyyy-MM-dd HH:mm:ss.fffffff")} · record {frame.Cursor?.Record ?? 0} · book {frame.Depth} · bid {Level(frame.Bid)} · ask {Level(frame.Ask)}"
         };
         if (frame is { ShowOverview: false } && range is not null)
-            compact = ReplayFrame.LocalClock(frame.Clock, compact: true);
+            compact = zone.Format(frame.Clock, "HH:mm:ss");
         _toolbar.ShowReplay(new(target, owner?.GroupId != null, compact, description, clock,
             HasRange: range is not null, Picking: picking != RangePick.None, Playing: frame?.State == PlaybackState.Playing,
             CanSelect: _document.CanPick, CanPlay: owner?.CanPlay == true, CanPause: owner?.CanPause == true,
@@ -210,6 +218,13 @@ internal sealed partial class ChartView : UserControl
             CanSeek: owner?.CanSeek == true,
             ShortTarget: group is null ? null : $"G{choices.TakeWhile(g => g != group).Count() + 1}", ShortPrompt: shortPrompt));
         RefreshPrices();
+    }
+
+    internal static string CompactRange(DisplayTimeZone zone, RecordedInterval range)
+    {
+        var start = zone.LabelAt(range.StartUtc) == zone.LabelAt(range.EndUtc)
+            ? zone.Time(range.StartUtc, "HH:mm") : zone.Format(range.StartUtc, "HH:mm");
+        return $"{start}–{zone.Format(range.EndUtc, "HH:mm")}";
     }
 
     private const string CsvHint = "M5 is fixed for minute CSV. Event replay and resting liquidity require the underlying MBO recording. CSV has no execution-by-price detail.";
@@ -258,6 +273,7 @@ internal sealed partial class ChartView : UserControl
         _attached = true;
         _document.Changed += Refresh;
         _document.TransportAvailabilityChanged += RefreshTransport;
+        if (_document.Workspace is { } workspace) workspace.DisplayTime.Changed += RefreshTransport;
         _document.Studies.Changed += RefreshStudies;
         _document.FitRequested += Chart.FitToData;
         Chart.FittedToData += _document.ClearTimeFocus;
@@ -274,6 +290,7 @@ internal sealed partial class ChartView : UserControl
         _attached = false;
         _document.Changed -= Refresh;
         _document.TransportAvailabilityChanged -= RefreshTransport;
+        if (_document.Workspace is { } workspace) workspace.DisplayTime.Changed -= RefreshTransport;
         _document.Studies.Changed -= RefreshStudies;
         _document.FitRequested -= Chart.FitToData;
         Chart.FittedToData -= _document.ClearTimeFocus;

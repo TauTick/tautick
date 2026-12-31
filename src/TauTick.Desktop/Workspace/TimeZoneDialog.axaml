@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TauTick.Desktop.Workspace.TimeZoneDialog" Title="Time zone" WindowStartupLocation="CenterOwner"
+        Width="388" SizeToContent="Height" CanResize="False"
+        FontFamily="{DynamicResource TauFont}" FontSize="{DynamicResource TauBodySize}">
+  <StackPanel Margin="{DynamicResource TauPanelPadding}" Spacing="{DynamicResource TauGap}">
+    <TextBlock Classes="tauLabel" Text="Chart and replay time zone"/>
+    <ComboBox x:Name="DisplayZone" HorizontalAlignment="Stretch" MaxDropDownHeight="320"
+              AutomationProperties.Name="Chart and replay time zone" AutomationProperties.AutomationId="DisplayZone"/>
+    <TextBlock Classes="tauCaption" TextWrapping="Wrap"
+               Text="Applies to all windows and saved layouts. Recording dates and UTC inputs stay in UTC."/>
+    <TextBlock x:Name="SaveError" Classes="tauError" TextWrapping="Wrap" IsVisible="False"
+               Text="Could not save the time zone. Check the settings folder and try again."/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelZone" IsCancel="True" Content="Cancel" Classes="tau" AutomationProperties.AutomationId="CancelZone"/>
+      <Button x:Name="ApplyZone" IsDefault="True" Content="Apply" Classes="tau primary" AutomationProperties.AutomationId="ApplyZone"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

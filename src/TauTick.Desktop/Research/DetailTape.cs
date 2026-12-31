@@ -1,4 +1,5 @@
 using System.Collections;
+using TauTick.Charting;
 using TauTick.MarketData;
 using TauTick.Runtime;
 
@@ -14,6 +15,7 @@ internal sealed class DetailTape : IList
     }
 
     private readonly List<(int Start, Func<int, string> Format)> blocks = [];
+    public DisplayTimeZone Zone { get; set; } = DisplayTimeZone.Utc;
     public int Count { get; private set; }
 
     private void Append(int count, Func<int, string> format)
@@ -36,18 +38,18 @@ internal sealed class DetailTape : IList
                     tape.Append(prices.Rows.Count, i =>
                     {
                         var level = prices.Rows[i];
-                        return $"{time:u}   {level.PriceNanos / 1e9m}   Bid {level.SellVolume} × Ask {level.BuyVolume}   ? {level.UnknownVolume}";
+                        return $"{tape.Zone.Format(time)}   {level.PriceNanos / 1e9m}   Bid {level.SellVolume} × Ask {level.BuyVolume}   ? {level.UnknownVolume}";
                     });
                 }
             if (slice.Depth is { } depth)
-                tape.Append(depth.Count, i => ResearchWindow.DepthLine(depth[i]));
+                tape.Append(depth.Count, i => ResearchWindow.DepthLine(depth[i], tape.Zone));
         }
 
         var trades = DetailSlice.Executions(source, detail, stop);
         tape.Append(trades.Count, i =>
         {
             var t = trades[i];
-            return $"{t.Print.Position.EventNanoseconds} ns   {t.Print.Quantity} @ {t.Print.PriceNanos / 1e9m}   {t.Print.AggressorSide}   {Path.GetFileName(t.Origin?.Path ?? source.Path)}   record {t.Print.Position.Record} → {t.VisibleAt.Record}";
+            return $"{tape.Zone.FormatNanoseconds(t.Print.Position.EventNanoseconds)}   {t.Print.Quantity} @ {t.Print.PriceNanos / 1e9m}   {t.Print.AggressorSide}   {Path.GetFileName(t.Origin?.Path ?? source.Path)}   record {t.Print.Position.Record} → {t.VisibleAt.Record}";
         });
         return tape;
     }

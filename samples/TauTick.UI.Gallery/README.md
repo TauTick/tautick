@@ -151,7 +151,9 @@ Add an AXAML UserControl under `Scenes`, using real shared controls and a typed 
 
 Follow [Where UI belongs](../../src/TauTick.UI/README.md#where-ui-belongs). Update a scene when a shared visual state needs coverage. A new application command can use an existing visual state without a matching gallery action. Keep the preview selectors, synthetic charts and reload tooling in the gallery. Record shared conventions in the [library guide](../../src/TauTick.UI/README.md) and checks in [VALIDATION.md](VALIDATION.md).
 
-In the toolbar scene, toggle Play and Pause. Open the replay target to create,
+In the toolbar scene, compare the synthetic chart’s 05:45 axis and the
+**05:45:01 UTC+05:45** clock at Wide and Compact. Check that the entire offset
+fits. In a smaller pane the clock icon opens the full range. Toggle Play and Pause. Open the replay target to create,
 join or leave the synthetic group. Step an event, then open the clock and enter
 a UTC seek value. Inspect `SceneResult` for the Step and Seek requests. Add the
 second chart and switch to Compact. Check both 24 DIP rows, the second symbol's

@@ -9,13 +9,14 @@ namespace TauTick.Desktop.Tests;
 
 internal static class WorkspaceTestUi
 {
-    internal static void ChooseMenu(MainWindow window, string id)
+    internal static void ChooseMenu(MainWindow window, params string[] path)
     {
         var menu = window.GetVisualDescendants().OfType<MenuItem>()
             .Single(item => AutomationProperties.GetAutomationId(item) == "ApplicationMenu");
         Assert.True(menu.IsEffectivelyVisible && menu.Bounds.Width > 0);
-        menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == id)
-            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        foreach (var id in path)
+            menu = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == id);
+        menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
 
     // Flyout content shares the toolbar namescope but is outside the window visual tree.

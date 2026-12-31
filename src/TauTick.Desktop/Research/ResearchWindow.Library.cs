@@ -98,10 +98,15 @@ internal partial class ResearchWindow
         Usage.Text = $"{disk.Bytes:N0} bytes on disk · {disk.PinnedBytes:N0} pinned · {memory.ResidentBytes:N0} resident";
         string? selected = Pins.SelectedIndex >= 0 ? pins[Pins.SelectedIndex].Name : null;
         pins = saved;
+        ShowPins(pins.Count == 0 ? -1 : Math.Max(0, pins.ToList().FindIndex(p => p.Name == selected)));
+    }
+
+    private void ShowPins(int selectedIndex)
+    {
         Pins.ItemsSource = pins.Select((p, index) => $"{index + 1} · {p.Symbol}" +
             (p.TickSize is { } tick ? FormattableString.Invariant($" · tick {tick:G29}") : "") +
-            $" · {p.Interval:g} · {p.StartUtc:g} – {p.EndUtc:g}").ToArray();
-        Pins.SelectedIndex = pins.Count == 0 ? -1 : Math.Max(0, pins.ToList().FindIndex(p => p.Name == selected));
+            $" · {p.Interval:g} · {Zone.Format(p.StartUtc)} – {Zone.Format(p.EndUtc)}").ToArray();
+        Pins.SelectedIndex = selectedIndex;
     }
 
     private void ChooseContract()

@@ -157,7 +157,20 @@ public sealed partial class BarChart : Control
     private readonly FormattedText _empty = ChartPalette.Text("No bar data");
     private readonly FormattedText _small = ChartPalette.Text("Enlarge chart to show axes");
     private readonly FormattedText _smallInspection = ChartPalette.Text("Enlarge chart to inspect values");
-    private readonly FormattedText _utc = ChartPalette.Text("UTC");
+    private DisplayTimeZone _displayZone = DisplayTimeZone.Utc;
+
+    public DisplayTimeZone DisplayZone
+    {
+        get => _displayZone;
+        set
+        {
+            VerifyAccess();
+            ArgumentNullException.ThrowIfNull(value);
+            if (_displayZone == value) return;
+            _displayZone = value;
+            InvalidateLayout();
+        }
+    }
 
     public BarChart()
     {
@@ -211,10 +224,10 @@ public sealed partial class BarChart : Control
     {
         get
         {
-            string? price = InspectedBar is { } bar ? BarInspection.Format(bar) : null;
+            string? price = InspectedBar is { } bar ? BarInspection.Format(bar, DisplayZone) : null;
             if (_inspectedInterval is not { } interval)
                 return price ?? (_intervals is not null && _inspectionPosition.HasValue ? "No published coverage · V unknown" : null);
-            string header = price ?? $"{interval.StartUtc:yyyy-MM-dd HH:mm:ss} UTC\nV {interval.Volume?.ToString() ?? "unknown"}";
+            string header = price ?? $"{DisplayZone.Format(interval.StartUtc)}\nV {interval.Volume?.ToString() ?? "unknown"}";
             string coverage = interval.IsKnownQuiet ? "Quiet · complete coverage" : $"{interval.Coverage} coverage";
             string correction = interval.CorrectionRecord is { } record ? $" · corrected at record {record}" : "";
             string row = _inspectedRow is { } level ? FormattableString.Invariant(
@@ -365,7 +378,7 @@ public sealed partial class BarChart : Control
         {
             _layout = _viewport is not null
                 ? ChartLayout.Create(_dataset, _viewport, new Size(size.Width, size.Height - ReservedHeight), scaling,
-                    _fittedViewport, hasDepthPrices) : null;
+                    _fittedViewport, hasDepthPrices, DisplayZone) : null;
             var prior = _footprintLayout;
             _footprintLayout = _allowFootprints && _layout is not null
                 ? FootprintLayout.Create(_layout, _dataset, _interval, _footprints, _intervals, prior.CloseZoom, prior.Showing)
@@ -760,7 +773,7 @@ public sealed partial class BarChart : Control
         }
         foreach (var label in layout.Prices) context.DrawText(label.Text, label.Origin);
         foreach (var label in layout.Times) context.DrawText(label.Text, label.Origin);
-        context.DrawText(_utc, new Point(layout.Plot.Right + 8, layout.Plot.Bottom + 10));
+        context.DrawText(layout.Zone, new Point(layout.Plot.Right + 8, layout.Plot.Bottom + 10));
         for (var i = 0; i < _studies.Count; i++) _studies[i].Renderer.Draw(context, StudyContext(layout, i));
         DrawInspection(context, layout);
     }

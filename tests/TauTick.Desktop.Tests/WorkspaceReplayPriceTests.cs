@@ -151,7 +151,7 @@ public sealed partial class WorkspaceReplayTests
             Assert.Equal(new(7, 0), sequential.Current);
             Assert.Equal(0, sequential.Omitted);
             Assert.Equal(range.EndUtc, sequential.Rows[^1].PlaybackClock);
-            Assert.Contains("UTC unavailable", ChartView.Describe(sequential.Rows[7]));
+            Assert.Contains("Exchange time unavailable", ChartView.Describe(sequential.Rows[7]));
             Assert.DoesNotContain("(", ChartView.Describe(sequential.Rows[6]));
             Assert.Contains("12:00:01.000000037 UTC", ChartView.Describe(sequential.Rows[0]));
             Assert.Equal((31L, 30L), replay.Work.Published);

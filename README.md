@@ -19,7 +19,17 @@ Requires Git and a stable .NET 10 SDK (10.0.114 or later in the 10.0 line). [SDK
 
 On Linux, run `bash ./run.sh` from the repository root. [Linux requirements](docs/development.md#build-test-and-launch)
 
+Each launch builds Desktop and its dependencies in a fresh Debug directory.
+Closing Desktop removes that build by default. Your saved workspaces stay in
+your profile. For faster repeated builds, use the [incremental SDK commands](docs/development.md#build-test-and-launch).
+See [temporary verification and retention](docs/development.md#temporary-builds) to run tests or keep a build for inspection.
+
 ## Quick start
+
+Choose **Menu → Appearance → Light** or **Dark** in any workspace window.
+Desktop remembers your choice across workspaces. [Appearance and chart colors](docs/workspace.md#change-appearance)
+
+The walkthrough uses UTC, the default. Choose **Menu → Settings → Time zone…** to [change chart and replay times](docs/workspace.md#display-time-zone) across all windows. The 12:00 UTC candle below appears at 07:00 EST in New York.
 
 In the desktop workspace, follow **Choose instrument… → Data Library… → Import MBO or CSV…**. Under `tests/TauTick.Desktop.Tests/Fixtures` in your checkout, open the synthetic market-by-order (MBO) recording. [replay-price-history.mbo.dbn.zst](tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst)
 

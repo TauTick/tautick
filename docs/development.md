@@ -41,10 +41,23 @@ transitive versions and hashes. `NuGet.Config` selects the public NuGet feed.
 
 The [installation instructions](../README.md#installation) use
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1` on Windows
-and `bash ./run.sh` on Linux. Both restore in locked mode, build incrementally in
-Debug and run without repeating restore/build. Tests are a separate developer step.
+and `bash ./run.sh` on Linux. Both build a small [helper](../scripts/BuildHelper/Program.cs)
+with the installed SDK, restore Desktop in locked mode, build only its Debug project
+graph and run the resulting DLL once. The console waits for Desktop to close.
+The [temporary build](#temporary-builds) is disposable, so each launch recompiles
+the application even if you kept a previous build. The NuGet package cache is shared.
+Temporary builds disable automatic MSBuild response files, including
+`Directory.Build.rsp` above the checkout. The bootstrap, restore, build and test
+commands inherit only the [SDK environment](../scripts/BuildHelper/sdk-environment.txt)
+needed for system paths, .NET, NuGet, networking, locale and tests. This keeps
+inherited properties such as `OutDir`, `PdbFile` and `ErrorLog` from redirecting
+output into shared builds. Use `TAUTICK_*` for project-specific test variables.
+Desktop receives the original environment. Direct SDK and IDE builds keep
+their normal settings.
 
-For explicit developer stages, run from the repository root in Bash or PowerShell:
+For incremental development, use your IDE or run these stages from the repository
+root in Bash or PowerShell. These commands reuse the usual project `bin` and `obj`
+directories. After a restore, repeat just the stages you need.
 
 ```sh
 dotnet restore TauTick.slnx --locked-mode
@@ -74,7 +87,7 @@ in addition to the native libraries, then run:
 xvfb-run -a python3 scripts/smoke-linux.py
 ```
 
-This starts the built Debug executable, checks that its native X11 window is mapped,
+This needs the conventional Debug build above. It starts the built executable, checks that its native X11 window is mapped,
 sends `WM_DELETE_WINDOW`, and requires normal process exit with code 0. Use a
 dedicated Xvfb display as shown. It is a native lifecycle check, not a visual
 review, interactive desktop test, or performance measurement. The xUnit chart
@@ -95,6 +108,85 @@ dotnet restore tests/TauTick.Desktop.Native --locked-mode
 
 Ordinary validation uses locked mode. Release builds use `-c Release` consistently
 on build, test and run commands.
+
+### Temporary builds
+
+For a worktree check or CI job, run either command from the repository root.
+Use the same Git and SDK installation as for Desktop.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run.ps1 verify
+```
+
+```sh
+bash ./run.sh verify
+```
+
+`verify` does a locked solution restore, Debug build and solution test without
+repeating earlier stages or opening Desktop. All stages share one absolute
+`--artifacts-path`. Collect each test project's `<project>.trx`, `<project>.log`
+and test host logs from the printed `Reports` directory. The parallel runners
+write separate files there. They survive build cleanup. Archive or remove
+that directory yourself when finished. For the CSV sample verifier you can pass
+`--reader` with a retained build's `artifacts/bin/TauTick.Databento.Verify/debug/TauTick.Databento.Verify.dll`.
+The candle verifier still builds its own conventional Release executable.
+
+The scripts accept the same arguments on both platforms. Omit the command to
+launch Desktop. Optional `--task` and `--pr` labels use letters, digits, dots,
+underscores and hyphens. Reusing them is safe, including on a detached HEAD.
+
+```sh
+bash ./run.sh --retention keep
+bash ./run.sh verify --retention on-failure --task TAU-72 --pr 123
+```
+
+The first applicable setting wins. Use `--retention` for one invocation,
+`git config --local buildhelper.retention on-failure` for this clone (normally
+shared by linked worktrees), or `git config --global buildhelper.retention discard`
+for your user. Use `git config --local --unset buildhelper.retention` or the
+corresponding `--global` command to clear a preference. The helper reads these
+settings without writing them and prints the value and source. An invalid
+selected value stops the run before the application or solution is built.
+
+- `discard` (default) removes the run directory even on failure.
+- `on-failure` retains failed or interrupted runs.
+- `keep` retains every run. Remove a retained directory manually when finished.
+
+The printed `Run` path is under `TauTick.Build` in local application data
+(`%LOCALAPPDATA%` on Windows, `$XDG_DATA_HOME` or `~/.local/share` on Linux).
+The parent directories identify the host and absolute worktree path. Each run
+owns a unique directory. Use a separate profile for each simultaneous Desktop
+session if you need independent workspace settings. Build isolation leaves
+Desktop's normal workspace location unchanged.
+
+Close Desktop normally to save the workspace. Use Ctrl+C to cancel a command
+when necessary. Cancellation can terminate the child process before it saves.
+If you signal only the Bash launcher during the initial helper build, it waits
+for the SDK to finish, removes the temporary build and exits without launching Desktop.
+In Windows PowerShell, Ctrl+Break can open the debugger.
+
+After a forced stop or file lock, run `bash ./run.sh list` in the same checkout
+and profile. Run `bash ./run.sh clean` to retry removal of abandoned disposable
+runs there. On Windows append `list` or `clean` to the PowerShell launch command.
+The helper checks its ownership record, exclusive access and recorded processes.
+It disables shared build servers for the temporary SDK commands. Workers inherit
+a lock on `workers.lock`, so even if their parent exits unexpectedly, cleanup
+waits for the last handle to close. A short Desktop session can finish while a
+background build tool is still running. After success the helper waits up to
+one minute for workers to exit. After failure or cancellation it waits up to
+one second. If cleanup skips an active worker, retry `clean` after that worker
+exits. The helper also skips retained or uncertain
+runs (including older ownership records without a worker lock) and refuses
+links and junctions.
+Release file locks before retrying. Cleanup errors identify the path separately
+and do not replace the original command's exit code. The scripts also remove
+their own temporary helper builds on exit. A hard kill of the shell itself can
+leave a small `tautick-helper-*` directory in system temp, which these commands
+do not scan.
+
+To check the helper itself, run `python -B scripts/test_build_helper.py -v`
+with Python 3 (use `python3` on Linux). It uses disposable Git repositories and
+a small console project in place of Desktop.
 
 ## Native visual checks on Linux
 
