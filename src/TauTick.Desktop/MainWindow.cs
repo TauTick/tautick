@@ -13,7 +13,7 @@ using TauTick.UI;
 
 namespace TauTick.Desktop;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly TextBlock _status = new() { Name = "WorkspaceStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tauCaption" }, Margin = new(8, 4) };
     private readonly TextBlock _appearanceWarning = new()
@@ -100,19 +100,28 @@ public sealed class MainWindow : Window
         var header = new StackPanel { Children = { _header, _status, recovery, _appearanceWarning } };
         _status.IsVisible = false;
         var root = new DockPanel(); DockPanel.SetDock(header, Avalonia.Controls.Dock.Top);
-        root.Children.Add(header); root.Children.Add(_content); Content = root;
+        root.Children.Add(header);
+        root.Children.Add(new Panel { Children = { _content, _overlay } });
+        Content = root;
         _tabs.AddRequested += () => Controller.AddTab(Model);
         _tabs.NewChartRequested += () => { if (Model.SelectedTab is { } tab) Controller.AddWidget(tab); };
-        _tabs.SelectionRequested += id => Controller.SelectTab(Model, Model.Tabs.Single(t => t.Id.ToString() == id));
+        _tabs.SelectionRequested += id =>
+        {
+            // Enter or Space on a focused header must not commit a drag preview.
+            if (DragSource is null) Controller.SelectTab(Model, Model.Tabs.Single(t => t.Id.ToString() == id));
+        };
         _tabs.CloseRequested += id => Controller.CloseTab(Model.Tabs.Single(t => t.Id.ToString() == id));
         _tabs.DetachRequested += id => Controller.DetachTab(Model.Tabs.Single(t => t.Id.ToString() == id));
         _tabs.RenameRequested += (id, name) => Controller.Rename(Model.Tabs.Single(t => t.Id.ToString() == id), name);
-        _tabs.DragMoved += drag => Drag(drag, false);
-        _tabs.DragCompleted += drag => Drag(drag, true);
-        _tabs.DragCancelled += ClearInsertion;
+        WireDocking();
         Controller.Changed += Refresh;
         Controller.PersistenceCompleted += PersistenceCompleted;
-        Activated += (_, _) => Controller.ActivateWindow(Model);
+        Activated += (_, _) =>
+        {
+            // Switching windows during capture or opening the selector moves
+            // keyboard focus but keeps the workspace selection.
+            if (_tileSource is null && DragSource is null) Controller.ActivateWindow(Model);
+        };
         Opened += async (_, _) =>
         {
             TrackBounds();
@@ -122,7 +131,7 @@ public sealed class MainWindow : Window
         PositionChanged += (_, _) => TrackBounds(); SizeChanged += (_, _) => TrackBounds();
         Closing += async (_, e) =>
         {
-            _tabs.CancelDrag();
+            CancelDocking();
             if (_allowClose || Store is null) return;
             if (Controller.Windows.Count > 1 && !Controller.PersistenceBusy) return;
             e.Cancel = true;
@@ -156,7 +165,7 @@ public sealed class MainWindow : Window
 
     // Dock replaces presenters during layout. Resolve the surviving surface
     // after that work, unless the user has left this window or tab.
-    internal void FocusAfterPaneClose(ContentTab tab)
+    internal void FocusAfterLayout(ContentTab tab)
     {
         Dispatcher.UIThread.Post(() =>
         {
@@ -179,7 +188,7 @@ public sealed class MainWindow : Window
     {
         if (Controller.IsClosed) return;
         _tabs.SetTabs(Model.Tabs.Select(t => new ContentTabItem(t.Id.ToString(), t.Title)), Model.SelectedTabId?.ToString());
-        var selected = Model.SelectedTab;
+        var selected = _hover ?? Model.SelectedTab;
         if (!ReferenceEquals(selected, _presentedTab))
         {
             ReleaseContent();
@@ -189,29 +198,6 @@ public sealed class MainWindow : Window
         if (Controller.Notice is { } notice) SetStatus(notice);
         Title = "TauTick — Workspace";
     }
-    private void Drag(ContentTabDrag drag, bool complete)
-    {
-        var tab = Controller.Tabs.FirstOrDefault(t => t.Id.ToString() == drag.Id);
-        if (tab is null) { ClearInsertion(); return; }
-        // Only the foremost workspace window under the pointer can receive a drop.
-        // A covered strip behind another window's ordinary content is not a target.
-        var hit = Controller.Windows.OrderByDescending(w => w.ActivationOrder).FirstOrDefault(w => Contains(w, drag.Position));
-        var insertion = hit?.Host?._tabs.InsertionAt(drag.Position);
-        foreach (var window in Controller.Windows)
-        {
-            window.Host?._tabs.ShowInsertion(window == hit ? insertion : null);
-        }
-        if (!complete) return;
-        ClearInsertion();
-        if (hit is not null && insertion is { } index) Controller.MoveTab(tab, hit, index);
-        else if (hit is null)
-            Controller.DetachTab(tab, drag.Position);
-        // A release over ordinary window content is a cancelled transfer.
-    }
-    private static bool Contains(WorkspaceWindow window, PixelPoint point) => window.Host is { IsVisible: true } host
-        && host.WindowState != WindowState.Minimized
-        && new PixelRect(host.Position, PixelSize.FromSize(host.Bounds.Size, host.RenderScaling)).Contains(point);
-    private void ClearInsertion() { foreach (var window in Controller.Windows) window.Host?._tabs.ShowInsertion(null); }
 
     private void ChooseAppearance(ThemeVariant variant)
     {

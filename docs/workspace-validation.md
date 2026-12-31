@@ -1,3 +1,420 @@
+# Chart and tab docking
+
+2026-12-30, TAU-65 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2, Dock 12.2.0.
+Desktop assembly SHA-256
+`3b2676b65a9bfe983baaf4ee397003e60316687243a35d4aca3d7fedf1370dcd`.
+Used disposable version 3 workspaces, blank charts and the
+[ESZ2023 M1 fixture](../tests/TauTick.Desktop.Tests/Fixtures/replay-price-history.mbo.dbn.zst).
+Each native run used a private 2700 × 1800 Xvfb display, Openbox, D-Bus
+and temporary profile, with PID-scoped AT-SPI, X11 pointer and keyboard
+input and inspected captures.
+
+Linux [docking walkthrough](workspace.md#dock-a-chart-or-tab) at 100%:
+
+1. Detach the right chart of split A and bring it back by its grip.
+   The remaining chart expanded to 1050 DIP, then the two panes occupied
+   524 and 525 DIP with a 1 DIP divider. Release A on inactive B and
+   choose **Bottom**. Ctrl+I opened Indicators. Drag B outside and back
+   to the original **+**. The returned tab contained the same three chart
+   IDs. The other windows retained usable empty tabs.
+2. With eight fresh pairs of split A and single-chart B, try all four
+   choices in one window and again across windows. Both headers remained
+   until a choice. Escape restored the two source panes. Each confirmed
+   split placed both A charts together on the previewed side. Exit saved
+   four tabs in one window and five in the other, including an unrelated
+   chart. Restart restored the arrangement with 25 charts.
+3. Exercise wheel zoom, plot and axis drags and **Fit**. A divider drag
+   starting 2 DIP beside the line moved it 65 DIP. Cancel a grip drag
+   with Escape, fill a chooser, group into a chart and insert a separate
+   tab. Drag A past B’s header to the top of B’s right pane. Release
+   split only that pane. Save **Docked**, close one chart, load and
+   restart. The three chart rectangles matched the original drop.
+
+At 200% in Dark, a 560 × 490 DIP window with nine tabs kept the arrows,
+append line, **+**, grip and close control visible. Dropping a chart on
+**+** made it the tenth tab. The reserved header area moved the window.
+The [gallery record](../samples/TauTick.UI.Gallery/VALIDATION.md#chart-grip-and-tab-drop-feedback)
+covers the shared controls and live reload.
+
+Inspected headless Skia renders at 560 × 500 and 1200 × 740 showed the
+highlight, right-side preview and resulting split beside a deliberate empty
+pane. The narrow blank toolbar now uses a shorter prompt and reserves
+full-size grip and close targets. [Desktop tests](../tests/TauTick.Desktop.Tests/DockingTests.cs)
+compare the preview with the final pane bounds and cover overlapping detached
+windows, capture loss, invalid drops, repeated transfers during an import,
+shortcut ownership and a paused group with VWAP and a manual price range
+after disk restore. [Shared tests](../tests/TauTick.UI.Tests/DockingPresentationTests.cs)
+check the two strip targets and compact sizing.
+
+### Restored windows and mixed input
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Corrected
+Desktop assembly SHA-256
+`989e51ff582fffe0aae7db0a77257b04aa5476bbed55e5b4bb774743fa0dbbb7`.
+All 11 new Desktop cases reproduced failures before the corrections. The
+corrected build passed all 539 Desktop and 47 shared UI tests.
+
+1. Restore three windows, the last two at identical bounds. Before activating
+   either destination, drag a chart from the first to the visible third.
+   The covered second window previously received the chart. With native
+   stacking order, the third showed the preview and saved both charts as
+   a group. The second stayed empty on startup and after loading a named
+   workspace.
+2. Drag split A via inactive B to its right edge. Shift+Tab moved focus to
+   Menu and previously defeated Escape. Escape now cleared the preview before
+   release. The saved workspace kept both tabs and their original selections.
+3. Repeat with a grip and press Tab eight times while holding. Focus used
+   to select B’s toolbar. The preview now leaves the active chart alone.
+   In one window and across windows, cancellation preserved the saved tree,
+   pane proportions and focus. Ctrl+I opened Indicators for the original
+   chart. Automated cases also forced capture loss and invalid drops.
+4. Open **Tile tab**, Tab to **Left**, point at **Right**, then move off the
+   buttons. Enter previously applied **Left**. It now placed both A charts
+   on the previewed right side. Focusing **Cancel** cleared the preview and
+   Enter kept both layouts. The eight same-window and cross-window choices
+   again saved the expected side, tab IDs and all 25 unique chart IDs.
+
+### Inactive sources, small panes and keyboard activation
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`230861f0dc6f03dd2d13e7292ace50c56c557a1cc9ae5535f1a944a1f09f6229`.
+Inspected native captures and compared saved chart IDs and layout trees.
+All 553 Desktop tests passed, including 14 new cases.
+
+1. Select B, then drag inactive split A down 10 DIP within its own header
+   before continuing to B’s top edge. A used to replace B during the drag,
+   preventing the split. The corrected preview and result matched the
+   direct path to the same point pixel for pixel. B kept all three charts.
+2. Nest three top splits in a 490 DIP window. The top pane was 55 DIP
+   high. The layout target used to cover its entire top drop zone.
+   At 16 DIP the corrected preview covered half the layout. At 17 DIP
+   it covered only the top half of that pane. Releasing there saved four
+   nested splits and five unique charts. Inspected the same transition
+   in headless Skia at widths of 560 and 900 DIP.
+3. Split a 55 DIP row or column on each outside edge. Each drop divided
+   just that pane. The two 27 DIP columns clipped toolbar controls.
+   Widening their parent restored both close buttons. Moving the inner
+   divider then changed the widths from 169 and 169 to 208 and 130 DIP
+   while the neighboring column stayed at 510 DIP. A first adjustment
+   let the edge reach the midpoint of a 28 DIP row. Reducing the outer
+   target on small panes restored grouping at the midpoint.
+4. Drag a grip or whole tab from A via B to the right edge. Press Tab
+   twice to focus B’s header, then Enter or Space. Enter used to change
+   the active chart even after Escape. The corrected drag left the saved
+   selection and Ctrl+I target intact on Escape and invalid release.
+   Across windows, the destination preview and the focused source header
+   both left their original selections intact. Automated cases also forced
+   capture loss. Outside a drag both keys switched tabs normally.
+
+### Cancelling with a key held or a menu focused
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`8c220468d4d9493afccf89f6d48524ae4c08763c64a3465621daa612841459de`.
+All 561 Desktop tests passed, including 14 for header activation and
+popups during capture. At 560 and 900 DIP, inspected headless Skia
+renders showed the same two panes immediately after Escape and after
+the final release. The two images at each width were byte-identical.
+
+1. With the right pane of A active, drag its other chart or the whole tab
+   over inactive B and on to the right edge. Tab twice to a header, hold
+   Space, press Escape, then release Space and the pointer. Previously
+   Space release selected B and redirected Ctrl+I. With the correction,
+   the quick sequences (173 and 180 ms), longer holds and invalid drops
+   preserved A’s active pane. Automated checks also covered key repeat
+   and lost pointer capture.
+2. Repeat with Enter on **+**, Shift+F10 or the Menu key on the header.
+   A popup used to consume Escape and leave the drop active. Inspected
+   captures now showed the preview with no popup, then the original
+   layout after one Escape. Also tried Shift+Tab to Menu followed by
+   Enter or Down, and Alt+M. Fresh key presses opened the menus normally
+   after cancellation.
+3. Across two windows, focus another header or **+** in the source while
+   previewing B in the destination. Both windows kept their selected tabs.
+   In 40 single-window and cross-window trials the saved pane trees, chart
+   IDs and active chart matched the starting workspace. Ctrl+I opened
+   Indicators for the original chart after each cancellation. Dropping
+   a chart on **+** still appended a tab. Enter in **Tile tab** applied
+   the previewed right split.
+
+### Keyboard focus in the tiling selector
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`12edd9815c09b4128f37a74849450cec0379f48fd2ff4a216ed877b96fea5fbf`.
+All 567 Desktop tests passed, including six new cases for held keys and
+focus during a pending choice.
+
+1. Drag split A to B’s header and hold Enter or Space through the drop.
+   Across windows, repeating Enter or releasing Space previously tiled A
+   above B. In the corrected build the selector stayed open in one and two
+   windows. Escape preserved the original pane trees, selected tabs, active
+   window and Ctrl+I target. A fresh key press applied the previewed **Left**
+   split. Switching windows before releasing Enter dismissed the selector.
+   After reopening it, the first Enter worked.
+2. With the selector open, Alt used to let focus escape to a header.
+   Alt+M followed by A could even add a chart behind the selector. On the
+   corrected build the menu stayed closed and the chart count stayed the
+   same. Ctrl+I and Ctrl+O left the selector open. After tapping Alt,
+   three Tabs focused **Right** and previewed the right half of B. Escape
+   kept A and B intact. Enter in one window and Space across windows
+   applied that split when used instead of Escape. Menus and Ctrl+I worked
+   after dismissal and after a choice.
+3. Inspected native captures and headless Skia renders at 560 and 900 DIP.
+   The keyboard focus outline matched the preview. At 560 DIP, Tab cycled
+   from **Bottom** back to **Top**. Repeated all four pointer choices in
+   one window and across windows. The saved trees placed A’s pair on the
+   chosen side and retained all 25 unique chart IDs after restart.
+
+### Holding a key from the first press or switching windows
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`1930dc14ced2db938e652e69fb8fb35e521d78682d3df93bbdbea12ac0c719d0`.
+All 579 Desktop and 48 shared UI tests passed, including capture loss
+before and after the movement threshold.
+
+1. Press split A’s header, move 3 px and hold Enter or Space. Continue
+   over B’s header and release the pointer before the key repeats. Try
+   this in one window and across windows. Also drag to B in another
+   window and press Alt+Tab before holding the key and dropping. All
+   six cases previously tiled A above B without a choice. On the corrected
+   build the selector stayed open through repeat and release. A fresh
+   press could choose **Left** and a click could choose **Right**.
+2. With the receiving window originally on C, cancel the selector or
+   press Escape during capture after switching windows. Also release on
+   an invalid target. The original workspace window regained focus.
+   The saved selections, pane trees and chart IDs matched the starting
+   state. Ctrl+I opened Indicators for the right chart in A.
+3. Directly dock A on the left of B and release the key in B’s window.
+   Ctrl+I followed the moved chart. Back in the first window, a fresh
+   key press selected another tab. An ordinary click with 3 px of movement
+   still selected its tab in Desktop and the
+   [native gallery](../samples/TauTick.UI.Gallery/VALIDATION.md#tab-presses-before-the-drag-threshold).
+
+### Keys held before the pointer press
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`fed60fa446d660931765e22563c093076c9a823827dd2109c7743b27161a23dc`.
+All 589 Desktop tests passed, including 10 new cases.
+
+1. Focus split A’s header. Hold Enter or Space for 60 ms before pressing
+   the mouse button. Drag to inactive B’s header and release within 300 ms
+   of key-down. Keep holding the key until it repeats, then release it.
+   In one window and across windows, the previous build saved A above B
+   in all four cases. On the corrected build the selector stayed open.
+   Controls with no key held or a key pressed just after mouse-down also
+   kept the selector open.
+2. Start the key in another workspace window on C, then press A and drop
+   on B. Also try switching windows while dragging. Escape and **Cancel**
+   restored the original selections, pane trees and Ctrl+I target. When
+   the only window was minimized before key release, the first fresh key
+   worked after restoring it and opening the selector. Releasing either
+   key 0, 10 or 50 ms after a cross-window drop also left the choice open.
+3. Inspected the **Left** preview with keyboard focus and the **Right**
+   preview under the pointer. A fresh key press or click placed A’s two
+   charts on the previewed side. In an 850 DIP window, the width of
+   the placed pair matched the preview within 1 DIP. The saved workspace
+   kept B’s name, each chart ID appeared once and Ctrl+I followed A’s
+   active chart. After a direct edge drop, a fresh key could still
+   select a tab back in the source window.
+4. In headless Skia, start holding Enter before the pointer press.
+   At 560 DIP, the focus outline matched the preview on **Right** and
+   after Tab wrapped to **Top**. Escape restored A’s split. At 900 DIP,
+   a fresh Enter on **Right** placed both charts in the right half of B.
+
+### Keys pressed or released in a menu
+
+2026-12-30, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`ca5a02a5ae9a33a0e0836b32bebed044e27cd285e6c568d69cd08fcdd814f694`.
+All eight new Desktop cases failed against the previous assembly. All
+597 Desktop tests passed after the correction. Repeated the following
+checks with split A and inactive B in one window and across windows.
+
+1. Click **+**, highlight **New Tab** and hold Enter to create it. Quickly
+   drag A onto B’s header. Previously, Enter repeat tiled A above B.
+   At the default 660 ms repeat delay the corrected build kept **Tile tab**
+   open through repeat and release. With a 1600 ms delay on the private
+   display, compared holding Enter with releasing it before the drag.
+   Escape restored the selected empty tab and the original pane trees
+   in both cases.
+2. Focus **+**, press Enter to open it and release Enter in the menu.
+   Dismiss it, then drag A to B. The first new Enter used to be ignored.
+   It now activated **Cancel** or placed the pair on the previewed **Left**
+   side, just as when opening the menu by pointer or skipping it. Inspected
+   captures and verified the saved split and unique chart IDs.
+3. Hold Space in the menu and dismiss it before dragging. Also try
+   pressing Space on a header and releasing it in the menu. The held
+   key left the selector open and a fresh Space activated **Cancel**.
+   Ordinary keyboard activation of **+** with Space and Enter still worked.
+   Saved selections and the Ctrl+I target matched the original workspace
+   after cancellation.
+
+### Keys held when closing a dialog
+
+2026-12-31, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`de966d1971404c950f46cd2991c5ba6c0f43c1b551837655dab6edca555a07e8`.
+Repeated both checks with split A and inactive B in one window and
+across windows. Compared holding the key with releasing it before the drag.
+
+1. Open **Save workspace**, type a name and hold Enter to save. Quickly
+   drag A onto the middle of B’s header before the first repeat at 660 ms.
+   The previous build tiled A above B on repeat and persisted the merge
+   on exit. On the corrected build, the named save retained the original
+   layout and **Tile tab** stayed open through repeat and release.
+2. Hold Space in the name field, click **Cancel** and drag A onto B as
+   above. Previously, releasing Space accepted **Top**. The selector
+   stayed open on the corrected build and no named file was created.
+   In both checks Escape restored the original selections and Ctrl+I
+   target. The workspace saved on exit retained both pane trees and
+   every chart ID.
+3. Switch to another application with Space still down in the name
+   field, then repeat the switch just after clicking **Cancel**. Release
+   Space there and return to Desktop. Finish dismissing the dialog if
+   needed and drag A onto B. After Tab moved focus to **Left**, the first
+   new Space placed A on that side. A pointer click on **Right** after
+   the original held-key check also worked. The inspected previews and
+   final dividers agreed within one pixel.
+
+### Docking with the pointer held still
+
+2026-12-31, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`93d8a9cc049e270f383849e0c8fe577a3ea8a44a6e0128360110bc0898787c87`.
+Compared native captures, AT-SPI bounds and saved layouts with the pointer
+held still and after a one-pixel move. Inspected Skia frames as well.
+
+1. In a 625 DIP window with tabs A through J, drag split A to the
+   insertion line between B and C. Press Tab eight times without moving
+   the pointer. The strip scrolled 213 DIP. Previously the line stayed
+   visible even though release opened **Tile tab** on E. Now E lights up
+   and its chart appears before release. Escape dismissed the selector
+   with all 15 charts and the original selection intact. Scrolling back
+   with Shift+Tab restored the line and release put A between B and C.
+2. Start on B’s header instead. After the same scroll, the line appeared
+   between D and E. Release moved A there. Dragging one chart by its grip
+   put only that chart in a new tab there. With either drag, continued
+   movement from E’s highlighted header to its left edge docked directly
+   in E. Escape during the drag restored the original workspace.
+3. Give A and B two side-by-side panes each in an 850 DIP workspace.
+   Save it, then drag A to 6 DIP below B’s top edge over its left pane.
+   After four seconds the confirmation disappeared and the layout moved
+   up 23 DIP. Previously the preview stayed full width. It now changes
+   from 850 × 309 to 425 × 320 pixels. Release placed A above just the
+   left pane, within one pixel of the preview. Repeated with a chart grip
+   and across windows. Each move selected B and the moved chart. Escape
+   preserved the original selections. Checked the unchanged named save,
+   the pane trees saved on exit and one occurrence of each chart ID.
+
+### Docking with Save workspace or Indicators open
+
+2026-12-31, same base, fixtures and isolated Linux setup at 100%. Desktop
+assembly SHA-256
+`89a33332abfc1018bc27bc39390b6e71369874230e6db9d054c1a45dc76c2416`.
+Used native input, AT-SPI and inspected captures. Compared the saved
+pane trees, chart IDs, selections and **Ctrl+I** targets.
+
+1. Put split A in one window and B and C in another. Open **Save
+   workspace** on B. Drag a chart from A onto the name field, then try
+   A’s header on B’s header and press Enter. Previously the first drop
+   grouped the chart behind the dialog and the second opened a hidden
+   selector that accepted **Top**. Both now cancel without a preview or
+   selector. Drops on the exposed layout and C’s header also cancelled.
+   **Ctrl+I** still opened the original chart’s indicators after each
+   attempt. Dismiss the dialog and repeat the header drop to see the
+   choices again.
+2. Position **Indicators** over B but leave its header visible. Releasing
+   on the header with the choices covered and pressing Enter left A and B
+   intact. Moving the window aside made the selector usable. In Skia the
+   expected and rendered selector rectangles matched at 214 × 155 pixels.
+   An uncovered left edge accepted A’s split. Releasing a grip over
+   **Indicators** outside the workspace created no new window.
+3. In one window, put **Indicators** beside split A and inactive B. Drag
+   A over B’s header and on to its right edge. Hold the pointer down,
+   switch to **Indicators** with Alt+Tab, press Escape once and release.
+   Previously release still docked A. The preview now clears on Escape,
+   A’s original pair reappears and **Ctrl+I** targets the same chart.
+   Repeated with a chart grip. Both runs preserved the three chart IDs,
+   the original split and both tabs.
+
+These Linux runs preceded the combined Windows and Linux checks below.
+
+### Docking with appearance and display time zone
+
+2026-12-31, TAU-65 `a1889db4e1714e664a4b915ab0f45bffc0a8e870` combined
+with main `a0d979300ccf84555498dae965d8a33cdb952029`. Tested Git tree
+`7857ffc457fddf4ca94870834e57e92cff71ed3c` before adding the verification
+records. The exported sources matched all 447 tracked files. Debug,
+Avalonia 12.2.2, Dock 12.2.0. Locked restore and solution build passed on
+both systems with zero warnings or errors. No tests failed or skipped.
+
+| Environment | Passed with `dotnet test --no-build --no-restore` |
+| --- | --- |
+| Windows 11 Pro x64, build 26300, SDK 10.0.302 | 645 Desktop, 49 shared UI, 80 Charting |
+| Ubuntu 22.04.5 x64 on WSL2, SDK 10.0.114 | 645 Desktop, 49 shared UI |
+
+**Windows Desktop.** Used the owner's explicitly authorized session with
+disposable app storage, process-scoped UI Automation, native mouse and key
+input, and inspected client captures. Ran each scenario on a secondary
+display at 100% and 125% (96 and 120 DPI). Restored the original scale,
+pointer and focus. Started with synthetic ESZ2023, split A (M1 and M5),
+single B (M1), VWAP on M1 and a shared replay paused at record 22.
+
+1. Released A on B's header, then chose each of the four sides by pointer.
+   Repeated between windows with another split and single chart, using
+   Enter to confirm. Inspected the selector, preview and resulting splits.
+   The preview edge was within one physical pixel of the pane edge at
+   100% and two at 125%. Each destination kept its identity and acquired
+   the original split on the chosen side.
+2. Hovered over inactive tabs, grouped a chart in the center, filled an
+   empty pane and checked the vacated tab's full-width chooser. Inserted
+   a chart between headers. Dropped directly on a layout edge and moved
+   a group above just the right pane of a split. With two target windows
+   at identical bounds only the front one received the chart.
+3. Selected Dark and UTC+05:45. Detached M5, checked local space recovery,
+   returned it to the right edge, resized the divider and verified **Ctrl+I**
+   targeted M5. Detached the whole split and returned it to **+**. Each
+   vacated window offered a chooser. Tiled below B, saved, closed a chart,
+   loaded the named workspace and restarted. The layout, palette and
+   offset persisted. The paused clock showed 17:45:03.0000001 with bid
+   8 at 98 and ask 7 at 101.
+4. Cancelled with Escape after focus moved to the menu or **Indicators**.
+   Tried Cancel, outside dismissal, **Ctrl+I** during the choice and held
+   Enter or Space through a drag, New Tab or Save. No unintended tiling
+   occurred. Drops on a modal owner, Save dialog or Indicators were
+   rejected. Checked the restored selections and original pane trees.
+5. Held the pointer still while scrolling a 12-tab strip with Tab and
+   while a save message expired. The marker moved with the headers and
+   the preview changed from the layout to the pane. Checked reorder,
+   append and the timed drop. Also exercised the wheel, plot, price and
+   time axis drags, **Ctrl+0**, **Ctrl+O** and window movement.
+
+Compared saved chart IDs with the starting set and the leaves in each
+tab. Every ID appeared once. Inputs, timeframes, settings, pins, replay
+group and cursor matched. Viewports survived the moves. The separate Fit
+check cleared B's manual price range and retained A's ranges. Early
+automation runs missed the inserted header and custom chart surface.
+Repeating with positions from the adjacent controls passed at both scales.
+
+**Linux Desktop.** Used private Xvfb at 100%, Openbox, D-Bus and a
+temporary profile with AT-SPI and native input. With the three ESZ2023
+charts paused at record 5, selected Dark and UTC+05:45, previewed Right,
+cancelled, then tiled below B. Inspected the selector, result and restart.
+All three charts returned with the same replay state and the clock at
+17:45:01.0000001. Separately inspected headless Skia renders of the
+preview and result at 560 DIP in Light and the result at 1120 DIP in Dark.
+
+Windows interaction pending: no — both Desktop and the
+[native gallery](../samples/TauTick.UI.Gallery/VALIDATION.md#chart-grip-with-a-fractional-hour-clock)
+passed at both scales. These checks cover docking with regular charts.
+They do not establish physical mixed-DPI transitions, Wayland behavior
+or GPU performance.
+
 # Chart and replay display time zone
 
 2026-12-30, TAU-70 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.

@@ -255,8 +255,10 @@ public partial class ChartToolbar : UserControl
     // when the pane (independent of its host window) has room for the entire item.
     private void ArrangeActions()
     {
-        // Keep Close at full size even when the Viewbox must shrink the compact actions.
-        double width = Math.Max(180, Math.Floor(Bounds.Width) - ActionButton("CloseChart").Width);
+        // Only the middle actions shrink. A blank chart can use a shorter
+        // instrument prompt before it needs to scale down.
+        double minimum = instrument is null && message is null ? 92 : 180;
+        double width = Math.Max(minimum, Math.Floor(Bounds.Width) - ActionButton("CloseChart").Width - ActionButton("ChartGrip").Width);
         this.FindControl<Grid>("Actions")!.Width = width;
         double remaining = width;
         var state = replay;

@@ -16,6 +16,10 @@
     </Button>
     <TextBox x:Name="TabNameEditor" Width="180" MaxLength="200" MinHeight="28" Margin="1,2"
              AutomationProperties.Name="Content tab name" IsVisible="{Binding IsRenaming, ElementName=Root}" />
+    <Border x:Name="DropHighlight" IsVisible="False" BorderBrush="{DynamicResource TauAccent}"
+            BorderThickness="2" Margin="2" CornerRadius="5" IsHitTestVisible="False">
+      <Border Background="{DynamicResource TauAccent}" Opacity="0.22" />
+    </Border>
     <Border Height="3" VerticalAlignment="Bottom" Background="{DynamicResource TauAccent}" IsHitTestVisible="False"
             IsVisible="{Binding IsSelected, ElementName=Root}" />
   </Grid>

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent2;
@@ -29,6 +30,12 @@ public sealed partial class GalleryWindow : Window
         WindowHeader.ConfigureWindow(this);
         InitializeComponent();
         InitializeComponentState();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || ChromeHost.Content is not WindowHeader { Tabs.IsDragging: true } chrome) return;
+            chrome.Tabs.CancelDrag();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         KeyDown += (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.Control) return;
