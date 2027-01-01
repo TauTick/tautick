@@ -41,6 +41,8 @@ Ctrl+1 through Ctrl+7 still select controls, toolbar, settings, library, empty, 
 
 The [Layouts scene](Scenes/LayoutsScene.axaml.cs) uses a real Dock root, proportional split and document tabs. Its synthetic documents stay inside the preview. The [toolbar scene](Scenes/ToolbarScene.axaml) demonstrates the shared content tab strip and the 24 DIP toolbar with the custom chart. The two examples keep their state separate. Both use prepared, invented minute bars. [Native results and limitations](VALIDATION.md#single-pane-tabs-and-dividers)
 
+In the toolbar chart, wheel down over a candle and drag from the new blank margin. Choose **Mouse wheel → Scroll** from the chart's context menu. Check that the wheel pans the plot and still zooms over either axis. **Fit** restores the data, keeping the wheel choice. Ctrl+R creates a fresh **Zoom XY** chart. Repeat the [chart gestures](../../docs/chart-control.md#navigation-and-candle-inspection) in Layouts. [Native checks](VALIDATION.md#pointer-zoom-and-panning)
+
 The header previews a host-supplied menu. In the toolbar scene, choose **+ → New Tab**, then **Gallery → Reset scene** (`GalleryMenu` → `ResetSceneMenu`). Check that the two original tabs and synthetic chart return. Repeat with Alt+G then R. Exercise [workspace commands](../../docs/workspace.md#controls-and-acceptance-walkthrough) in Desktop.
 
 An ordinary interactive launch uses the user's desktop and identifies its PID/display/scale in the gallery footer. An isolated agent launch uses a private virtual display/bus/profile as described below; it does not appear on the user's physical desktop. The gallery never reads/writes the production workspace store.

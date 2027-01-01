@@ -1,3 +1,312 @@
+# Pointer zoom and panning
+
+2026-12-31, TAU-73 working tree on `a0d979300ccf84555498dae965d8a33cdb952029`.
+The SHA-256 of `git diff --binary HEAD -- src tests` for the first pass was
+`522fa20f7fe31f13ee79d4d2fe6ff479b5a89df43e640dbf34267311cb174b2a`.
+Ubuntu 24.04.5 x64, SDK 10.0.116, Debug, Avalonia 12.2.2 X11. Native checks
+used a private 3000 × 2150 Xvfb display, Openbox, D-Bus and temporary profile.
+AT-SPI identified controls. XTEST drove the keyboard and pointer. The following
+observations include inspected captures at 100% and 200% application scaling.
+
+- In Desktop at 100%, open a [generated day](workspace.md#generate-synthetic-data-offline)
+  for 2028-03-30 UTC, seed 314, M1. From Fit, nine downward wheel steps at the
+  plot center left 215 pixels of candles in a 1,106-pixel plot, with 446 and
+  445 blank pixels on either side. The focused Desktop test uses a fractional
+  delta for exactly five days and checks 40%, 20%, 40% with all 1,440 bars.
+  One more step and a diagonal drag from empty space moved the day right.
+  Switching to H4 kept that window and manual prices. The empty margin read
+  **No published coverage · V unknown**. A click there supplied no range endpoint
+  in the automated test.
+- Set the H4 pane to **Scroll**. Split right and open the same day at M1.
+  Choose **Load footprint detail**, Ctrl+wheel near noon, center prices on
+  97.25 and stretch the price scale. At 11:59 the 2 bid and 20 ask at 97.25
+  stayed under the crosshair through two wheel steps in and out. Pick 11:59
+  through 12:00, step four events and choose **Zoom**. Reopening at 200%
+  restored both viewports, the highlight and paused time of 11:59:25.
+  One wheel step moved the H4 candles 101 pixels across a 1,010-pixel plot.
+  The M1 wheel changed time only. Stepping to 11:59:32 changed the open
+  footprint at 97.25 from 6 to 9 ask while the price grid held. A right-axis
+  double-click reset prices with the time labels and selection still in place.
+- In the [native chart fixture](chart-control.md#reproducible-checks), open
+  `--footprints --trace-input` and inspect the row at 100 (3 bid, 2 ask).
+  On F1, two cycles of three steps in and three out over the 09:31 candle
+  kept both projected anchors within 0.000001 DIP in the input traces.
+  The plot modes, Ctrl override, immediate axis changes, left/right time
+  drags, price drag, blank-space pan, axis and plot double-clicks, Ctrl+0 and
+  F3 flat candle behaved as [specified](chart-control.md#navigation-and-candle-inspection).
+  Headless Skia frames of the same four cases at 900 × 940 DIP showed
+  quarter-tick aligned labels from 96.50 through 105.50 around the 97–105
+  candles, clear of the time ruler and a 120 DIP reserved study region.
+- In [Research](research-workspace.md), load a synthetic ESZ2025 minute CSV
+  covering 09:30–11:00 UTC on 2025-09-22. Its 83 candles and seven missing
+  minutes stayed distinct after zooming, panning and scaling the axes.
+  In paired replay, zoom and pan the upper chart and Ctrl+wheel the lower.
+  Advancing from 09:31 to 09:32 kept the two time windows independent.
+  The upper price grid held while the lower chart fitted the incoming prices.
+  [Gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#pointer-zoom-and-panning)
+  cover the shared toolbar and docked charts.
+
+On short panes a projected label inset could round to the outermost price
+at decimal precision limits. The chart now checks the measured text bounds
+before adding a level. The source and test diff SHA-256 after that change was
+`a920f712610fbfc70a26ec530d4cd5ae0d539c8eaa0c7b2e219e40492754134a`.
+A layout probe across 80 combinations of price range and pane height found
+26 labels crossing the pane boundary before the change and none after it.
+The fitted and zoomed Skia frames at both scales matched the first pass
+byte for byte. On a private 3400 × 2400 display the native chart sequence
+passed again at both scales. Reopening the same saved split, stepping replay,
+resetting prices, fitting the left pane, using Research and exercising the
+gallery also passed at 200%.
+
+The final source and test diff SHA-256 for the narrow-pane and saved-window fixes was
+`dd14f37a0d4d12b3d2b55fc3c2a2b1e1afc6d14ca706ad8ba71fe422eaa7b80e`.
+Native checks ran at 100% and 200% on private 2400 × 1800 Xvfb displays.
+
+- In Desktop, fit the same generated day in a 184 DIP pane with a 90 DIP plot.
+  At the fourth downward wheel step over the midpoint, the ruler showed
+  2028-03-29 11:07:00.4800000 UTC with the fraction on a third line.
+  Reversing the wheel reproduced the third-step capture byte for byte.
+  The chart also responded after eleven steps. Plot double-click and Ctrl+0
+  both reproduced the fitted capture.
+- In a copy of the version 3 workspace, remove only `TimeRange.StartUtcTicks`
+  from the second pane and reopen. **Chart status** explained the invalid
+  window. The day filled the plot before any input. The plot matched the
+  result of Ctrl+0 and the two wheel choices survived saving. CSV tests
+  checked both JSON paths, including an explicit start at tick zero.
+- In the [unaligned chart fixture](chart-control.md#reproducible-checks),
+  the 240, 184 and 164 DIP widths retained the full 09:30:15.0000001 UTC
+  label after ruler and plot input followed by a double-click. Headless
+  Skia also preserved the fraction at UTC+05:45 and in New York with EDT
+  in the gutter. Wider fitted and zoomed Skia frames matched the prior pass.
+
+For the wrapped price label fix, the source and test diff SHA-256 was
+`3c08e1dd70ff7b7869317e3056b57aba7be233ba3549c7bb09033f887896bc2e`.
+A probe across 3,806 layouts found 16 pairs of overlapping labels before
+the fix and none after it. No retained labels crossed the pane edges or
+moved off their price coordinates. The following checks ran at 100% and 200%.
+
+- In the 480 × 142 DIP Skia fixture, set the price range from `decimal.MinValue`
+  to five points above it. The composed frame showed a single four-line
+  quarter-tick label centered on its grid line, with no candles in view.
+  Sending the distant candles to the compositor had blanked the frame even
+  though direct bitmap drawing showed the grid.
+- Fit the same bars without a specified tick size. Apply 329 upward **Zoom XY**
+  steps at (130, 34) DIP. One complete label remained at 57.98 DIP. In Desktop,
+  a 142 DIP high generated chart and a synthetic CSV chart without a known
+  tick size reproduced the two cases. Price-axis and plot double-clicks
+  restored automatic prices. Ctrl+0 restored the generated day after zooming.
+- All 28 fitted, zoomed and narrow Skia captures matched the previous pass.
+  The native footprint runs at both scales and the split workspace, replay,
+  Research and gallery checks at 200% matched the earlier captures byte for byte.
+
+For the [VWAP drawing fix](indicators.md#extension-contracts-and-ownership),
+the source and test diff SHA-256 was
+`3edb85f9a8b2696e09a9425931e9fb4ac80885d4cafcdf4a6ae3aa12404e6598`.
+Four of 146 composed Skia frames were blank before the fix and none after it.
+At 100% and 200% the following checks passed.
+
+- In Desktop, fit a 740 × 142 DIP chart of synthetic M5 bars at 09:30 and
+  09:40 UTC. Apply 240 upward **Zoom XY** steps at (130, 85) DIP and
+  reverse one step. At both zoom levels the pane with default VWAP matched
+  the pane without studies pixel for pixel. Double-clicking the plot
+  reproduced each fitted frame, including the two separate VWAP dots.
+  A third pane restored the generated day with VWAP at the minimum decimal
+  range above. Its grid and axes remained visible and **Fit** restored prices.
+- In Skia, the segment from 110 to 95 crossed 100 at 09:31:10 even when
+  both ends lay outside the plot. The line stopped before a missing minute
+  and the isolated dot after it stayed visible. In the native footprint
+  fixture, 240 steps over price 100 kept the wick, 3 bid and 2 ask aligned.
+  In the [study demo](indicators.md#native-development-study), zooming past
+  the orange marker kept the reserved region interactive. Plot double-click
+  restored the marker at 7.
+
+For repeated wheel zoom and reversal, the source and test diff SHA-256 was
+`fddb0b10f841ccca12cbb0180c9c8a1192b82610229b98ec7930f03e596e23ba`.
+The following headless Skia and native Linux checks ran at 100% and 200%.
+
+- Fit the same generated M1 day with footprint detail in a 1054 × 566 DIP
+  Desktop chart. Wheel up at (107, 192) over the 02:19 candle. Previously the
+  97.00 row moved down 25 DIP after 180 steps and 155 DIP after 190, then
+  left the plot. The 11 bid and 0 ask now stayed centered at 192 DIP through
+  step 200. All eight captured steps from 50 through 200 matched between
+  Desktop and Skia at each scale.
+- In the native chart fixture with a 966 × 500 DIP plot, wheel up 340 times
+  on the price axis. The first downward step widened the price span from
+  `4E-26` to `6E-26`. After 50 steps the span was `4.9202E-22` and the
+  picture still matched the minimum view. After 335 steps the span was
+  about 18.14 and the candles and grid were visible in full. Time held
+  throughout. At (304, 127) in the plot, 25 reverse steps widened both
+  scales. Moving to the price axis for 25 more widened only prices.
+- A disposable fixture used 100 ns bars in the same control. With one bar,
+  the ruler widened from one UTC tick to two on the first downward step,
+  reached 20,501 ticks after 50 and returned to one on zooming in. With
+  three bars spanning 3 × 10¹⁸ ticks, the pointed instant and price 100 at
+  (336, 332) stayed within half a UTC tick and one display pixel through
+  200 steps. The time span at that point was 438 ticks.
+- Repeating the 329-step test above kept one complete label at 45.44 DIP
+  with the more precise anchor. The 3,806 layouts still had no overlapping
+  or clipped labels. The VWAP and plain charts matched at steps 190 and 240
+  and on the first reverse step.
+
+For fractional display scaling and **Scroll**, the source and test diff
+SHA-256 was
+`90fc607cbca47b38deeaf707b21ebc6a08e13938c6d086a4efc735f09af235cc`.
+The checks used 100%, 150% and 200% scaling. Positions in this set are
+physical pixels from the top left of the chart.
+
+- At 150%, fit a 1581 × 799 chart with a 1440 × 700 plot. Apply 200 upward
+  **Zoom XY** steps at (741, 662) in the native footprint fixture and
+  at (453, 515) in the candle fixture. The 100.00 row with 3 bid and 2 ask
+  and the 09:31 close at 99 stayed on the crosshair. Previously they moved
+  172 and 153 pixels respectively after 180 steps.
+- Repeat with the three 100 ns bars in a 1587 × 799 chart at (503, 466).
+  After 180 steps the pointed instant was a third of a UTC tick from the
+  pointer, down from 1,037 ticks. At 200 steps the instant and price 100
+  were on the crosshair, with 438 ticks visible. Moving the chart origin
+  500 pixels right or down in separate narrow and full-width cases kept
+  the target time and price in place too.
+- Across all three scales, 48 pairs of native Linux and headless Skia
+  captures matched pixel for pixel. All 1,800 upward steps held time to
+  within half a UTC tick. At 200% near the end of the 100 ns run, a third
+  of a tick occupied 1.22 pixels.
+- With **Scroll** and a one-tick view, ten downward steps moved forward
+  one tick and twenty upward steps moved back two. The price range stayed
+  at 99–101 and the empty views showed no candles. In the five-minute view
+  each step moved 30 seconds. In a 20-tick view, 80 wheel deltas of −0.125
+  moved forward 20 ticks, the same as one delta of −10. Reversing the
+  inputs returned to the starting window.
+
+## Pointer zoom with chart and tab docking
+
+2026-12-31, TAU-73 with TAU-65 at `ced3617`. The SHA-256 of
+`git diff --binary ced3617 -- src tests` was
+`5a009d1d1fe04c95688049289dd1c56bad8eba30d9ea00dd42ac1c7a83b94067`. Debug checks
+used Windows build 26300 with SDK 10.0.302 and the Ubuntu setup above.
+All inputs were synthetic. Native observations used keyboard and pointer
+input with inspected captures in disposable profiles.
+
+Five Charting cases initially failed on Windows. The compact pane held two
+valid labels in two cases. The tests now check each label and its separation
+from its neighbor. Two narrow rulers retained the original line height after
+resizing text. The decimal-limit grid lost its only wrapped label. After the
+[layout changes](chart-control.md#drawing-and-coordinate-decisions), the
+Windows suites passed 121 Charting, 649 Desktop and 49 UI tests. Linux
+passed 121 Charting, 146 focused Desktop and 49 UI tests. On each system,
+3,806 layouts showed no clipped, overlapping or misaligned price labels.
+Inspected Skia frames retained all seven fractional digits in the narrow
+ruler and a complete aligned label in the 480 × 142 DIP decimal-limit case.
+
+At 100% on Windows:
+
+- Zooming out nine wheel units at the midpoint left about 186 pixels of
+  candles in a 960-pixel plot, with about 40% blank on each side. Another
+  unit and a diagonal drag moved the day off-center. Switching to H4 kept
+  the window. Selecting a range ignored a blank click and then accepted
+  the 12:00 and 16:00 bars.
+- On the paused split, **Scroll** moved H4 while **Zoom** changed only M1
+  time. Stepping from 11:59:25 to 11:59:32 took the ask at 97.25 from 6 to
+  9 without moving the grid. Dragging M1 by its grip to the left of H4,
+  reversing the wheel in both panes and restarting preserved their wheel
+  choices, selection, cursor and manual prices. Double-clicking the M1
+  price scale kept its time window. **Fit** affected only H4.
+- The native chart fixture showed 3 bid and 2 ask at 100 on zoom.
+  Reversal restored the candle view within one UTC tick of the original
+  time window. Cases responded to both axes, drags in both directions
+  and plot reset. At 164 and 184 DIP the unaligned ruler retained
+  09:30:15.0000001 UTC. The one-tick view widened to two ticks and back.
+  Four 50-unit inputs over the three 100 ns bars left 437 ticks visible.
+  One reverse step widened that to 524. Price 100 and the pointed time
+  stayed within one pixel and half a UTC tick respectively.
+- Research kept the empty margin unpriced. The unpriced upper replay chart
+  accepted time zoom. After panning and advancing to 09:32, its manual
+  grid held while the lower chart refitted. In a copy of the development
+  study host, a test picker supplied five CSV bars with a gap. The reserved
+  study region accepted a click after zooming past the marker. Plot
+  double-click restored the marker at 7 and the two separate VWAP segments.
+
+Linux X11 rechecks covered the 184 DIP generated-day pane and native
+chart fixture at 100% and 200%, plus split replay, Research and the
+gallery at 100%. This Windows session reported 100% even with an
+application scale override. The follow-up below used Windows display scaling.
+
+## Compact price labels and fractional scaling
+
+2027-01-01, TAU-73 with TAU-65. After the compact layout fix, the SHA-256
+of `git diff --binary ced3617 -- src tests` was
+`ee07fbd198a7b012bbf66b77cdf7bbde17f31dc3ba5ac8606a59c7b883731490`.
+On the Debug setups above, Windows passed 124 Charting, 649 Desktop and
+49 UI tests. Linux passed 124 Charting, 146 focused Desktop and 49 UI
+tests. Neither run skipped any cases. The Windows numeric, anchor and
+layout probe passed 42,726 checks. The Linux sweep of 3,806 layouts found
+no clipping, overlap or misplaced prices.
+
+Two short plots previously lost every price label and horizontal grid line
+when the wrapped text was taller than the plot. With the [smaller text
+retry](chart-control.md#drawing-and-coordinate-decisions), inspected Skia
+frames and native captures showed a complete label and matching grid line
+clear of the time ruler in both cases. Native checks ran at 100% and 150%
+on Windows and Linux X11, using temporary profiles and synthetic data.
+
+- In a 480 × 112 DIP chart without a known tick size, zoom in 230 individual
+  steps at (130, 34) DIP over the four candle cases.
+- In a 480 × 125 DIP chart with a quarter-point tick, restore manual prices
+  from `decimal.MinValue + 3` through `decimal.MinValue + 7`. The middle
+  label ended in 330.00. At 150% the window height rounded to the nearest
+  physical pixel on each platform.
+
+At 150% on Windows, the native test window reported 144 DPI and Avalonia
+reported a render scale of 1.5. Desktop, Research and the gallery used
+the application assemblies in disposable hosts. Inspected captures and
+event traces covered direct pointer and keyboard input. For precise
+sequences, the fixtures sent individual `WM_MOUSEWHEEL` messages through
+their own Win32 window procedures. For Ctrl+wheel, the fixture sent the
+messages while Ctrl was held during a keyboard shortcut.
+
+- In **Zoom XY**, **Zoom** and **Scroll**, the chart received Control on
+  all six wheel events. Each up/down pair took the view from 300 seconds
+  to 250 and back, keeping prices at 97–105.
+- Over 200 upward steps and 30 reverse steps, 09:31:30 and price 99 stayed
+  within one pixel of (453, 515) in physical pixels. The first reverse step
+  widened both axes. Another 200 steps kept price 100 over the footprint
+  with 3 bid and 2 ask. With the three 100 ns bars, the wide view and the
+  narrow view shifted right by 500 pixels both ended at 438 ticks after
+  200 steps. The pointed bar and price stayed within one physical pixel.
+- In **Scroll**, ten down and twenty up moved a one-tick view forward one
+  tick and back two. In a 20-tick view, 80 deltas of −0.125 moved forward
+  20 ticks. Reversing the inputs restored the original window.
+- On the generated M1 day above, 200 upward steps narrowed the view to
+  one minute. Inspection kept the 02:19 candle and showed 11 bid and
+  0 ask at 97.00. The first reverse step widened the view to 72 seconds.
+  After 30 reverse steps the candle still read 42 volume.
+- On the paused split, **Scroll** from an empty margin moved H4 only.
+  **Zoom** changed M1 time only. After scaling prices, stepping to
+  11:59:32 took the ask at 97.25 from 6 to 9. Both panes retained their
+  modes, time windows and manual prices across restart. In Research,
+  zooming out and back over the minute CSV restored the view with 83
+  priced and seven missing intervals. See also the [gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#pointer-zoom-and-panning).
+
+## Fitted charts spanning one price tick
+
+2027-01-01, TAU-73 with TAU-65. The SHA-256 of
+`git diff --binary ced3617 -- src tests` was
+`7fa34086083918071cf1249d0c71e32a7157f7cd2663fbdff94797b15e19e899`.
+The 480 × 160 DIP regression test initially found no labels on Windows
+because the normal text inset excluded both ticks. After recalculating
+the levels with the smaller font, the Skia test found both labels and
+sampled their grid lines outside the candle body on Fit and manual restore.
+
+On Windows at 96 and 144 DPI and Linux X11 at 100% and 150%, inspected
+native captures of two M1 candles showed 100.00 and 100.25 with matching
+horizontal lines clear of the time ruler. Restoring 100.05–100.20 left
+the price axis empty as expected for a 0.25 tick. Restoring 100.00–100.25
+brought back both labels and lines. The two wrapped-label cases above also
+kept a price and grid line at both scales.
+
+The Debug build passed on both platforms. Windows passed 125 Charting,
+649 Desktop and 49 UI tests. Linux passed 125 Charting, 146 focused Desktop
+and 49 UI tests. Neither run skipped any cases. The layout sweep on each
+platform found no overlaps, clipping or misplaced prices in 3,806 layouts.
+
 # Chart and tab docking
 
 2026-12-30, TAU-65 working tree on `7a48910fe9f1afe9413837d5a58aacda598f6d93`.

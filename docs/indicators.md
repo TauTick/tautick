@@ -97,9 +97,16 @@ study and one third of chart height collectively) separately from docking panes.
 Renderers draw after candles and axes, before inspection. Later instances are drawn
 above earlier ones and receive ordinary clicks first. The chart dispatches the renderer’s
 `PointerPressed` callback after ruling out a drag and, inside the plot, a double-click reset.
-A handled click consumes bar selection. Wheel navigation belongs to the candle plot.
+A handled click consumes bar selection. [Wheel navigation](chart-control.md#navigation-and-candle-inspection) applies to the price plot and its two axes. The reserved study region stays outside those hit areas.
 
-Render uses only prepared results. `DrawingContext` supports filled geometry, text,
+Render uses only prepared results. Bound geometry before submitting it to
+Avalonia. A plot clip alone can leave extreme offscreen coordinates in the
+compositor's drawing bounds and blank the chart. VWAP skips distant dots
+and clips each crossing segment along its original slope. It keeps the original
+points for the next segment and starts a new line with a dot after a gap.
+This leaves the values and pointer transforms unchanged.
+
+`DrawingContext` supports filled geometry, text,
 images and arbitrary paths. For direct Skia work, submit an `ICustomDrawOperation`
 through `DrawingContext.Custom`, acquire `ISkiaSharpApiLeaseFeature` from its
 `ImmediateDrawingContext`, and release the lease in the render callback. Such an

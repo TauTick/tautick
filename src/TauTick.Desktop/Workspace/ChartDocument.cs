@@ -26,7 +26,7 @@ public sealed partial class ChartDocument : IChartDocument
     internal UnreadableChartInput? UnreadableInput { get; private set; }
     internal const string InputRecoveryNotice = "The saved input reference could not be read. Choose a replacement instrument.";
     private ChartTimeRange? _range;
-    // Keep the requested interval while a wider candle or a shorter extent constrains it.
+    // Keep the requested interval while a wider candle constrains it.
     private ChartTimeRange? _requestedRange;
     private string _year = "";
 
@@ -80,6 +80,7 @@ public sealed partial class ChartDocument : IChartDocument
             : throw new InvalidOperationException("Contract selection requires a chart window.");
     public ChartTimeRange? VisibleTimeRange => _range;
     internal ChartPriceRange? ManualPriceRange { get; private set; }
+    internal ChartWheelMode WheelMode { get; private set; }
     public bool IsClosed => Session.IsClosed;
     public bool IsRestoring { get; private set; }
     public CsvViewerSession Session { get; }
@@ -110,6 +111,14 @@ public sealed partial class ChartDocument : IChartDocument
     internal event Action? FitRequested;
 
     internal void SurfaceCreated(BarChart chart) => LatestChart = chart;
+
+    internal void SetWheelMode(ChartWheelMode mode)
+    {
+        VerifyAccess();
+        if (IsClosed || WheelMode == mode || !Enum.IsDefined(mode)) return;
+        WheelMode = mode;
+        Changed?.Invoke();
+    }
 
     internal void SetVisibleTimeRange(ChartTimeRange? range) => SetViewport(range, ManualPriceRange);
 
@@ -180,6 +189,7 @@ public sealed partial class ChartDocument : IChartDocument
         {
             ReplayOrigin = Replay is null && HasSavedReplay ? savedReplayOrigin : new(Replay?.GroupId),
             PinnedPriceNanos = PinnedPriceNanos,
+            WheelMode = WheelMode,
             UnreadableReplay = UnreadableReplay, UnreadableInput = UnreadableInput
         };
     }
@@ -189,6 +199,7 @@ public sealed partial class ChartDocument : IChartDocument
         IsRestoring = state.Input is not null;
         PinnedPriceNanos = state.Input is not null && state.PinnedPriceNanos != long.MaxValue ? state.PinnedPriceNanos : null;
         TimeframePreference = Enum.IsDefined(state.Timeframe) ? state.Timeframe : ChartTimeframe.M5;
+        WheelMode = state.WheelMode is { } mode && Enum.IsDefined(mode) ? mode : ChartWheelMode.ZoomXY;
         UnresolvedGroup = state.ReplayGroup;
         UnresolvedReplay = state.Replay;
         UnreadableReplay = state.UnreadableReplay;
@@ -235,12 +246,12 @@ public sealed partial class ChartDocument : IChartDocument
         else await Session.RestoreAsync(state.Input, null, restoreAnchors);
         IsRestoring = false;
         if (IsClosed) return null;
-        if (Extent is { } extent)
+        if (Extent is not null)
         {
-            if (state.TimeRange is { } range && range.StartUtcTicks >= extent.StartUtcTicks
-                && range.EndUtcTicks <= extent.EndUtcTicks && range.EndUtcTicks > range.StartUtcTicks
-                && range.EndUtcTicks - range.StartUtcTicks >= (Dataset?.Interval ?? Source?.Timeframe.Width() ?? FiveMinuteBars.Width).Ticks) _range = range;
-            else if (state.TimeRange is not null) Notice = "The saved viewport was invalid; the verified data was fitted.";
+            var interval = Source?.Timeframe.Width() ?? Dataset?.Interval ?? FiveMinuteBars.Width;
+            if (state.TimeRange is { } range && range.IsValidFor(interval)) _range = range;
+            else if (state.TimeRange is not null || state.UnreadableTimeRange)
+                Notice = "The saved viewport was invalid; the verified data was fitted.";
             if (state.ManualPriceRange is { } price)
             {
                 if (price.High > price.Low) ManualPriceRange = price;

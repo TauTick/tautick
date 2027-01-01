@@ -724,10 +724,15 @@ public sealed partial class WorkspaceReplayTests
             window.UpdateLayout();
             var center = chart.TranslatePoint(chart.PreparedLayout!.Plot.Center, window)!.Value;
             window.MouseWheel(center, new(0, 2), RawInputModifiers.Control);
+            Assert.Equal(manual, chart.ManualPriceRange);
+            window.MouseWheel(center, new(0, -4.5));
+            Assert.True(chart.VisibleTimeRange!.StartUtcTicks < document.Extent!.StartUtcTicks);
+            Assert.NotEqual(manual, chart.ManualPriceRange);
             window.MouseDown(center, MouseButton.Left);
             window.MouseMove(center + new Vector(20, 30), RawInputModifiers.LeftMouseButton);
             window.MouseUp(center + new Vector(20, 30), MouseButton.Left);
             var shifted = chart.ManualPriceRange;
+            var shiftedTime = chart.VisibleTimeRange;
             Assert.NotEqual(manual, shifted);
             Assert.Equal(first.Cursor, document.Frame!.Cursor);
             Assert.Equal(barsBefore, chart.Dataset!.Bars);
@@ -752,6 +757,7 @@ public sealed partial class WorkspaceReplayTests
             document.Play();
             await Until(() => document.Frame?.Cursor?.Record == 5);
             Assert.Equal(shifted, chart.ManualPriceRange);
+            Assert.Equal(shiftedTime, chart.VisibleTimeRange);
             Assert.Equal(document.Frame!.Dataset!.Bars, chart.Dataset!.Bars);
             await document.Studies.Pending;
             Assert.Equal(StudyStatus.Ready, study.Status);

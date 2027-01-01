@@ -54,11 +54,15 @@ internal static class WorkspaceReplayJson
         }
         var unreadable = new Dictionary<Guid, UnreadableChartReplay>();
         var inputs = new Dictionary<Guid, UnreadableChartInput>();
+        var invalidRanges = new HashSet<Guid>();
         foreach (var chart in ChartObjects(json, legacy: version == 1))
         {
             var id = chart["Id"]?.GetValue<Guid>() ?? throw new JsonException("Missing chart identity.");
             if (TakeUnreadableInput(chart) is { } input) inputs.Add(id, input);
             RemoveUnreadable<long>(chart, nameof(ChartState.PinnedPriceNanos));
+            RemoveUnreadable<Charting.ChartWheelMode>(chart, nameof(ChartState.WheelMode));
+            if (RemoveUnreadable<Charting.ChartTimeRange>(chart, nameof(ChartState.TimeRange)) is not null)
+                invalidRanges.Add(id);
             bool missingMembership = requiresReplayFields && !chart.ContainsKey("ReplayGroup");
             bool missingSetup = requiresReplayFields && !chart.ContainsKey("Replay");
             var membership = RemoveUnreadable<Guid>(chart, "ReplayGroup");
@@ -76,6 +80,7 @@ internal static class WorkspaceReplayJson
         {
             chart.UnreadableReplay = unreadable.GetValueOrDefault(chart.Id);
             chart.UnreadableInput = inputs.GetValueOrDefault(chart.Id);
+            chart.UnreadableTimeRange = invalidRanges.Contains(chart.Id);
         }
         return state with { UnreadableGroups = groups };
     }

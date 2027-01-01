@@ -30,7 +30,9 @@ internal sealed class SyntheticRenderer(Levels levels) : IStudyRenderer
         Last = context;
         drawing.DrawRectangle(Brushes.Teal, null, context.ReservedRegion);
         drawing.DrawText(new(levels.Caption, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, context.Font, 14, context.Foreground), context.ReservedRegion.TopLeft);
-        drawing.DrawEllipse(Brushes.Orange, null, new(context.Plot.Center.X, context.PriceY(levels.Price)), 8, 8);
+        var point = new Point(context.Plot.Center.X, context.PriceY(levels.Price));
+        if (context.Plot.Inflate(8).Contains(point))
+            drawing.DrawEllipse(Brushes.Orange, null, point, 8, 8);
     }
     public string? HitTest(Point point, StudyDrawingContext context) => context.ReservedRegion.Contains(point) ? $"Synthetic level {levels.Price}" : null;
     public bool PointerPressed(Point point, StudyDrawingContext context)

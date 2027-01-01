@@ -70,12 +70,13 @@ internal sealed record WorkspaceSource(InstrumentIdentity Instrument, DataSource
 
     internal ChartTimeRange ConstrainTimeRange(ChartTimeRange? requested)
     {
-        if (requested is null) return Extent;
+        if (requested is null || !requested.IsValidFor(TimeSpan.FromTicks(1))) return Extent;
+        var span = Timeframe.Width().Ticks;
         var duration = requested.EndUtcTicks - requested.StartUtcTicks;
-        var span = Math.Clamp(duration, Timeframe.Width().Ticks, Extent.EndUtcTicks - Extent.StartUtcTicks);
-        // Expand about the original midpoint. Only move it if an edge would fall outside the loaded data.
+        if (duration >= span) return requested;
+        // A wider bar expands about the original focus, including beyond the loaded edges.
         var start = Math.Clamp(requested.StartUtcTicks + (duration - span) / 2,
-            Extent.StartUtcTicks, Extent.EndUtcTicks - span);
+            0, DateTimeOffset.MaxValue.Ticks - span);
         return new(start, start + span);
     }
 

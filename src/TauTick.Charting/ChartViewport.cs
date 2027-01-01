@@ -60,17 +60,17 @@ internal sealed record ChartViewport
 
 internal static class PriceTicks
 {
-    public static IReadOnlyList<decimal> Create(ChartViewport viewport, int intervals, decimal? tickSize = null)
+    public static IReadOnlyList<decimal> Create(ChartPriceRange range, int intervals, decimal? tickSize = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(intervals, 1);
         if (tickSize is <= 0) throw new ArgumentOutOfRangeException(nameof(tickSize));
-        if (tickSize is null && viewport.Low == viewport.High) return [viewport.Low];
+        if (tickSize is null && range.Low == range.High) return [range.Low];
         // Use exact integer units for the lattice. Both a range across the two
         // decimal extrema and the tick index at a large offset can overflow decimal.
         var tick = tickSize ?? 0.0000000000000000000000000001m;
-        byte scale = Math.Max(tick.Scale, Math.Max(viewport.Low.Scale, viewport.High.Scale));
-        var low = Units(viewport.Low, scale);
-        var high = Units(viewport.High, scale);
+        byte scale = Math.Max(tick.Scale, Math.Max(range.Low.Scale, range.High.Scale));
+        var low = Units(range.Low, scale);
+        var high = Units(range.High, scale);
         var span = high - low;
         // Find the finest decimal quantum representable across the viewport.
         // At decimal.MaxValue a quarter-tick axis must advance in whole units.
@@ -178,20 +178,43 @@ internal readonly record struct VisibleBarRange(int Start, int End)
     }
 }
 
-internal readonly record struct ChartCoordinates(ChartViewport Viewport, double Left, double Top, double Width, double Height)
+internal readonly record struct ChartCoordinates(ChartViewport Viewport, double Left, double Top, double Width, double Height,
+    double Scaling = 1)
 {
     public double X(long ticks) => Left + Viewport.TimeFraction(ticks) * Width;
     public double CenterX(Bar bar) => Left + ((bar.StartUtc.Ticks - Viewport.StartTicks) + bar.Interval.Ticks / 2.0)
         / (Viewport.EndTicks - Viewport.StartTicks) * Width;
     // Eight percent headroom at each end. A flat dataset sits in the center without invented prices.
     public const double PriceHeightFraction = 0.84;
-    public double Y(decimal price) => Top + (0.92 - PriceHeightFraction * Viewport.PriceFraction(price)) * Height;
+    private const double PriceBottom = 0.92;
+    public double Y(decimal price) => Top + (PriceBottom - PriceHeightFraction * Viewport.PriceFraction(price)) * Height;
+    public double PriceFractionAt(double y) => (PriceBottom - (y - Top) / Height) / PriceHeightFraction;
+
+    // At fractional scaling, even whole pixels can be repeating fractions in
+    // logical coordinates. Recover pixel units before converting to decimal,
+    // retaining any subpixel position, then divide only once.
+    private decimal Pixels(double logical) => (decimal)(logical * Scaling);
+    public decimal TimeFractionAt(double x, double origin = 0) => (Pixels(x) - Pixels(origin) - Pixels(Left)) / Pixels(Width);
+    public decimal PriceAnchorFractionAt(double y, double origin = 0)
+    {
+        var height = Pixels(Height);
+        var fromTop = Pixels(y) - Pixels(origin) - Pixels(Top);
+        return ((decimal)PriceBottom * height - fromTop) / ((decimal)PriceHeightFraction * height);
+    }
+
+    public ChartPriceRange VisiblePrices(double inset)
+    {
+        var range = new ChartPriceRange(Viewport.Low, Viewport.High);
+        var lower = (decimal)PriceFractionAt(Top + Height - inset);
+        return new(range.Offset(range.Low, lower), range.Offset(range.High, -lower));
+    }
+
     public decimal? PriceAt(double y, decimal? tick)
     {
         if (Height <= 0 || !double.IsFinite(y)) return null;
         try
         {
-            var fraction = (decimal)((0.92 - (y - Top) / Height) / PriceHeightFraction);
+            var fraction = (decimal)PriceFractionAt(y);
             var price = Viewport.Low + fraction * (Viewport.High - Viewport.Low);
             var increment = tick ?? 0.000000001m;
             return decimal.Round(price / increment, 0, MidpointRounding.AwayFromZero) * increment;

@@ -84,12 +84,14 @@ public sealed partial class WorkspaceTests
             await owner.InitialChart.Session.OpenAsync();
             var firstPrice = new ChartPriceRange(80, 120);
             Assert.True(owner.InitialChart.LatestChart.TryRestorePriceRange(firstPrice));
+            owner.InitialChart.LatestChart.WheelMode = ChartWheelMode.Scroll;
             var second = owner.AddTab(window.Model);
             var other = owner.AddChart(second, picker: new TextPicker(Csv.Replace("ESZ5", "NQH2027")));
             await other.Session.OpenAsync();
             await WorkspaceTestUi.Ready(window);
             var secondPrice = new ChartPriceRange(150, 170);
             Assert.True(other.LatestChart.TryRestorePriceRange(secondPrice));
+            other.LatestChart.WheelMode = ChartWheelMode.Zoom;
             foreach (var tab in new[] { first, second, first, second })
             {
                 window.UpdateLayout();
@@ -104,9 +106,128 @@ public sealed partial class WorkspaceTests
                 var surface = window.GetVisualDescendants().OfType<BarChart>().Single();
                 Assert.Same(chart.Dataset, surface.Dataset);
                 Assert.Equal(tab == first ? firstPrice : secondPrice, surface.ManualPriceRange);
+                Assert.Equal(tab == first ? ChartWheelMode.Scroll : ChartWheelMode.Zoom, surface.WheelMode);
             }
         }
         finally { window.Controller.Close(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task SplitChartsReopenIndependentWheelChoicesMarginsAndManualPrices()
+    {
+        using var temp = new TempInput(Csv);
+        var host = new MainWindow(picker: new PathPicker(temp.File));
+        var owner = host.Controller;
+        host.Show();
+        try
+        {
+            await WorkspaceTestUi.Ready(host);
+            var tab = owner.SelectedTab!;
+            var left = owner.InitialChart;
+            var right = owner.AddChart(picker: new PathPicker(temp.File), pane: tab.Factory.SplitRight(tab.ActivePane));
+            foreach (var doc in new[] { left, right })
+            {
+                doc.ContractYearText = "2025";
+                await doc.Session.OpenAsync();
+            }
+            var panes = await Panes<BarChart>(host, 2);
+            static IEnumerable<MenuItem> Modes(BarChart chart) => chart.ContextMenu!.Items.OfType<MenuItem>()
+                .Single(item => item.Header as string == "Mouse wheel").Items.OfType<MenuItem>();
+            static void Select(BarChart chart, string mode) => Modes(chart).Single(i => i.Header as string == mode)
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Select(panes[0], "Scroll");
+            Select(panes[1], "Zoom");
+            var fit = left.Extent!;
+            var day = TimeSpan.TicksPerDay;
+            var wider = new ChartTimeRange(fit.StartUtcTicks - day, fit.EndUtcTicks + day * 2);
+            var blank = new ChartTimeRange(fit.EndUtcTicks, fit.EndUtcTicks + day);
+            left.SetViewport(wider, new(80, 120));
+            right.SetViewport(blank, new(95, 107));
+            var store = new WorkspaceStore(Path.Combine(temp.Directory, "navigation.json"));
+            await store.SaveAsync(owner.Capture());
+            await owner.RestoreAsync((await store.LoadAsync()).State!);
+            var reopened = await Panes<BarChart>(host, 2);
+            for (int i = 0; i < 2; i++)
+            {
+                var chart = reopened[i];
+                Assert.NotNull(chart.Dataset);
+                Assert.Equal(i == 0 ? ChartWheelMode.Scroll : ChartWheelMode.Zoom, chart.WheelMode);
+                Assert.Equal(i == 0 ? "Scroll" : "Zoom", Assert.Single(Modes(chart), item => item.IsChecked).Header);
+                Assert.Equal(i == 0 ? wider : blank, chart.VisibleTimeRange);
+                Assert.Equal(i == 0 ? new ChartPriceRange(80, 120) : new ChartPriceRange(95, 107), chart.ManualPriceRange);
+            }
+            Assert.Empty(reopened[1].PreparedLayout!.Candles);
+            reopened[1].FitToData();
+            Assert.Equal(fit, reopened[1].VisibleTimeRange);
+            Assert.Equal(wider, reopened[0].VisibleTimeRange);
+            Assert.Equal(ChartWheelMode.Zoom, reopened[1].WheelMode);
+
+            var json = JsonNode.Parse(File.ReadAllText(store.Path))!;
+            var charts = json["Windows"]![0]!["Tabs"]![0]!["Charts"]!;
+            charts[0]!.AsObject().Remove("WheelMode");
+            charts[1]!["WheelMode"] = "invalid";
+            charts[1]!["TimeRange"]!["StartUtcTicks"] = long.MinValue;
+            charts[1]!["ManualPriceRange"]!["High"] = -1;
+            File.WriteAllText(store.Path, json.ToJsonString());
+            await owner.RestoreAsync((await store.LoadAsync()).State!);
+            var recovered = await Panes<BarChart>(host, 2);
+            Assert.All(recovered, c => Assert.Equal(ChartWheelMode.ZoomXY, c.WheelMode));
+            Assert.Equal(wider, recovered[0].VisibleTimeRange);
+            Assert.Equal(fit, recovered[1].VisibleTimeRange);
+            Assert.Null(recovered[1].ManualPriceRange);
+        }
+        finally { owner.Close(); host.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedTimeEndpointsMustBeExplicitAndRecoverPerChart(bool recoveryPath)
+    {
+        using var temp = new TempInput(Csv);
+        var owner = new WorkspaceController(picker: new PathPicker(temp.File));
+        try
+        {
+            var chart = owner.InitialChart;
+            var peer = owner.AddChart(picker: new PathPicker(temp.File));
+            foreach (var document in new[] { chart, peer })
+            {
+                document.ContractYearText = "2025";
+                await document.Session.OpenAsync();
+            }
+            var fit = chart.Extent!;
+            var zero = new ChartTimeRange(0, fit.EndUtcTicks);
+            var margin = new ChartTimeRange(fit.StartUtcTicks - TimeSpan.TicksPerDay, fit.EndUtcTicks);
+            chart.SetViewport(zero, new(90, 110));
+            chart.SetWheelMode(ChartWheelMode.Scroll);
+            peer.SetVisibleTimeRange(margin);
+            var store = new WorkspaceStore(Path.Combine(temp.Directory, "timestamps.json"));
+            await store.SaveAsync(owner.Capture());
+            var saved = await File.ReadAllTextAsync(store.Path);
+            foreach (var damage in new[] { "none", "TimeRange", "StartUtcTicks", "EndUtcTicks", "malformed" })
+            {
+                var json = JsonNode.Parse(saved)!;
+                var charts = json["Windows"]![0]!["Tabs"]![0]!["Charts"]!.AsArray();
+                var target = charts.Single(c => (Guid)c!["Id"]! == chart.Id)!;
+                if (recoveryPath) target["PinnedPriceNanos"] = "invalid";
+                var range = target["TimeRange"]!.AsObject();
+                if (damage == "TimeRange") Assert.True(target.AsObject().Remove(damage));
+                else if (damage == "malformed") range["StartUtcTicks"] = "invalid";
+                else if (damage != "none") Assert.True(range.Remove(damage));
+                await File.WriteAllTextAsync(store.Path, json.ToJsonString());
+                var loaded = await store.LoadAsync();
+                Assert.Null(loaded.Error);
+                await owner.RestoreAsync(loaded.State!);
+                var restored = owner.SelectedTab!.Charts[chart.Id];
+                Assert.Equal(damage == "none" ? zero : fit, restored.VisibleTimeRange);
+                if (damage is "none" or "TimeRange") Assert.Null(restored.Notice);
+                else Assert.Contains("saved viewport was invalid", restored.Notice);
+                Assert.Equal(new ChartPriceRange(90, 110), restored.ManualPriceRange);
+                Assert.Equal(ChartWheelMode.Scroll, restored.WheelMode);
+                Assert.Equal(margin, owner.Charts.Single(c => c.Id == peer.Id).VisibleTimeRange);
+            }
+        }
+        finally { owner.Close(); }
     }
 
     [AvaloniaFact]
