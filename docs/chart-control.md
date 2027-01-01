@@ -137,7 +137,12 @@ See [pointer zoom and panning](workspace-validation.md#pointer-zoom-and-panning)
   outermost labels inside the pane, clear of the time ruler and study panes.
   If a wrapped price label would touch or overlap its neighbor, the chart
   omits that label and its grid line. The remaining levels stay at their
-  projected prices.
+  projected prices. If rounding leaves the outer levels too close to the
+  edges, the chart can use the midpoint of the inset price range when it
+  falls on a tick or the tick size is unknown. If no label fits, the chart
+  recalculates the inset and levels with text 1 DIP smaller. This also covers
+  a one-tick range where the usual inset excludes both prices, or a wrapped
+  label taller than the plot. The price gutter and plot keep their size.
   Quarter-point labels keep two decimal places (7350.00, 7350.25, 7350.50).
   At large offsets the spacing also respects the finest decimal quantum that
   can represent prices across the view. At a scale finer than one tick, only

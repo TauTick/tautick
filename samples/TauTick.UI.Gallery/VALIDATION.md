@@ -1,7 +1,7 @@
 # Pointer zoom and panning
 
 2026-12-31, TAU-73 on the [Desktop validation setup](../../docs/workspace-validation.md#pointer-zoom-and-panning).
-At 100% and 200%, the Debug gallery started in `toolbar`. Wheel zoom and
+On Linux at 100% and 200%, the Debug gallery started in `toolbar`. Wheel zoom and
 diagonal pan from a blank margin moved the synthetic candles and preserved
 the gap and 100.25 marker. The chart menu selected **Scroll** and each axis
 still scaled independently. **Fit** restored the full chart. After Ctrl+R,
@@ -13,7 +13,19 @@ At 100% in a disposable build of the same sources, an intentional invalid
 property in `ToolbarScene.axaml` surfaced a reload error. Correcting it and
 changing the preview height grew the chart from 308 to 348 DIP. Wheel zoom
 worked and restoring the file returned the chart to 308 DIP in the same
-process. Windows interaction remains pending.
+process.
+
+After combining TAU-73 and TAU-65, the Windows Debug gallery at 100%
+kept the 100.25 marker and the gap through wheel zoom and a diagonal drag
+from empty space. **Fit** restored all three candles. In `layouts`, six
+downward wheel units over SYN changed both axes in that pane and left
+Reference unchanged. Ctrl+R restored the side-by-side charts.
+
+On 2027-01-01 at [150% Windows display scaling](../../docs/workspace-validation.md#compact-price-labels-and-fractional-scaling),
+the Debug gallery reported a render scale of 1.5. In `toolbar`, six
+downward wheel units and a drag from the blank margin kept the gap and
+100.25 marker visible. In `layouts`, wheel zoom moved only SYN. Ctrl+R
+restored the original layout. Inspected both scenes in a disposable host.
 
 # Chart grip and tab drop feedback
 

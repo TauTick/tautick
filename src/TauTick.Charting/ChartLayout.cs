@@ -139,29 +139,45 @@ internal sealed class ChartLayout
     private static AxisLabel[] CreatePriceLabels(ChartCoordinates coordinates, Rect plot, double gutter,
         decimal? tick, Func<decimal, string> format)
     {
-        var height = ChartPalette.Text("0").Height;
-        while (true)
+        var labels = MeasurePriceLabels(coordinates, plot, gutter, tick, format, ChartPalette.FontSize);
+        // The normal inset can exclude every tick, even before measuring wrapped
+        // text. Recompute the inset and levels with the smaller font as well.
+        return labels.Length > 0 ? labels
+            : MeasurePriceLabels(coordinates, plot, gutter, tick, format, ChartPalette.FontSize - 1);
+    }
+
+    private static AxisLabel[] MeasurePriceLabels(ChartCoordinates coordinates, Rect plot, double gutter,
+        decimal? tick, Func<decimal, string> format, double fontSize)
+    {
+        var height = ChartPalette.Text("0", fontSize).Height;
+        while (height <= plot.Height)
         {
             // Use the entire price pane, leaving just enough space for each end label.
-            if (height > plot.Height) return [];
             var range = coordinates.VisiblePrices(height / 2);
             int count = Math.Max(1, (int)((plot.Height - height) / (height + 10)));
             var prices = new List<AxisLabel>();
             var measured = height;
             foreach (var price in PriceTicks.Create(range, count, tick)) AddLabel(price);
-            // At decimal resolution the inset may round outward. If no tick
-            // size is known, try the midpoint when the outer labels did not fit.
-            if (tick is null && prices.Count == 0 && measured <= height)
-                AddLabel(range.Offset(range.Low, 0.5m));
             // Manual navigation can produce labels longer than the fitted values.
             // Account for wrapping without changing the horizontal transform.
-            if (measured <= height) return prices.ToArray();
-            height = measured;
+            if (measured > height && measured <= plot.Height)
+            {
+                height = measured;
+                continue;
+            }
+            // Decimal rounding may put the outer levels just beyond the
+            // inset. Only use the midpoint when it respects the tick size.
+            if (prices.Count == 0)
+            {
+                var middle = range.Offset(range.Low, 0.5m);
+                if (tick is null || middle % tick.Value == 0) AddLabel(middle);
+            }
+            return prices.ToArray();
 
             void AddLabel(decimal price)
             {
                 var value = format(price);
-                var text = ChartPalette.Text(value);
+                var text = ChartPalette.Text(value, fontSize);
                 text.MaxTextWidth = gutter - 10;
                 measured = Math.Max(measured, text.Height);
                 var y = coordinates.Y(price);
@@ -173,6 +189,7 @@ internal sealed class ChartLayout
                     prices.Add(new(text, new Point(plot.Right + 8, top), y, value));
             }
         }
+        return [];
     }
 
     private static AxisLabel[] CreateTimeLabels(ChartViewport viewport, ChartCoordinates coordinates, Rect plot,
@@ -210,10 +227,11 @@ internal sealed class ChartLayout
                 text = ChartPalette.Text(value);
             }
             var scale = Math.Min(plot.Width / text.Width, (TimeAxisHeight - TimeLabelPadding) / text.Height);
-            if (scale < 1) text.SetFontSize(Math.Floor(ChartPalette.FontSize * scale));
+            // SetFontSize can retain the original line height on Windows.
+            if (scale < 1) text = ChartPalette.Text(value, Math.Floor(ChartPalette.FontSize * scale));
             var x = coordinates.X(ticks);
             var left = Math.Clamp(x - text.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - text.Width));
-            if (text.Width <= plot.Width && left >= lastRight + 12)
+            if (text.Width <= plot.Width && text.Height <= TimeAxisHeight - TimeLabelPadding && left >= lastRight + 12)
             {
                 labels.Add(new(text, new Point(left, plot.Bottom + TimeLabelPadding), x, value));
                 lastRight = left + text.Width;
@@ -233,6 +251,6 @@ internal static class ChartPalette
     public static readonly IBrush Foreground = Brush.Parse("#C7D3DF").ToImmutable();
     public static readonly IPen Grid = new Pen(Brush.Parse("#293641"), 1).ToImmutable();
     public static readonly IPen Crosshair = new Pen(Brush.Parse("#8197A9"), 1).ToImmutable();
-    public static FormattedText Text(string value) => new(value, CultureInfo.InvariantCulture,
-        FlowDirection.LeftToRight, Typeface.Default, FontSize, Foreground);
+    public static FormattedText Text(string value, double fontSize = FontSize) => new(value, CultureInfo.InvariantCulture,
+        FlowDirection.LeftToRight, Typeface.Default, fontSize, Foreground);
 }

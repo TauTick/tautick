@@ -120,10 +120,18 @@ public sealed class ChartRenderingTests
         var data = new TauTick.MarketData.BarDataset(new("SYN", "Synthetic", TauTick.MarketData.InstrumentKind.GenericSymbol,
             tickSize: tick), ChartFixtures.Cases().Source, [new(ChartFixtures.Start, ChartFixtures.Minute, low, high, low, high, 1)]);
         var layout = ChartLayout.Create(data, ChartViewport.Fit(data), new(800, 145), 1)!;
-        var label = Assert.Single(layout.Prices);
-        var price = Parse(label.Value);
-        Assert.InRange(price, low, high);
-        if (tick.HasValue) Assert.Equal(0m, price % tick.Value);
+        Assert.NotEmpty(layout.Prices);
+        Assert.All(layout.Prices, label =>
+        {
+            var price = Parse(label.Value);
+            Assert.InRange(price, low, high);
+            if (tick.HasValue) Assert.Equal(0m, price % tick.Value);
+            Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
+            Assert.InRange(label.Origin.Y, layout.Plot.Top, layout.Plot.Bottom - label.Text.Height);
+            Assert.InRange(label.Origin.X, layout.Plot.Right, 800 - label.Text.Width);
+        });
+        Assert.All(layout.Prices.Zip(layout.Prices.Skip(1)), pair =>
+            Assert.True(pair.Second.Origin.Y + pair.Second.Text.Height < pair.First.Origin.Y));
     }
 
     [AvaloniaFact]
@@ -234,27 +242,90 @@ public sealed class ChartRenderingTests
         Assert.Equal(4, Assert.IsType<ChartLayout>(chart.PreparedLayout).Candles.Length);
     }
 
-    [AvaloniaFact]
-    public void OffscreenCandlesAtTheDecimalLimitLeaveThePriceGridVisible()
+    [AvaloniaTheory]
+    [InlineData(142, 0, 5)]
+    [InlineData(129, 0, 5)]
+    [InlineData(125, 3, 7)]
+    public void OffscreenCandlesAtTheDecimalLimitLeaveThePriceGridVisible(int height, int low, int high)
     {
         var chart = new BarChart();
         chart.SetDataset(ChartFixtures.Cases());
-        var window = new Window { Width = 480, Height = 142, Content = chart };
+        var window = new Window { Width = 480, Height = height, Content = chart };
         try
         {
             window.Show();
-            Assert.True(chart.TryRestorePriceRange(new(decimal.MinValue, decimal.MinValue + 5)));
-            var layout = chart.PreparedLayout!;
-            var label = Assert.Single(layout.Prices);
-            var price = decimal.Parse(label.Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(chart.TryRestorePriceRange(new(decimal.MinValue + low, decimal.MinValue + high)));
+            var price = AssertCompactPriceGrid(window, chart.PreparedLayout!, 20);
             Assert.Equal(0, price % 0.25m);
-            Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
-            using var pixels = Capture(window);
-            var background = SKColor.Parse("101820");
-            Assert.Equal(background, pixels.GetPixel(20, 20));
-            Assert.NotEqual(background, pixels.GetPixel(20, (int)label.Coordinate));
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void CompactOneTickChartKeepsBothGridLinesOnFitAndRestore()
+    {
+        var fixture = ChartFixtures.Cases();
+        var chart = new BarChart();
+        chart.SetDataset(new BarDataset(fixture.Instrument, fixture.Source,
+            [new(ChartFixtures.Start, ChartFixtures.Minute, 100m, 100.25m, 100m, 100.25m, 10)]));
+        var window = new Window { Width = 480, Height = 160, Content = chart };
+        try
+        {
+            window.Show();
+            AssertBothLevels();
+            Assert.True(chart.TryRestorePriceRange(new(100.05m, 100.20m)));
+            Assert.Empty(chart.PreparedLayout!.Prices);
+            Assert.True(chart.TryRestorePriceRange(new(100m, 100.25m)));
+            AssertBothLevels();
+        }
+        finally { window.Close(); }
+
+        void AssertBothLevels()
+        {
+            var layout = chart.PreparedLayout!;
+            Assert.Equal(["100.00", "100.25"], layout.Prices.Select(label => label.Value));
+            using var pixels = Capture(window);
+            var background = SKColor.Parse("101820");
+            Assert.Equal(background, pixels.GetPixel(20, 50));
+            foreach (var label in layout.Prices)
+            {
+                var price = decimal.Parse(label.Value, System.Globalization.CultureInfo.InvariantCulture);
+                Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
+                Assert.InRange(label.Origin.Y, layout.Plot.Top, layout.Plot.Bottom - label.Text.Height);
+                Assert.NotEqual(background, pixels.GetPixel(20, (int)label.Coordinate));
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void CompactPlotKeepsAWrappedPriceAndItsGridLineDuringDeepZoom()
+    {
+        var chart = new BarChart();
+        chart.SetDataset(ChartFixtures.Dataset(ChartFixtures.Cases().Bars.ToArray()));
+        var window = new Window { Width = 480, Height = 112, Content = chart };
+        try
+        {
+            window.Show();
+            for (int step = 0; step < 230; step++) window.MouseWheel(new(130, 34), new(0, 1));
+            window.MouseMove(new(2, 2));
+            // Sample to the right of the candle body.
+            AssertCompactPriceGrid(window, chart.PreparedLayout!, 380);
+        }
+        finally { window.Close(); }
+    }
+
+    private static decimal AssertCompactPriceGrid(Window window, ChartLayout layout, int x)
+    {
+        var label = Assert.Single(layout.Prices);
+        var price = decimal.Parse(label.Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(layout.Coordinates.Y(price), label.Coordinate);
+        Assert.InRange(label.Origin.Y, layout.Plot.Top, layout.Plot.Bottom - label.Text.Height);
+        Assert.InRange(label.Origin.X, layout.Plot.Right, window.Width - label.Text.Width);
+        using var pixels = Capture(window);
+        var background = SKColor.Parse("101820");
+        Assert.Equal(background, pixels.GetPixel(x, 20));
+        Assert.NotEqual(background, pixels.GetPixel(x, (int)label.Coordinate));
+        return price;
     }
 
     [AvaloniaTheory]

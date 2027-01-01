@@ -176,8 +176,136 @@ physical pixels from the top left of the chart.
   moved forward 20 ticks, the same as one delta of −10. Reversing the
   inputs returned to the starting window.
 
-Windows interaction remains pending for these gestures, axis layout, studies,
-replay and workspace restore. The Linux captures cover software rendering on X11.
+## Pointer zoom with chart and tab docking
+
+2026-12-31, TAU-73 with TAU-65 at `ced3617`. The SHA-256 of
+`git diff --binary ced3617 -- src tests` was
+`5a009d1d1fe04c95688049289dd1c56bad8eba30d9ea00dd42ac1c7a83b94067`. Debug checks
+used Windows build 26300 with SDK 10.0.302 and the Ubuntu setup above.
+All inputs were synthetic. Native observations used keyboard and pointer
+input with inspected captures in disposable profiles.
+
+Five Charting cases initially failed on Windows. The compact pane held two
+valid labels in two cases. The tests now check each label and its separation
+from its neighbor. Two narrow rulers retained the original line height after
+resizing text. The decimal-limit grid lost its only wrapped label. After the
+[layout changes](chart-control.md#drawing-and-coordinate-decisions), the
+Windows suites passed 121 Charting, 649 Desktop and 49 UI tests. Linux
+passed 121 Charting, 146 focused Desktop and 49 UI tests. On each system,
+3,806 layouts showed no clipped, overlapping or misaligned price labels.
+Inspected Skia frames retained all seven fractional digits in the narrow
+ruler and a complete aligned label in the 480 × 142 DIP decimal-limit case.
+
+At 100% on Windows:
+
+- Zooming out nine wheel units at the midpoint left about 186 pixels of
+  candles in a 960-pixel plot, with about 40% blank on each side. Another
+  unit and a diagonal drag moved the day off-center. Switching to H4 kept
+  the window. Selecting a range ignored a blank click and then accepted
+  the 12:00 and 16:00 bars.
+- On the paused split, **Scroll** moved H4 while **Zoom** changed only M1
+  time. Stepping from 11:59:25 to 11:59:32 took the ask at 97.25 from 6 to
+  9 without moving the grid. Dragging M1 by its grip to the left of H4,
+  reversing the wheel in both panes and restarting preserved their wheel
+  choices, selection, cursor and manual prices. Double-clicking the M1
+  price scale kept its time window. **Fit** affected only H4.
+- The native chart fixture showed 3 bid and 2 ask at 100 on zoom.
+  Reversal restored the candle view within one UTC tick of the original
+  time window. Cases responded to both axes, drags in both directions
+  and plot reset. At 164 and 184 DIP the unaligned ruler retained
+  09:30:15.0000001 UTC. The one-tick view widened to two ticks and back.
+  Four 50-unit inputs over the three 100 ns bars left 437 ticks visible.
+  One reverse step widened that to 524. Price 100 and the pointed time
+  stayed within one pixel and half a UTC tick respectively.
+- Research kept the empty margin unpriced. The unpriced upper replay chart
+  accepted time zoom. After panning and advancing to 09:32, its manual
+  grid held while the lower chart refitted. In a copy of the development
+  study host, a test picker supplied five CSV bars with a gap. The reserved
+  study region accepted a click after zooming past the marker. Plot
+  double-click restored the marker at 7 and the two separate VWAP segments.
+
+Linux X11 rechecks covered the 184 DIP generated-day pane and native
+chart fixture at 100% and 200%, plus split replay, Research and the
+gallery at 100%. This Windows session reported 100% even with an
+application scale override. The follow-up below used Windows display scaling.
+
+## Compact price labels and fractional scaling
+
+2027-01-01, TAU-73 with TAU-65. After the compact layout fix, the SHA-256
+of `git diff --binary ced3617 -- src tests` was
+`ee07fbd198a7b012bbf66b77cdf7bbde17f31dc3ba5ac8606a59c7b883731490`.
+On the Debug setups above, Windows passed 124 Charting, 649 Desktop and
+49 UI tests. Linux passed 124 Charting, 146 focused Desktop and 49 UI
+tests. Neither run skipped any cases. The Windows numeric, anchor and
+layout probe passed 42,726 checks. The Linux sweep of 3,806 layouts found
+no clipping, overlap or misplaced prices.
+
+Two short plots previously lost every price label and horizontal grid line
+when the wrapped text was taller than the plot. With the [smaller text
+retry](chart-control.md#drawing-and-coordinate-decisions), inspected Skia
+frames and native captures showed a complete label and matching grid line
+clear of the time ruler in both cases. Native checks ran at 100% and 150%
+on Windows and Linux X11, using temporary profiles and synthetic data.
+
+- In a 480 × 112 DIP chart without a known tick size, zoom in 230 individual
+  steps at (130, 34) DIP over the four candle cases.
+- In a 480 × 125 DIP chart with a quarter-point tick, restore manual prices
+  from `decimal.MinValue + 3` through `decimal.MinValue + 7`. The middle
+  label ended in 330.00. At 150% the window height rounded to the nearest
+  physical pixel on each platform.
+
+At 150% on Windows, the native test window reported 144 DPI and Avalonia
+reported a render scale of 1.5. Desktop, Research and the gallery used
+the application assemblies in disposable hosts. Inspected captures and
+event traces covered direct pointer and keyboard input. For precise
+sequences, the fixtures sent individual `WM_MOUSEWHEEL` messages through
+their own Win32 window procedures. For Ctrl+wheel, the fixture sent the
+messages while Ctrl was held during a keyboard shortcut.
+
+- In **Zoom XY**, **Zoom** and **Scroll**, the chart received Control on
+  all six wheel events. Each up/down pair took the view from 300 seconds
+  to 250 and back, keeping prices at 97–105.
+- Over 200 upward steps and 30 reverse steps, 09:31:30 and price 99 stayed
+  within one pixel of (453, 515) in physical pixels. The first reverse step
+  widened both axes. Another 200 steps kept price 100 over the footprint
+  with 3 bid and 2 ask. With the three 100 ns bars, the wide view and the
+  narrow view shifted right by 500 pixels both ended at 438 ticks after
+  200 steps. The pointed bar and price stayed within one physical pixel.
+- In **Scroll**, ten down and twenty up moved a one-tick view forward one
+  tick and back two. In a 20-tick view, 80 deltas of −0.125 moved forward
+  20 ticks. Reversing the inputs restored the original window.
+- On the generated M1 day above, 200 upward steps narrowed the view to
+  one minute. Inspection kept the 02:19 candle and showed 11 bid and
+  0 ask at 97.00. The first reverse step widened the view to 72 seconds.
+  After 30 reverse steps the candle still read 42 volume.
+- On the paused split, **Scroll** from an empty margin moved H4 only.
+  **Zoom** changed M1 time only. After scaling prices, stepping to
+  11:59:32 took the ask at 97.25 from 6 to 9. Both panes retained their
+  modes, time windows and manual prices across restart. In Research,
+  zooming out and back over the minute CSV restored the view with 83
+  priced and seven missing intervals. See also the [gallery checks](../samples/TauTick.UI.Gallery/VALIDATION.md#pointer-zoom-and-panning).
+
+## Fitted charts spanning one price tick
+
+2027-01-01, TAU-73 with TAU-65. The SHA-256 of
+`git diff --binary ced3617 -- src tests` was
+`7fa34086083918071cf1249d0c71e32a7157f7cd2663fbdff94797b15e19e899`.
+The 480 × 160 DIP regression test initially found no labels on Windows
+because the normal text inset excluded both ticks. After recalculating
+the levels with the smaller font, the Skia test found both labels and
+sampled their grid lines outside the candle body on Fit and manual restore.
+
+On Windows at 96 and 144 DPI and Linux X11 at 100% and 150%, inspected
+native captures of two M1 candles showed 100.00 and 100.25 with matching
+horizontal lines clear of the time ruler. Restoring 100.05–100.20 left
+the price axis empty as expected for a 0.25 tick. Restoring 100.00–100.25
+brought back both labels and lines. The two wrapped-label cases above also
+kept a price and grid line at both scales.
+
+The Debug build passed on both platforms. Windows passed 125 Charting,
+649 Desktop and 49 UI tests. Linux passed 125 Charting, 146 focused Desktop
+and 49 UI tests. Neither run skipped any cases. The layout sweep on each
+platform found no overlaps, clipping or misplaced prices in 3,806 layouts.
 
 # Chart and tab docking
 
